@@ -6,12 +6,28 @@ Adds a `/handoff` command that turns a session log into a short resume brief. `/
 
 ## Table of Contents
 
+- [End user guide](#end-user-guide)
 - [Use this package](#use-this-package)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
+
+-----
+
+<a id="end-user-guide"></a>
+## End user guide
+
+Adds `/handoff`, which starts a new session beside the current one with a resume brief loaded. A gauge by the send button tells you when the context is big enough to be worth it. Full guide with demo and controls: [lukstei.github.io/dsh-plugins/#dsh-session-handoff](https://lukstei.github.io/dsh-plugins/guide/dsh-session-handoff).
+
+```sh
+dsh plugin --profile <web|desktop> add @lukstei/dsh-session-handoff
+```
+
+1. Install and restart the harness.
+2. Work until the gauge appears beside the send button.
+3. Click it, or type `/handoff` to pick a model.
 
 -----
 

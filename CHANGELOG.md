@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.2.2-rc.5.16 - 2026-11-28
+
+- **@lukstei/dsh-client-split-view**
+  - Pressing Escape in a maximized pane restores the split.
+- **@lukstei/dsh-session-handoff**
+  - The context ring follows live token usage for ACP agent sessions while a turn runs, instead of reading it once after the turn ends.
+  - The ring picks up ACP usage again after the ACP connection reconnects.
+  - Reopening an idle session shows the prompt cache as cold straight away, based on the time of its last prompt.
+  - The ring no longer shows the previous session's usage or limits while you switch sessions.
+- **General**
+  - Adds a user guide site with one page per plugin, with embedded demos where available.
+  - Each package README opens with a short end user guide section that links to its guide page.
+
 ## v0.2.2-rc.5.15 - 2026-11-28
 
 - **@lukstei/dsh-session-handoff**

@@ -6,12 +6,25 @@ Read-only Git review for DSH sessions. A Workspace Review sidebar tab and a spli
 
 ## Table of Contents
 
+- [End user guide](#end-user-guide)
 - [Use this package](#use-this-package)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
+
+<a id="end-user-guide"></a>
+## End user guide
+
+Read-only review of branches, commits, and staged or unstaged changes, with diff lines quotable into the composer. Works in the Workspace Review sidebar tab or a Split View pane. [Full guide with demo and controls](https://lukstei.github.io/dsh-plugins/guide/dsh-client-review-git).
+
+Install: `dsh plugin --profile <web|desktop> add @lukstei/dsh-client-review-git`
+
+1. Open the **Workspace Review** tab in the right sidebar.
+2. Choose a branch, **Staged changes** or **Unstaged changes** in the **Scope** menu.
+3. Click a file row to expand its diff; select lines and click **Quote**.
+
 
 -----
 
@@ -58,9 +71,7 @@ Used by: nothing.
 
 - **Workspace Review** tab in the right sidebar (id `dsh-client-git-diff`), plus the `gitdiff.review` slot factory used by split-view overlays.
 - With [`@lukstei/dsh-client-split-view`](../dsh-client-split-view/README.md), a sub-plugin adds a header button (`split.pane.header.actions`) that toggles the `gitdiff.review` overlay on that pane's session.
-- The toolbar offers a repository dropdown when the session touched several repositories (a static label for one), then scopes: **Branches** (default **All commits**, with a separate commit dropdown) and **Working tree** (**Staged**, **Unstaged**).
-- One file tree combines navigation and contents. Files start collapsed; click to expand inline. Rows show addition and deletion counts. File contents load on expansion and are cached until refresh.
-- Selecting code offers a quote that is inserted into the conversation composer (clipboard copy when no composer is available).
+- Toolbar, file tree and quoting: see the [end user guide](https://lukstei.github.io/dsh-plugins/guide/dsh-client-review-git). Scopes: **Branches** (default **All commits**, with a separate commit dropdown) and **Working tree** (**Staged**, **Unstaged**). File contents load on expansion and are cached until refresh. Quotes fall back to the clipboard when no composer is available.
 - View state (repository, scope, expanded files, scroll, wrap) is kept per session in `localStorage` (`dsh-client-review-git:state:v1:<sessionId>`) for 24 hours.
 
 ### Scopes

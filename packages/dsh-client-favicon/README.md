@@ -6,12 +6,28 @@ Draws the browser tab favicon as an eight-tick status ring. Green ticks show run
 
 ## Table of Contents
 
+- [End user guide](#end-user-guide)
 - [Use this package](#use-this-package)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
+
+-----
+
+<a id="end-user-guide"></a>
+## End user guide
+
+Shows agent status in the browser tab icon: green ticks for running sessions, orange for review, a red centre dot when an agent waits on you. Useful when DSH sits in a pinned tab. Full guide with demo and controls: [lukstei.github.io/dsh-plugins/guide/dsh-client-favicon-notify](https://lukstei.github.io/dsh-plugins/guide/dsh-client-favicon-notify).
+
+```sh
+dsh plugin --profile <web|desktop> add @lukstei/dsh-client-favicon
+```
+
+1. Install and restart the harness.
+2. Open DSH and start a session.
+3. Switch to another tab and watch the DSH tab icon.
 
 -----
 

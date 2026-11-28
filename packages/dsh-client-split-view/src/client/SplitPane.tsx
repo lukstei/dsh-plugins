@@ -726,6 +726,16 @@ export function SplitPaneContent({
 		return () => document.removeEventListener("keydown", onKeyDown);
 	}, [overlay, sessionId]);
 
+	useEffect(() => {
+		if (!isMaximized || overlay !== undefined) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.defaultPrevented) return;
+			splitStore.toggleMaximize(sessionId);
+		};
+		document.addEventListener("keydown", onKeyDown);
+		return () => document.removeEventListener("keydown", onKeyDown);
+	}, [isMaximized, overlay, sessionId]);
+
 	return (
 		<div
 			className={`dsh-split-pane-wrapper ${isDragOver ? "is-drag-over" : ""} ${isHovered ? "is-hovered" : ""} ${currentSummary?.origin === "subagent" || overlay?.kind === "session" ? "is-subagent" : ""}`}

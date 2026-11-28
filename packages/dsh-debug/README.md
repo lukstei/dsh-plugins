@@ -6,12 +6,30 @@ Adds two slash commands that copy the current session's transcript or ID to the 
 
 ## Table of Contents
 
+- [End user guide](#end-user-guide)
 - [Use this package](#use-this-package)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
+
+-----
+
+<a id="end-user-guide"></a>
+## End user guide
+
+Adds `/copy-transcript` and `/copy-session-id` to copy a session's transcript or id for a bug report. Full guide with demo and controls: <https://lukstei.github.io/dsh-plugins/guide/dsh-debug>
+
+```sh
+dsh plugin --profile <web|desktop> add @lukstei/dsh-debug
+```
+
+First use:
+
+1. Type `/copy-transcript` in the composer and send it.
+2. Paste the result into your report.
+3. Use `/copy-session-id` for the id.
 
 -----
 

@@ -6,12 +6,26 @@ Runs recurring TypeScript scripts in the background without calling the model. A
 
 ## Table of Contents
 
+- [End user guide](#end-user-guide)
 - [Use this package](#use-this-package)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
+
+-----
+
+<a id="end-user-guide"></a>
+## End user guide
+
+Ask the agent to poll a condition on an interval. It writes a TypeScript check that runs in the background without spending tokens and wakes the agent only when the script returns a prompt. Full guide with demo and controls: https://lukstei.github.io/dsh-plugins/guide/dsh-schedule-script
+
+Install: `dsh plugin --profile <profile> add @lukstei/dsh-schedule-script`
+
+1. Ask for a recurring check, for example "check CI every 5 minutes, wake me only on failure".
+2. Read the script and the proposed schedule the agent shows, then confirm. Scripts run with your user permissions and are not sandboxed.
+3. Use the timer button in the prompt toolbar for status; manage the schedule on the Automation tasks page (sidebar).
 
 -----
 

@@ -9,7 +9,7 @@ import type {} from "@lukstei/dsh-client-split-view/client-contract";
 import type {} from "@zaimokuza/dsh-acp-adapter/remote";
 import { launchedSessionId } from "../launch.ts";
 import { CONFIG_GLOBAL, type LimitsConfig } from "../limits.ts";
-import { type AcpUsageReader, setAcpUsageReader } from "./acp-usage.ts";
+import { type AcpUsageSubscribe, setAcpUsageSubscriber } from "./acp-usage.ts";
 import { HandoffRing } from "./ring.ts";
 
 export const inject = [
@@ -153,21 +153,43 @@ export function apply(ctx: Context): void {
 	);
 
 	// Optional: the ACP adapter's remote exists only while that plugin is mounted. Outside this
-	// scope the reader stays unset and the ring falls back to the DSH `contextPressure`.
+	// scope the subscriber stays unset and the ring falls back to the DSH `contextPressure`.
 	// `remote` is requested alongside, as the adapter's own client does for its namespace.
 	ctx.inject(["remote", "remote.dshAcp"], (acpCtx) => {
 		const remote = acpCtx.remote.dshAcp;
-		const reader: AcpUsageReader = async (id) => {
-			const result = await remote.agentSessionSnapshot(id);
-			if (!result.ok) {
-				console.warn("session-handoff: ACP usage unavailable", result);
-				return undefined;
-			}
-			const usage = result.value.contextUsage;
-			return usage === null ? undefined : usage;
+		const subscribeFor = (): AcpUsageSubscribe => (id, onUsage) => {
+			const controller = new AbortController();
+			void (async () => {
+				try {
+					for await (const frame of remote.agentSessionFollow(
+						id,
+						controller.signal,
+					)) {
+						if (controller.signal.aborted) return;
+						onUsage(
+							frame.snapshot === null || frame.snapshot.contextUsage === null
+								? undefined
+								: frame.snapshot.contextUsage,
+						);
+					}
+				} catch (error: unknown) {
+					if (!controller.signal.aborted) {
+						console.warn("session-handoff: ACP usage unavailable", error);
+					}
+				}
+			})();
+			return () => {
+				controller.abort();
+			};
 		};
-		setAcpUsageReader(reader);
-		return () => setAcpUsageReader(undefined);
+		setAcpUsageSubscriber(subscribeFor());
+		const offReset = acpCtx.on("connection/reset", () => {
+			setAcpUsageSubscriber(subscribeFor());
+		});
+		return () => {
+			offReset();
+			setAcpUsageSubscriber(undefined);
+		};
 	});
 
 	const dispose = sessions.list.subscribe(sync);

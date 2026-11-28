@@ -6,12 +6,30 @@ Creates a per-session scratch directory at `.agents/scratch/<sessionId>` in the 
 
 ## Table of Contents
 
+- [End user guide](#end-user-guide)
 - [Use this package](#use-this-package)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
+
+-----
+
+<a id="end-user-guide"></a>
+## End user guide
+
+Gives each session a git-ignored scratch folder for the agent's plans, notes and throwaway scripts. Full guide with demo and controls: <https://lukstei.github.io/dsh-plugins/guide/dsh-scratch-dir>
+
+```sh
+dsh plugin --profile <web|desktop> add @lukstei/dsh-scratch-dir
+```
+
+First use:
+
+1. Start a session.
+2. Ask the agent to write notes or scripts.
+3. Find them in `.agents/scratch/<session-id>`.
 
 -----
 

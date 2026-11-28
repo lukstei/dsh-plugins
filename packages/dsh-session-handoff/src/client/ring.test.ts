@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { LimitsConfig } from "../limits.ts";
+import { setAcpUsageSubscriber } from "./acp-usage.ts";
 
 const states: unknown[] = [];
+const refs: { current: unknown }[] = [];
 const effects: (() => unknown)[] = [];
 let cursor = 0;
+let refCursor = 0;
 
 interface VNode {
 	readonly type: unknown;
@@ -30,6 +33,11 @@ mock.module("react", {
 		},
 		useEffect: (fn: () => unknown): void => {
 			effects.push(fn);
+		},
+		useRef: <T>(initial: T): { current: T } => {
+			const idx = refCursor++;
+			if (!(idx in refs)) refs[idx] = { current: initial };
+			return refs[idx] as { current: T };
 		},
 		useSyncExternalStore: <T>(
 			_subscribe: (listener: () => void) => () => void,
@@ -57,26 +65,51 @@ const SESSION_B = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" as SessionId;
 
 function resetHooks(): void {
 	states.length = 0;
+	refs.length = 0;
 	effects.length = 0;
 	cursor = 0;
+	refCursor = 0;
+}
+
+function flushEffects(prevCleanups: (() => void)[] = []): (() => void)[] {
+	for (const cleanup of prevCleanups) cleanup();
+	const nextCleanups: (() => void)[] = [];
+	for (const fn of effects) {
+		const cleanup = fn();
+		if (typeof cleanup === "function") nextCleanups.push(cleanup as () => void);
+	}
+	return nextCleanups;
 }
 
 function renderRing(opts: {
 	sessionId?: SessionId;
 	tokens: number | undefined;
 	contextWindow?: number;
+	lastPromptAt?: number | null | "omitted";
 	running: boolean;
 	onHandoff?: (id: SessionId) => Promise<void>;
 	loadRoute?: () => Promise<{ provider: string; model: string } | undefined>;
 	config?: LimitsConfig;
 }): VNode | null {
 	cursor = 0;
+	refCursor = 0;
+	effects.length = 0;
 	const result = HandoffRing({
 		sessionId: opts.sessionId ?? SESSION_A,
-		useProjection: (() => ({
-			pressureTokens: opts.tokens,
-			contextWindow: opts.contextWindow ?? 1_000_000,
-		})) as never,
+		useProjection: ((key: string) => {
+			if (key === "contextPressure") {
+				return {
+					pressureTokens: opts.tokens,
+					contextWindow: opts.contextWindow ?? 1_000_000,
+				};
+			}
+			if (key === "sessionListMetadata") {
+				return opts.lastPromptAt === "omitted"
+					? undefined
+					: { blank: false, lastPromptAt: opts.lastPromptAt ?? null };
+			}
+			return undefined;
+		}) as never,
 		useSession: ((selector: (session: { running: boolean }) => unknown) =>
 			selector({ running: opts.running })) as never,
 		onHandoff: opts.onHandoff ?? (async () => {}),
@@ -253,5 +286,218 @@ test("HandoffRing absorbs a rejected loadRoute without an unhandled rejection", 
 		assert.equal(unhandled, false);
 	} finally {
 		process.off("unhandledRejection", onUnhandled);
+	}
+});
+
+test("HandoffRing receives live ACP usage updates while running", () => {
+	resetHooks();
+	const listeners = new Map<
+		string,
+		(usage: { used: number; size: number } | undefined) => void
+	>();
+	setAcpUsageSubscriber((id, onUsage) => {
+		listeners.set(id, onUsage);
+		return () => {
+			listeners.delete(id);
+		};
+	});
+	let cleanups: (() => void)[] = [];
+	try {
+		assert.equal(renderRing({ tokens: undefined, running: true }), null);
+		cleanups = flushEffects(cleanups);
+
+		const onUsage = listeners.get(SESSION_A);
+		assert.ok(onUsage !== undefined);
+		onUsage({ used: 180_000, size: 1_000_000 });
+
+		const tooltip = renderRing({ tokens: undefined, running: true });
+		assert.ok(tooltip !== null);
+		const button = buttonOf(tooltip);
+		assert.equal(button.props.disabled, true);
+		assert.match(String(button.props["aria-label"]), /^Context 180k tokens/);
+	} finally {
+		for (const cleanup of cleanups) cleanup();
+		setAcpUsageSubscriber(undefined);
+	}
+});
+
+test("HandoffRing discards prior session ACP usage and route immediately on sessionId change", async () => {
+	resetHooks();
+	const listeners = new Map<
+		string,
+		(usage: { used: number; size: number } | undefined) => void
+	>();
+	setAcpUsageSubscriber((id, onUsage) => {
+		listeners.set(id, onUsage);
+		return () => {
+			listeners.delete(id);
+		};
+	});
+	const config: LimitsConfig = {
+		providers: { custom: { warmSoft: 40_000, warmStrong: 60_000 } },
+	};
+	let cleanups: (() => void)[] = [];
+	try {
+		assert.equal(
+			renderRing({
+				sessionId: SESSION_A,
+				tokens: undefined,
+				running: false,
+				config,
+				loadRoute: async () => ({ provider: "custom", model: "m1" }),
+			}),
+			null,
+		);
+		cleanups = flushEffects(cleanups);
+		await new Promise((resolve) => setImmediate(resolve));
+		listeners.get(SESSION_A)?.({ used: 50_000, size: 1_000_000 });
+
+		const activeA = renderRing({
+			sessionId: SESSION_A,
+			tokens: undefined,
+			running: false,
+			config,
+		});
+		assert.ok(activeA !== null);
+
+		// Switching to SESSION_B with pressure below default threshold drops SESSION_A's ACP usage & route immediately.
+		const switchedB = renderRing({
+			sessionId: SESSION_B,
+			tokens: 50_000,
+			running: false,
+			config,
+		});
+		assert.equal(switchedB, null);
+	} finally {
+		for (const cleanup of cleanups) cleanup();
+		setAcpUsageSubscriber(undefined);
+	}
+});
+
+test("HandoffRing marks idle sessions cold immediately from lastPromptAt across initial ACP snapshot arrival", () => {
+	resetHooks();
+	const listeners = new Map<
+		string,
+		(usage: { used: number; size: number } | undefined) => void
+	>();
+	setAcpUsageSubscriber((id, onUsage) => {
+		listeners.set(id, onUsage);
+		return () => {
+			listeners.delete(id);
+		};
+	});
+	const config: LimitsConfig = {
+		defaults: {
+			warmSoft: 150_000,
+			warmStrong: 250_000,
+			coldSoft: 120_000,
+			coldStrong: 200_000,
+			cacheTtlMs: 300_000,
+		},
+	};
+	const stalePromptAt = Date.now() - 400_000;
+	let cleanups: (() => void)[] = [];
+	try {
+		assert.equal(
+			renderRing({
+				tokens: undefined,
+				lastPromptAt: stalePromptAt,
+				running: false,
+				config,
+			}),
+			null,
+		);
+		cleanups = flushEffects(cleanups);
+
+		// Initial ACP snapshot (undefined -> 130k, between coldSoft 120k and warmSoft 150k) must stay cold.
+		listeners.get(SESSION_A)?.({ used: 130_000, size: 1_000_000 });
+		renderRing({
+			tokens: undefined,
+			lastPromptAt: stalePromptAt,
+			running: false,
+			config,
+		});
+		cleanups = flushEffects(cleanups);
+
+		const tooltip = renderRing({
+			tokens: undefined,
+			lastPromptAt: stalePromptAt,
+			running: false,
+			config,
+		});
+		assert.ok(tooltip !== null);
+		assert.match(
+			String(buttonOf(tooltip).props["aria-label"]),
+			/cache is cold, a fresh session is cheaper now/,
+		);
+	} finally {
+		for (const cleanup of cleanups) cleanup();
+		setAcpUsageSubscriber(undefined);
+	}
+});
+
+test("HandoffRing resets warm timer for full cacheTtlMs when a running turn finishes", (t) => {
+	resetHooks();
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+	const config: LimitsConfig = {
+		defaults: {
+			warmSoft: 150_000,
+			warmStrong: 250_000,
+			coldSoft: 120_000,
+			coldStrong: 200_000,
+			cacheTtlMs: 300_000,
+		},
+	};
+	let cleanups: (() => void)[] = [];
+	try {
+		// Even with an old lastPromptAt (prompt started >5m ago), a running turn keeps the cache warm.
+		assert.equal(
+			renderRing({
+				tokens: 130_000,
+				lastPromptAt: 0,
+				running: true,
+				config,
+			}),
+			null,
+		);
+		cleanups = flushEffects(cleanups);
+
+		// Turn finishes at t = 1_000_000: stays warm for the full cacheTtlMs (300_000 ms).
+		assert.equal(
+			renderRing({
+				tokens: 130_000,
+				lastPromptAt: 0,
+				running: false,
+				config,
+			}),
+			null,
+		);
+		cleanups = flushEffects(cleanups);
+
+		t.mock.timers.tick(299_999);
+		assert.equal(
+			renderRing({
+				tokens: 130_000,
+				lastPromptAt: 0,
+				running: false,
+				config,
+			}),
+			null,
+		);
+
+		t.mock.timers.tick(1);
+		const tooltip = renderRing({
+			tokens: 130_000,
+			lastPromptAt: 0,
+			running: false,
+			config,
+		});
+		assert.ok(tooltip !== null);
+		assert.match(
+			String(buttonOf(tooltip).props["aria-label"]),
+			/cache is cold, a fresh session is cheaper now/,
+		);
+	} finally {
+		for (const cleanup of cleanups) cleanup();
 	}
 });

@@ -6,12 +6,30 @@ Routes Cordis logger output to stdout and/or log files, with per-logger severity
 
 ## Table of Contents
 
+- [End user guide](#end-user-guide)
 - [Use this package](#use-this-package)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
+
+-----
+
+<a id="end-user-guide"></a>
+## End user guide
+
+Writes DSH logs to stdout or files, with a level threshold per logger. Full guide with demo and controls: <https://lukstei.github.io/dsh-plugins/guide/dsh-log>
+
+```sh
+dsh plugin --profile <web|desktop> add @lukstei/dsh-log
+```
+
+First use:
+
+1. Override `file-log` in your profile `cordis.patch.yml`.
+2. Add a `file` output with a `filePath`.
+3. Restart DSH and read the file.
 
 -----
 

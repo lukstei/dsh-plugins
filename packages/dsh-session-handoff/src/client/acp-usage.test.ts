@@ -1,27 +1,33 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-	currentAcpUsageReader,
-	setAcpUsageReader,
-	subscribeAcpUsageReader,
+	currentAcpUsageSubscriber,
+	setAcpUsageSubscriber,
+	subscribeAcpUsageSubscriber,
 } from "./acp-usage.ts";
 
-test("without the ACP adapter there is no reader", () => {
-	setAcpUsageReader(undefined);
-	assert.equal(currentAcpUsageReader(), undefined);
+test("without the ACP adapter there is no subscriber", () => {
+	setAcpUsageSubscriber(undefined);
+	assert.equal(currentAcpUsageSubscriber(), undefined);
 });
 
-test("a late-mounted reader notifies subscribers, and clearing does too", async () => {
+test("a late-mounted subscriber notifies listeners, and clearing does too", () => {
 	let calls = 0;
-	const off = subscribeAcpUsageReader(() => {
+	const off = subscribeAcpUsageSubscriber(() => {
 		calls += 1;
 	});
-	setAcpUsageReader(async (id) => ({ used: id.length, size: 1_000_000 }));
-	const reader = currentAcpUsageReader();
-	assert.ok(reader);
-	assert.deepEqual(await reader("abc"), { used: 3, size: 1_000_000 });
-	setAcpUsageReader(undefined);
+	setAcpUsageSubscriber((id, onUsage) => {
+		onUsage({ used: id.length, size: 1_000_000 });
+		return () => {};
+	});
+	const subscribe = currentAcpUsageSubscriber();
+	assert.ok(subscribe);
+	const received: unknown[] = [];
+	const stop = subscribe("abc", (usage) => received.push(usage));
+	stop();
+	assert.deepEqual(received, [{ used: 3, size: 1_000_000 }]);
+	setAcpUsageSubscriber(undefined);
 	off();
-	setAcpUsageReader(undefined);
+	setAcpUsageSubscriber(undefined);
 	assert.equal(calls, 2);
 });

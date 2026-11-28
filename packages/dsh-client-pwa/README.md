@@ -6,12 +6,30 @@ Makes DSH installable as a PWA and lets trusted reverse-proxy requests log in wi
 
 ## Table of Contents
 
+- [End user guide](#end-user-guide)
 - [Use this package](#use-this-package)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
+
+-----
+
+<a id="end-user-guide"></a>
+## End user guide
+
+Makes DSH installable as a standalone app (Chrome or Safari) and optionally signs you in through a trusted reverse proxy. Full guide with demo and controls: <https://lukstei.github.io/dsh-plugins/guide/dsh-client-pwa>
+
+```sh
+dsh plugin --profile <web|desktop> add @lukstei/dsh-client-pwa
+```
+
+First use:
+
+1. Open DSH and use the browser's install option or Add to Home Screen.
+2. Launch the installed app.
+3. For proxy login, set `auth` as described below and read the security notes.
 
 -----
 

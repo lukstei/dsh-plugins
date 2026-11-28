@@ -5,18 +5,20 @@ import {
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import type {} from "@deepseek-ai/dsh-client-ui-session/client";
 import type { SessionStandardProps } from "@deepseek-ai/dsh-client-ui-slots";
+import type {} from "@deepseek-ai/dsh-session-query";
 import type {} from "@deepseek-ai/dsh-token-meter/client";
 import {
 	createElement,
 	useEffect,
+	useRef,
 	useState,
 	useSyncExternalStore,
 } from "react";
 import { type LimitsConfig, resolveLimits } from "../limits.ts";
 import {
 	type AcpUsage,
-	currentAcpUsageReader,
-	subscribeAcpUsageReader,
+	currentAcpUsageSubscriber,
+	subscribeAcpUsageSubscriber,
 } from "./acp-usage.ts";
 import { handoffLevel } from "./level.ts";
 
@@ -39,32 +41,44 @@ export function HandoffRing({
 	config: LimitsConfig;
 }) {
 	const pressure = useProjection("contextPressure");
+	const listMetadata = useProjection("sessionListMetadata");
 	const running = useSession((session) => session.running);
-	const [acp, setAcp] = useState<AcpUsage | undefined>(undefined);
-	const [route, setRoute] = useState<
-		{ provider: string; model: string } | undefined
+	const [acpState, setAcpState] = useState<
+		| {
+				readonly sessionId: SessionStandardProps["sessionId"];
+				readonly usage: AcpUsage | undefined;
+		  }
+		| undefined
+	>(undefined);
+	const [routeState, setRouteState] = useState<
+		| {
+				readonly sessionId: SessionStandardProps["sessionId"];
+				readonly route: { provider: string; model: string } | undefined;
+		  }
+		| undefined
 	>(undefined);
 	const [cold, setCold] = useState(false);
 	const [pendingSession, setPendingSession] = useState<
 		SessionStandardProps["sessionId"] | undefined
 	>(undefined);
 
-	// ACP agents report occupancy to the adapter, never to DSH's `contextPressure`; read it
-	// when a turn settles. The reader is unset (so this is a no-op) without the adapter.
-	const readUsage = useSyncExternalStore(
-		subscribeAcpUsageReader,
-		currentAcpUsageReader,
+	// ACP agents report occupancy to the adapter, never to DSH's `contextPressure`; follow live
+	// frames across turns. The subscriber is unset (so this is a no-op) without the adapter.
+	const subscribeUsage = useSyncExternalStore(
+		subscribeAcpUsageSubscriber,
+		currentAcpUsageSubscriber,
 	);
 	useEffect(() => {
-		if (running || readUsage === undefined) return;
+		if (subscribeUsage === undefined) return;
 		let live = true;
-		void readUsage(sessionId).then((usage) => {
-			if (live) setAcp(usage);
+		const off = subscribeUsage(sessionId, (usage) => {
+			if (live) setAcpState({ sessionId, usage });
 		});
 		return () => {
 			live = false;
+			off();
 		};
-	}, [sessionId, running, readUsage]);
+	}, [sessionId, subscribeUsage]);
 
 	// The model can change between turns, so re-read it whenever a turn settles.
 	useEffect(() => {
@@ -72,7 +86,7 @@ export function HandoffRing({
 		let live = true;
 		void loadRoute(sessionId)
 			.then((current) => {
-				if (live) setRoute(current);
+				if (live) setRouteState({ sessionId, route: current });
 			})
 			.catch(() => {
 				// edge case: addressed subagent sessions or transient catalog errors keep built-in limits.
@@ -81,26 +95,94 @@ export function HandoffRing({
 			live = false;
 		};
 	}, [sessionId, running, loadRoute]);
+	const acp =
+		subscribeUsage !== undefined &&
+		acpState !== undefined &&
+		acpState.sessionId === sessionId
+			? acpState.usage
+			: undefined;
+	const route =
+		routeState !== undefined && routeState.sessionId === sessionId
+			? routeState.route
+			: undefined;
 	const limits = resolveLimits(config, route);
 
 	const tokens =
 		pressure !== undefined && pressure.pressureTokens !== undefined
 			? pressure.pressureTokens
-			: acp?.used;
+			: acp === undefined
+				? undefined
+				: acp.used;
 	const window =
 		pressure !== undefined && pressure.contextWindow !== undefined
 			? pressure.contextWindow
-			: acp?.size;
+			: acp === undefined
+				? undefined
+				: acp.size;
 
-	// A new usage sample or a running turn means the cache was just touched; once idle for
-	// the TTL it is cold. Mount counts as warm because the last request time is unknown.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `tokens` is the restart trigger
+	const lastPromptAt =
+		listMetadata === undefined ? null : listMetadata.lastPromptAt;
+	const activityRef = useRef<{
+		sessionId: SessionStandardProps["sessionId"];
+		tokens: number | undefined;
+		wasRunning: boolean;
+		touchedAt: number | undefined;
+	}>({
+		sessionId,
+		tokens: undefined,
+		wasRunning: false,
+		touchedAt: undefined,
+	});
+
+	// Running turns and subsequent token changes mean the cache was just touched; otherwise
+	// derive idle time since `lastPromptAt` so reopening an already-cold session shows cold state immediately.
 	useEffect(() => {
+		if (activityRef.current.sessionId !== sessionId) {
+			activityRef.current = {
+				sessionId,
+				tokens: undefined,
+				wasRunning: false,
+				touchedAt: undefined,
+			};
+		}
+		const activity = activityRef.current;
+		const now = Date.now();
+		if (running) {
+			activity.wasRunning = true;
+			activity.touchedAt = now;
+			activity.tokens = tokens;
+			setCold(false);
+			return;
+		}
+		if (
+			activity.wasRunning ||
+			(activity.tokens !== undefined &&
+				tokens !== undefined &&
+				activity.tokens !== tokens)
+		) {
+			activity.wasRunning = false;
+			activity.touchedAt = now;
+		}
+		activity.tokens = tokens;
+
+		const warmSince =
+			activity.touchedAt !== undefined
+				? activity.touchedAt
+				: lastPromptAt === null
+					? undefined
+					: lastPromptAt;
+		const delay =
+			warmSince === undefined
+				? limits.cacheTtlMs
+				: warmSince + limits.cacheTtlMs - now;
+		if (delay <= 0) {
+			setCold(true);
+			return;
+		}
 		setCold(false);
-		if (running) return;
-		const timer = setTimeout(() => setCold(true), limits.cacheTtlMs);
+		const timer = setTimeout(() => setCold(true), delay);
 		return () => clearTimeout(timer);
-	}, [tokens, running, limits.cacheTtlMs]);
+	}, [sessionId, tokens, running, limits.cacheTtlMs, lastPromptAt]);
 
 	const level = handoffLevel(tokens, window, cold, limits);
 	if (level === "none" || tokens === undefined) return null;

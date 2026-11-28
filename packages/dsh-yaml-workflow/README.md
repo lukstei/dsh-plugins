@@ -6,12 +6,26 @@ Runs multi-step prompt workflows defined in YAML files. Users start them with `/
 
 ## Table of Contents
 
+- [End user guide](#end-user-guide)
 - [Use this package](#use-this-package)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
+
+-----
+
+<a id="end-user-guide"></a>
+## End user guide
+
+Define multi-step prompt routines in YAML and run them with `/wf`, with typed arguments, subagent steps, zero-token print steps and review gates. Full guide with demo and controls: https://lukstei.github.io/dsh-plugins/guide/dsh-yaml-workflow
+
+Install: `dsh plugin --profile <profile> add @lukstei/dsh-yaml-workflow`
+
+1. Put a workflow file in `.agents/wf/` or `~/.agents/wf/`.
+2. Check it with `/wf-validate <file>`.
+3. Run it with `/wf <file> key=value`; use **Resume** or **Discard** in the prompt toolbar at a gate.
 
 -----
 
@@ -87,7 +101,7 @@ Used by: nothing.
 - Optional trailing instructions are passed to the resumed step.
 - If a prompt is in progress, resumption waits until the agent is idle.
 - Returns "Workflow resume accepted" and the workflow continues; follow it in the workflow card. Cancelling the submitting request after acceptance does not cancel the workflow. Use Stop to pause or `/wf-abort` to discard.
-- Resume button: enter instructions in the prompt and click Resume. The prompt clears when the host admits the command. A rejected dispatch keeps the draft.
+- Resume button: see the [guide](https://lukstei.github.io/dsh-plugins/guide/dsh-yaml-workflow) for the toolbar controls.
 
 ```text
 /wf-resume

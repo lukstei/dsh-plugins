@@ -1,0 +1,1564 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DSH Tab Favicon Ring &amp; Desktop Alerts — Demo</title>
+<script>if(location.search.includes("embed=1"))document.documentElement.classList.add("embed");</script>
+<style>
+:root {
+	color-scheme: light;
+	--bg-page: #eef2f7;
+	--bg-card: #ffffff;
+	--chrome-bar: #1f2430;
+	--dsh-bg: #ffffff;
+	--dsh-subtle: #f8fafc;
+	--dsh-bubble: #eaf1ff;
+	--dsh-border: #e5e7eb;
+	--dsh-border-soft: #eef0f4;
+	--text-primary: #111827;
+	--text-secondary: #374151;
+	--text-muted: #6b7280;
+	--text-dim: #9ca3af;
+	--brand: #2563eb;
+	--brand-soft: #edf3ff;
+	--amber: #f59e0b;
+	--green: #16a34a;
+	--green-bg: #e7f8ed;
+	--red: #dc2626;
+	--red-bg: #fdecec;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	min-height: 100vh;
+	display: grid;
+	place-items: center;
+	padding: 24px;
+	background: radial-gradient(circle at 50% 0%, #f8fafc 0%, var(--bg-page) 75%);
+	color: var(--text-primary);
+	font-family:
+		-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+}
+
+.card {
+	width: min(100%, 680px);
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	border: 1px solid #dde3ec;
+	border-radius: 20px;
+	background: var(--bg-card);
+	box-shadow: 0 20px 50px rgba(15, 23, 42, 0.08);
+}
+
+.copy {
+	padding: 26px 28px 18px;
+}
+
+.copy h1 {
+	margin: 0 0 6px;
+	font-size: 20px;
+	font-weight: 600;
+	letter-spacing: -0.02em;
+	color: var(--text-primary);
+}
+
+.copy p {
+	margin: 0;
+	font-size: 14px;
+	line-height: 1.5;
+	color: var(--text-muted);
+}
+
+.media {
+	position: relative;
+	padding: 0 20px 20px;
+}
+
+.pause-btn {
+	position: absolute;
+	top: 8px;
+	right: 28px;
+	z-index: 30;
+	width: 26px;
+	height: 26px;
+	display: grid;
+	place-items: center;
+	border: 1px solid rgba(15, 23, 42, 0.14);
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.92);
+	color: var(--text-secondary);
+	cursor: pointer;
+	box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+	transition:
+		color 0.15s ease,
+		border-color 0.15s ease;
+}
+
+.pause-btn:hover {
+	color: var(--text-primary);
+	border-color: rgba(15, 23, 42, 0.3);
+}
+
+.pause-btn svg {
+	width: 12px;
+	height: 12px;
+}
+
+/* Container-query design grid: 1u = 1/480th of the card frame width */
+.frame {
+	position: relative;
+	margin: 0;
+	width: 100%;
+	aspect-ratio: 16 / 10;
+	overflow: hidden;
+	border: 1px solid #e2e8f0;
+	border-radius: 14px;
+	background: linear-gradient(180deg, #f3f6fb 0%, #e9eef6 100%);
+	container-type: inline-size;
+	isolation: isolate;
+	user-select: none;
+}
+
+.frame,
+.frame * {
+	pointer-events: none;
+}
+
+.window {
+	--u: calc(100cqw / 480);
+	--cycle: 7s;
+	position: absolute;
+	inset: calc(var(--u) * 18) calc(var(--u) * 16) calc(var(--u) * 14);
+	display: flex;
+	flex-direction: column;
+	border: 1px solid rgba(15, 23, 42, 0.12);
+	border-radius: calc(var(--u) * 10);
+	background: var(--dsh-bg);
+	overflow: hidden;
+	box-shadow: 0 calc(var(--u) * 10) calc(var(--u) * 28) rgba(15, 23, 42, 0.12);
+}
+
+/* !important: scene `animation:` shorthands reset play-state with equal specificity */
+.frame[data-running="false"] *,
+.frame[data-running="false"] *::before,
+.frame[data-running="false"] *::after {
+	/* biome-ignore lint/complexity/noImportantStyles: beats the scene animation shorthands */
+	animation-play-state: paused !important;
+}
+
+/* Browser / Desktop bar */
+.browser-bar {
+	height: calc(var(--u) * 22);
+	padding: 0 calc(var(--u) * 10);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	background: var(--chrome-bar);
+	color: #9ca3af;
+	font-size: calc(var(--u) * 7.8);
+	flex-shrink: 0;
+}
+
+.browser-left {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 8);
+}
+
+.traffic {
+	display: flex;
+	gap: calc(var(--u) * 4);
+}
+
+.traffic span {
+	width: calc(var(--u) * 6);
+	height: calc(var(--u) * 6);
+	border-radius: 50%;
+}
+
+.traffic span:nth-child(1) {
+	background: #ff5f57;
+}
+.traffic span:nth-child(2) {
+	background: #febc2e;
+}
+.traffic span:nth-child(3) {
+	background: #28c840;
+}
+
+.url-pill {
+	padding: calc(var(--u) * 2) calc(var(--u) * 10);
+	min-width: calc(var(--u) * 120);
+	border-radius: calc(var(--u) * 4);
+	background: rgba(255, 255, 255, 0.08);
+	color: #cbd5e1;
+	font-size: calc(var(--u) * 7.5);
+}
+
+/* Main DSH workspace */
+.app {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	background: var(--dsh-bg);
+}
+
+/* Narrow left icon rail */
+.rail {
+	width: calc(var(--u) * 24);
+	padding: calc(var(--u) * 8) 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: calc(var(--u) * 9);
+	border-right: 1px solid var(--dsh-border);
+	background: var(--dsh-bg);
+	flex-shrink: 0;
+}
+
+.rail-logo {
+	width: calc(var(--u) * 12);
+	height: calc(var(--u) * 12);
+	color: #4d6bfe;
+}
+
+.rail-icon {
+	width: calc(var(--u) * 14);
+	height: calc(var(--u) * 14);
+	display: grid;
+	place-items: center;
+	border-radius: calc(var(--u) * 4);
+	color: var(--text-muted);
+}
+
+.rail-icon.active {
+	background: var(--brand);
+	color: #fff;
+	box-shadow: 0 calc(var(--u) * 2) calc(var(--u) * 6) rgba(37, 99, 235, 0.35);
+}
+
+.rail-icon svg {
+	width: calc(var(--u) * 9);
+	height: calc(var(--u) * 9);
+}
+
+.rail-dots {
+	margin-top: calc(var(--u) * 4);
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: calc(var(--u) * 7);
+}
+
+.rail-dot {
+	width: calc(var(--u) * 4);
+	height: calc(var(--u) * 4);
+	border-radius: 50%;
+	background: #cbd5e1;
+}
+
+/* Split panes area */
+.panes {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	background: var(--dsh-bg);
+}
+
+.pane {
+	flex: 1 1 0%;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.pane + .pane {
+	border-left: 1px solid var(--dsh-border);
+}
+
+/* Authentic DSH pane header */
+.pane-header {
+	height: calc(var(--u) * 21);
+	padding: 0 calc(var(--u) * 7);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: calc(var(--u) * 4);
+	flex-shrink: 0;
+}
+
+.pane-title {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 4);
+	min-width: 0;
+	font-size: calc(var(--u) * 7.5);
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.title-dot {
+	width: calc(var(--u) * 4.2);
+	height: calc(var(--u) * 4.2);
+	border-radius: 50%;
+	background: #cbd5e1;
+	flex-shrink: 0;
+}
+
+.title-ws {
+	color: var(--text-muted);
+}
+
+.title-sep {
+	color: var(--text-dim);
+}
+
+.title-name {
+	color: var(--text-primary);
+	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.pane-actions {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 2.5);
+	color: var(--text-muted);
+	flex-shrink: 0;
+}
+
+.pane-action-btn {
+	width: calc(var(--u) * 12);
+	height: calc(var(--u) * 12);
+	display: grid;
+	place-items: center;
+	border-radius: calc(var(--u) * 3.5);
+	border: 1px solid transparent;
+}
+
+.pane-action-btn.active {
+	background: var(--brand-soft);
+	border-color: rgba(37, 99, 235, 0.28);
+	color: var(--brand);
+}
+
+.pane-action-btn svg {
+	width: calc(var(--u) * 7.2);
+	height: calc(var(--u) * 7.2);
+}
+
+/* Pane viewport keeps docked To-dos + Composer visible beneath overlays */
+.pane-viewport {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.pane-main {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+/* Chat transcript inside a pane */
+.chat-body {
+	flex: 1;
+	min-height: 0;
+	padding: calc(var(--u) * 4) calc(var(--u) * 9) calc(var(--u) * 5);
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 6);
+}
+
+.user-bubble {
+	align-self: flex-end;
+	max-width: 86%;
+	padding: calc(var(--u) * 5.5) calc(var(--u) * 8);
+	border-radius: calc(var(--u) * 8.5);
+	background: var(--dsh-bubble);
+	color: var(--text-primary);
+	font-size: calc(var(--u) * 7.5);
+	line-height: 1.36;
+}
+
+.run-line {
+	position: relative;
+	height: calc(var(--u) * 11);
+	display: flex;
+	align-items: center;
+	font-size: calc(var(--u) * 7.2);
+	color: var(--text-muted);
+}
+
+.run-active {
+	display: inline-flex;
+	align-items: center;
+	gap: calc(var(--u) * 4);
+	color: var(--brand);
+}
+
+.run-done {
+	position: absolute;
+	left: 0;
+}
+
+.spinner {
+	width: calc(var(--u) * 6);
+	height: calc(var(--u) * 6);
+	border-radius: 50%;
+	border: calc(var(--u) * 1.1) solid rgba(37, 99, 235, 0.25);
+	border-top-color: var(--brand);
+	animation: spin 0.75s linear infinite;
+}
+
+.assistant-copy {
+	font-size: calc(var(--u) * 7.5);
+	line-height: 1.4;
+	color: var(--text-secondary);
+}
+
+.assistant-copy code {
+	padding: calc(var(--u) * 0.5) calc(var(--u) * 2.5);
+	border-radius: calc(var(--u) * 2.5);
+	background: #f1f5f9;
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	font-size: calc(var(--u) * 7);
+	color: #0f172a;
+}
+
+/* Bottom To-dos + Composer docked per pane */
+.composer-dock {
+	padding: calc(var(--u) * 3) calc(var(--u) * 8) calc(var(--u) * 7);
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 3.5);
+	background: var(--dsh-bg);
+	flex-shrink: 0;
+}
+
+.todo-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: calc(var(--u) * 3.5) calc(var(--u) * 7);
+	border-radius: calc(var(--u) * 5.5);
+	border: 1px solid var(--dsh-border);
+	background: var(--dsh-subtle);
+	font-size: calc(var(--u) * 6.8);
+	color: var(--text-muted);
+}
+
+.todo-bar strong {
+	color: var(--text-primary);
+	font-weight: 600;
+}
+
+.composer {
+	padding: calc(var(--u) * 5) calc(var(--u) * 7.5);
+	border-radius: calc(var(--u) * 8);
+	border: 1px solid var(--dsh-border);
+	background: var(--dsh-bg);
+	box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 4) rgba(15, 23, 42, 0.04);
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 5.5);
+}
+
+.composer-placeholder {
+	font-size: calc(var(--u) * 7.1);
+	color: var(--text-dim);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.composer-foot {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: calc(var(--u) * 4);
+	font-size: calc(var(--u) * 6.6);
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+
+.composer-model {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 4);
+}
+
+.composer-send {
+	width: calc(var(--u) * 13);
+	height: calc(var(--u) * 13);
+	display: grid;
+	place-items: center;
+	border-radius: 50%;
+	background: #93b4ff;
+	color: #fff;
+	font-size: calc(var(--u) * 7.5);
+	font-weight: 700;
+	flex-shrink: 0;
+}
+
+/* Shared Git Review widgets (animation-free; scenes add entrance animations) */
+.review-link-card {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 7);
+	padding: calc(var(--u) * 5.5) calc(var(--u) * 7.5);
+	border-radius: calc(var(--u) * 7.5);
+	border: 1px solid var(--dsh-border);
+	background: var(--dsh-bg);
+	box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 3) rgba(15, 23, 42, 0.04);
+}
+
+.review-link-icon {
+	width: calc(var(--u) * 18);
+	height: calc(var(--u) * 18);
+	display: grid;
+	place-items: center;
+	border-radius: calc(var(--u) * 5);
+	background: var(--brand-soft);
+	color: var(--brand);
+	flex-shrink: 0;
+}
+
+.review-link-icon svg {
+	width: calc(var(--u) * 9.5);
+	height: calc(var(--u) * 9.5);
+}
+
+.review-link-meta {
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 1);
+	min-width: 0;
+}
+
+.review-link-branch {
+	font-size: calc(var(--u) * 7.6);
+	font-weight: 600;
+	color: var(--text-primary);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.review-link-sub {
+	font-size: calc(var(--u) * 6.8);
+	color: var(--text-muted);
+}
+
+.review-overlay {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	display: flex;
+	flex-direction: column;
+	background: var(--dsh-bg);
+}
+
+.review-subhead {
+	height: calc(var(--u) * 17);
+	padding: 0 calc(var(--u) * 8);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	border-top: 1px solid var(--dsh-border-soft);
+	border-bottom: 1px solid var(--dsh-border-soft);
+	font-size: calc(var(--u) * 7.4);
+	font-weight: 500;
+	color: var(--text-secondary);
+	flex-shrink: 0;
+}
+
+.review-bar {
+	padding: calc(var(--u) * 4) calc(var(--u) * 8);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: calc(var(--u) * 5);
+	border-bottom: 1px solid var(--dsh-border-soft);
+	background: var(--dsh-subtle);
+	font-size: calc(var(--u) * 6.9);
+	color: var(--text-secondary);
+	flex-shrink: 0;
+}
+
+.review-bar-right {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 6);
+	font-weight: 500;
+	color: var(--text-primary);
+	white-space: nowrap;
+}
+
+.file-list {
+	padding: calc(var(--u) * 4.5) calc(var(--u) * 8);
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 3);
+	border-bottom: 1px solid var(--dsh-border-soft);
+	font-size: calc(var(--u) * 7);
+}
+
+.file-row {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 4.5);
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.file-status {
+	font-weight: 600;
+	color: var(--text-muted);
+}
+.file-name {
+	color: var(--text-primary);
+}
+.file-add {
+	color: var(--green);
+	font-weight: 600;
+}
+.file-del {
+	color: var(--red);
+	font-weight: 600;
+}
+
+.diff-scroll {
+	flex: 1;
+	min-height: 0;
+	padding: calc(var(--u) * 4) 0;
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	font-size: calc(var(--u) * 6.6);
+	line-height: 1.5;
+}
+
+.diff-row {
+	display: grid;
+	grid-template-columns: calc(var(--u) * 14) calc(var(--u) * 9) 1fr;
+	padding-right: calc(var(--u) * 6);
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.diff-row .ln {
+	text-align: right;
+	padding-right: calc(var(--u) * 4);
+	color: var(--text-dim);
+}
+
+.diff-row .sig {
+	text-align: center;
+	font-weight: 600;
+}
+
+.diff-row .code {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--text-primary);
+}
+
+.diff-row.meta .code {
+	color: var(--text-muted);
+}
+.diff-row.del {
+	background: var(--red-bg);
+}
+.diff-row.del .sig {
+	color: var(--red);
+}
+.diff-row.add {
+	background: var(--green-bg);
+}
+.diff-row.add .sig {
+	color: var(--green);
+}
+
+.kw {
+	color: #db2777;
+}
+.ty {
+	color: #0284c7;
+}
+.fn {
+	color: #2563eb;
+}
+
+/* Browser tab strip + stacked favicon layers */
+.tab-strip {
+	height: calc(var(--u) * 17);
+	padding: calc(var(--u) * 3) calc(var(--u) * 10) 0;
+	display: flex;
+	align-items: flex-end;
+	gap: calc(var(--u) * 3);
+	background: var(--chrome-bar);
+	flex-shrink: 0;
+}
+
+.browser-tab {
+	height: 100%;
+	min-width: calc(var(--u) * 84);
+	max-width: calc(var(--u) * 110);
+	padding: 0 calc(var(--u) * 8);
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 5);
+	border-radius: calc(var(--u) * 5) calc(var(--u) * 5) 0 0;
+	background: rgba(255, 255, 255, 0.07);
+	color: #9ca3af;
+	font-size: calc(var(--u) * 7);
+	white-space: nowrap;
+}
+
+.browser-tab.active {
+	background: var(--dsh-bg);
+	color: var(--text-primary);
+}
+
+.browser-tab-icon {
+	display: grid;
+	place-items: center;
+	flex-shrink: 0;
+}
+
+.browser-tab-title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.favicon-stack {
+	--favicon-size: calc(var(--u) * 10);
+	position: relative;
+	display: block;
+	width: var(--favicon-size);
+	height: var(--favicon-size);
+}
+
+.favicon-layer {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+}
+
+.favicon-layer.favicon-idle {
+	display: grid;
+	place-items: center;
+	opacity: 1;
+}
+
+.favicon-idle .rail-logo {
+	width: 100%;
+	height: 100%;
+	color: #4d6bfe;
+}
+
+.composer-left {
+	display: inline-flex;
+	align-items: center;
+	gap: calc(var(--u) * 5);
+}
+
+/* Handoff context gauge: yellow at the soft bar, red at the strong bar */
+.context-ring {
+	width: calc(var(--u) * 11);
+	height: calc(var(--u) * 11);
+	margin-right: calc(var(--u) * 3);
+	display: inline-grid;
+	place-items: center;
+	vertical-align: middle;
+	color: #d9a400;
+}
+
+.context-ring.strong {
+	color: #d62839;
+}
+
+.context-ring svg {
+	width: calc(var(--u) * 9);
+	height: calc(var(--u) * 9);
+}
+
+/* Kanban board */
+.kanban-board {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	padding: calc(var(--u) * 8);
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: calc(var(--u) * 6);
+	background: var(--dsh-subtle);
+}
+
+.kanban-lane {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 5);
+}
+
+.kanban-lane-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0 calc(var(--u) * 2);
+	font-size: calc(var(--u) * 6.6);
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--text-muted);
+}
+
+.kanban-lane-count {
+	min-width: calc(var(--u) * 11);
+	padding: 0 calc(var(--u) * 3.5);
+	border-radius: 999px;
+	background: #e9edf3;
+	text-align: center;
+	letter-spacing: 0;
+}
+
+.kanban-lane-body {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 5);
+}
+
+.kanban-card {
+	padding: calc(var(--u) * 6) calc(var(--u) * 7);
+	border: 1px solid #e2e8f0;
+	border-radius: calc(var(--u) * 5);
+	background: var(--dsh-bg);
+	box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 2.5) rgba(15, 23, 42, 0.06);
+}
+
+.kanban-card.is-alert {
+	border-left: calc(var(--u) * 2.5) solid #ef4444;
+}
+
+.kanban-card-title {
+	font-size: calc(var(--u) * 7.6);
+	font-weight: 500;
+	line-height: 1.3;
+	color: var(--text-primary);
+}
+
+.kanban-card-footer {
+	margin-top: calc(var(--u) * 5);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: calc(var(--u) * 4);
+	font-size: calc(var(--u) * 6.4);
+	color: var(--text-muted);
+}
+
+.kanban-running,
+.kanban-alert-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: calc(var(--u) * 3);
+}
+
+.kanban-alert-pill {
+	padding: calc(var(--u) * 1) calc(var(--u) * 4);
+	border-radius: 999px;
+	background: var(--red-bg);
+	color: var(--red);
+	font-weight: 600;
+}
+
+.kanban-dot {
+	width: calc(var(--u) * 4);
+	height: calc(var(--u) * 4);
+	border-radius: 50%;
+}
+
+.kanban-dot.running {
+	background: var(--amber);
+}
+
+.kanban-dot.alert {
+	background: #ef4444;
+}
+
+.kanban-card-links {
+	display: inline-flex;
+	align-items: center;
+	gap: calc(var(--u) * 2);
+	color: var(--brand);
+}
+
+.kanban-card-links svg {
+	width: calc(var(--u) * 7);
+	height: calc(var(--u) * 7);
+}
+
+/* macOS-style desktop notification banner (top-right of the window) */
+.notif-banner {
+	position: absolute;
+	top: calc(var(--u) * 28);
+	right: calc(var(--u) * 8);
+	z-index: 5;
+	width: calc(var(--u) * 150);
+	padding: calc(var(--u) * 6) calc(var(--u) * 8);
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 7);
+	border: 1px solid rgba(15, 23, 42, 0.1);
+	border-radius: calc(var(--u) * 8);
+	background: rgba(255, 255, 255, 0.96);
+	box-shadow: 0 calc(var(--u) * 6) calc(var(--u) * 18) rgba(15, 23, 42, 0.22);
+}
+
+.notif-mark {
+	width: calc(var(--u) * 18);
+	height: calc(var(--u) * 18);
+	display: grid;
+	place-items: center;
+	flex-shrink: 0;
+	border-radius: calc(var(--u) * 4.5);
+	background: #4d6bfe;
+	color: #fff;
+}
+
+.notif-mark .rail-logo {
+	width: calc(var(--u) * 12);
+	height: calc(var(--u) * 12);
+	color: #fff;
+}
+
+.notif-text {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 1.5);
+}
+
+.notif-title {
+	font-size: calc(var(--u) * 7.4);
+	font-weight: 600;
+	color: var(--text-primary);
+}
+
+.notif-body {
+	font-size: calc(var(--u) * 6.8);
+	line-height: 1.3;
+	color: var(--text-secondary);
+}
+
+@keyframes spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.pause-btn {
+		display: none;
+	}
+	.frame[data-running] * {
+		animation: none;
+	}
+	.run-active {
+		display: none;
+	}
+	.run-done {
+		position: static;
+		opacity: 1;
+	}
+}
+
+/* Active Docs tab glyph */
+.aa-docs-tab-icon {
+	width: calc(var(--u) * 9.5);
+	height: calc(var(--u) * 9.5);
+	color: var(--text-muted);
+}
+
+/* Calm, low-contrast Docs foreground inside .panes */
+.aa-docs-page {
+	position: relative;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	overflow: hidden;
+	background: var(--dsh-bg);
+}
+
+.aa-docs-nav {
+	width: calc(var(--u) * 114);
+	padding: calc(var(--u) * 52) calc(var(--u) * 12) calc(var(--u) * 12);
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 5.5);
+	border-right: 1px solid #f1f5f9;
+	background: #fbfcfd;
+	flex-shrink: 0;
+}
+
+.aa-docs-nav-group {
+	font-size: calc(var(--u) * 6.2);
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: #cbd5e1;
+}
+
+.aa-docs-nav-item {
+	padding: calc(var(--u) * 2.2) calc(var(--u) * 5);
+	border-radius: calc(var(--u) * 3.5);
+	font-size: calc(var(--u) * 7.1);
+	color: #94a3b8;
+}
+
+.aa-docs-nav-item.is-current {
+	background: #f1f5f9;
+	color: #64748b;
+	font-weight: 500;
+}
+
+.aa-docs-main {
+	flex: 1;
+	min-width: 0;
+	padding: calc(var(--u) * 26) calc(var(--u) * 24) calc(var(--u) * 16);
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 7);
+}
+
+.aa-docs-eyebrow {
+	font-size: calc(var(--u) * 6.4);
+	color: #cbd5e1;
+}
+
+.aa-docs-heading {
+	font-size: calc(var(--u) * 12.5);
+	font-weight: 600;
+	letter-spacing: -0.02em;
+	color: #94a3b8;
+}
+
+.aa-docs-line {
+	height: calc(var(--u) * 5);
+	border-radius: calc(var(--u) * 2.5);
+	background: #eef2f6;
+}
+
+.aa-docs-line.w-90 {
+	width: 90%;
+}
+.aa-docs-line.w-85 {
+	width: 85%;
+}
+.aa-docs-line.w-70 {
+	width: 70%;
+}
+.aa-docs-line.w-60 {
+	width: 60%;
+}
+.aa-docs-line.w-55 {
+	width: 55%;
+}
+.aa-docs-line.w-40 {
+	width: 40%;
+}
+
+.aa-docs-code {
+	margin: calc(var(--u) * 2) 0;
+	padding: calc(var(--u) * 8) calc(var(--u) * 10);
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 5);
+	border: 1px solid #eef2f6;
+	border-radius: calc(var(--u) * 5);
+	background: #f8fafc;
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	font-size: calc(var(--u) * 6.8);
+	color: #94a3b8;
+}
+
+.aa-docs-code .aa-docs-line {
+	background: #e2e8f0;
+}
+
+/* Enlarged ring pill tethered visually beneath the background DeepSeek Harness tab */
+.aa-ring-pill {
+	position: absolute;
+	top: calc(var(--u) * 8);
+	left: calc(var(--u) * 10);
+	z-index: 4;
+	display: inline-flex;
+	align-items: center;
+	gap: calc(var(--u) * 7);
+	padding: calc(var(--u) * 5.5) calc(var(--u) * 9) calc(var(--u) * 5.5)
+		calc(var(--u) * 7.5);
+	border: 1px solid rgba(15, 23, 42, 0.12);
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.98);
+	box-shadow: 0 calc(var(--u) * 4) calc(var(--u) * 14) rgba(15, 23, 42, 0.1);
+	animation: aa-pill-border var(--cycle) linear both infinite;
+}
+
+.aa-ring-pill::before {
+	content: "";
+	position: absolute;
+	bottom: 100%;
+	left: calc(var(--u) * 11.5);
+	border-width: 0 calc(var(--u) * 4) calc(var(--u) * 4.5);
+	border-style: solid;
+	border-color: transparent transparent rgba(15, 23, 42, 0.14) transparent;
+}
+
+.aa-ring-pill::after {
+	content: "";
+	position: absolute;
+	bottom: calc(100% - 1px);
+	left: calc(var(--u) * 12);
+	border-width: 0 calc(var(--u) * 3.5) calc(var(--u) * 4);
+	border-style: solid;
+	border-color: transparent transparent #ffffff transparent;
+}
+
+.pill-ring {
+	--favicon-size: calc(var(--u) * 20);
+	flex-shrink: 0;
+}
+
+.aa-pill-label-stack {
+	display: inline-grid;
+	align-items: center;
+}
+
+.aa-pill-label {
+	grid-area: 1 / 1;
+	font-size: calc(var(--u) * 7.6);
+	font-weight: 500;
+	color: var(--text-secondary);
+	white-space: nowrap;
+	opacity: 0;
+}
+
+.aa-label-idle {
+	opacity: 1;
+	color: var(--text-muted);
+	animation: aa-label-idle var(--cycle) linear both infinite;
+}
+
+.aa-label-running {
+	animation: aa-label-running var(--cycle) linear both infinite;
+}
+
+.aa-label-review {
+	animation: aa-label-review var(--cycle) linear both infinite;
+}
+
+.aa-label-alert {
+	color: #dc2626;
+	font-weight: 600;
+	animation: aa-label-alert var(--cycle) linear both infinite;
+}
+
+/* Shared favicon state keyframes so tab icon and enlarged pill switch on the exact same frame */
+.favicon-layer.favicon-idle {
+	animation: aa-fav-idle var(--cycle) linear both infinite;
+}
+
+.favicon-layer[data-state="0"] {
+	animation: aa-fav-0 var(--cycle) linear both infinite;
+}
+
+.favicon-layer[data-state="1"] {
+	animation: aa-fav-1 var(--cycle) linear both infinite;
+}
+
+.favicon-layer[data-state="2"] {
+	animation: aa-fav-2 var(--cycle) linear both infinite;
+}
+
+.favicon-layer[data-state="3"] {
+	animation: aa-fav-3 var(--cycle) linear both infinite;
+}
+
+.favicon-layer[data-state="4"] {
+	transform-origin: center;
+	animation: aa-fav-4 var(--cycle) ease both infinite;
+}
+
+/* Desktop NotificationBanners positioned below BrowserTabs without overlap */
+.notif-banner {
+	top: calc(var(--u) * 46);
+	right: calc(var(--u) * 8);
+	width: calc(var(--u) * 184);
+	opacity: 0;
+	transform: translateX(calc(var(--u) * 7));
+}
+
+.notif-text {
+	flex: 1;
+}
+
+.notif-trailing {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--text-muted);
+	flex-shrink: 0;
+}
+
+.notif-trailing svg {
+	width: calc(var(--u) * 8.5);
+	height: calc(var(--u) * 8.5);
+}
+
+.aa-banner-stop {
+	animation: aa-banner-stop var(--cycle) cubic-bezier(0.22, 1, 0.36, 1) both
+		infinite;
+}
+
+.aa-banner-approval {
+	animation: aa-banner-approval var(--cycle) cubic-bezier(0.22, 1, 0.36, 1) both
+		infinite;
+}
+
+/* Timeline keyframes (6.5s loop) */
+@keyframes aa-fav-idle {
+	0%,
+	13.5% {
+		opacity: 1;
+	}
+	14.5%,
+	86.5% {
+		opacity: 0;
+	}
+	91%,
+	100% {
+		opacity: 1;
+	}
+}
+
+@keyframes aa-fav-0 {
+	0%,
+	13.5% {
+		opacity: 0;
+	}
+	14.5%,
+	17% {
+		opacity: 1;
+	}
+	18%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes aa-fav-1 {
+	0%,
+	17% {
+		opacity: 0;
+	}
+	18%,
+	20.5% {
+		opacity: 1;
+	}
+	21.5%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes aa-fav-2 {
+	0%,
+	20.5% {
+		opacity: 0;
+	}
+	21.5%,
+	31.5% {
+		opacity: 1;
+	}
+	32.5%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes aa-fav-3 {
+	0%,
+	31.5% {
+		opacity: 0;
+	}
+	32.5%,
+	53.5% {
+		opacity: 1;
+	}
+	54.5%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes aa-fav-4 {
+	0%,
+	53.5% {
+		opacity: 0;
+		transform: scale(0.96);
+	}
+	54.5% {
+		opacity: 1;
+		transform: scale(1);
+	}
+	57% {
+		opacity: 1;
+		transform: scale(1.16);
+	}
+	60%,
+	85% {
+		opacity: 1;
+		transform: scale(1);
+	}
+	89.5%,
+	100% {
+		opacity: 0;
+		transform: scale(1);
+	}
+}
+
+@keyframes aa-label-idle {
+	0%,
+	13.5% {
+		opacity: 1;
+	}
+	14.5%,
+	86.5% {
+		opacity: 0;
+	}
+	91%,
+	100% {
+		opacity: 1;
+	}
+}
+
+@keyframes aa-label-running {
+	0%,
+	13.5% {
+		opacity: 0;
+	}
+	14.5%,
+	31.5% {
+		opacity: 1;
+	}
+	32.5%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes aa-label-review {
+	0%,
+	31.5% {
+		opacity: 0;
+	}
+	32.5%,
+	51.5% {
+		opacity: 1;
+	}
+	52.5%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes aa-label-alert {
+	0%,
+	51.5% {
+		opacity: 0;
+	}
+	52.5%,
+	85% {
+		opacity: 1;
+	}
+	89.5%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes aa-pill-border {
+	0%,
+	51.5% {
+		border-color: rgba(15, 23, 42, 0.12);
+	}
+	52.5%,
+	85% {
+		border-color: rgba(220, 38, 38, 0.3);
+	}
+	89.5%,
+	100% {
+		border-color: rgba(15, 23, 42, 0.12);
+	}
+}
+
+@keyframes aa-banner-stop {
+	0%,
+	32% {
+		opacity: 0;
+		transform: translateX(calc(var(--u) * 7));
+	}
+	38%,
+	46% {
+		opacity: 1;
+		transform: translateX(0);
+	}
+	52%,
+	100% {
+		opacity: 0;
+		transform: translateX(calc(var(--u) * 7));
+	}
+}
+
+@keyframes aa-banner-approval {
+	0%,
+	54% {
+		opacity: 0;
+		transform: translateX(calc(var(--u) * 7));
+	}
+	60%,
+	85% {
+		opacity: 1;
+		transform: translateX(0);
+	}
+	90%,
+	100% {
+		opacity: 0;
+		transform: translateX(calc(var(--u) * 7));
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.favicon-layer.favicon-idle,
+	.favicon-layer[data-state="0"],
+	.favicon-layer[data-state="1"],
+	.favicon-layer[data-state="2"],
+	.favicon-layer[data-state="3"],
+	.favicon-layer[data-state="4"],
+	.aa-ring-pill,
+	.aa-pill-label,
+	.aa-banner-stop,
+	.aa-banner-approval {
+		animation: none;
+	}
+
+	.favicon-layer.favicon-idle,
+	.favicon-layer[data-state="0"],
+	.favicon-layer[data-state="1"],
+	.favicon-layer[data-state="2"],
+	.favicon-layer[data-state="3"],
+	.aa-label-idle,
+	.aa-label-running,
+	.aa-label-review {
+		opacity: 0;
+	}
+
+	.favicon-layer[data-state="4"] {
+		opacity: 1;
+		transform: none;
+	}
+
+	.aa-label-alert {
+		opacity: 1;
+	}
+
+	.aa-ring-pill {
+		border-color: rgba(220, 38, 38, 0.3);
+	}
+
+	.aa-banner-stop {
+		display: none;
+	}
+
+	.aa-banner-approval {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+html.embed body {
+	min-height: 0;
+	padding: 0;
+	display: block;
+	background: transparent;
+}
+html.embed .card {
+	width: 100%;
+	max-width: none;
+	box-shadow: none;
+	background: transparent;
+	border: 0;
+	padding: 0;
+}
+html.embed .copy {
+	display: none;
+}
+html.embed .media {
+	padding: 0;
+}
+html.embed .frame {
+	border: 0;
+	background: transparent;
+	overflow: visible;
+}
+html.embed .window {
+	box-shadow: 0 2px 12px rgba(15, 23, 42, 0.14);
+}
+/* Centered on the window's top-right corner (window inset = 16/480 of the width, 18/480 of the width from the top). */
+html.embed .pause-btn {
+	top: calc(6% - 13px);
+	right: calc(3.33% - 13px);
+}
+</style>
+</head>
+<body>
+<article class="card"><header class="copy"><h1>Spot which agent needs you from any tab</h1><p>The tab icon shows running and review sessions. A red dot and a desktop alert mean an agent is waiting on you. This plugin only changes the browser favicon, so run DeepSeek Harness in a browser tab with the web profile.</p></header><div class="media"><button class="pause-btn" type="button" aria-label="Pause demo" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5V12.5M10.5 3.5V12.5"></path></svg></button><figure class="frame" data-running="true" aria-label="Animated preview of DeepSeek Harness running in a background browser tab while viewing Docs, showing the 8-tick favicon ring filling green then orange then pulsing a red alert pip alongside sequential macOS desktop notification banners."><div class="window" aria-hidden="true" style="--cycle:6.5s"><div class="browser-bar"><div class="browser-left"><div class="traffic"><span></span><span></span><span></span></div><div class="url-pill">https://docs.example.com/</div></div></div><div class="tab-strip"><div class="browser-tab"><span class="browser-tab-icon"><span class="favicon-stack"><span class="favicon-layer favicon-idle"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg></span><img class="favicon-layer" data-state="0" alt="" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%20width%3D%2216%22%20height%3D%2216%22%20shape-rendering%3D%22geometricPrecision%22%3E%3Cline%20x1%3D%228.00%22%20y1%3D%224.30%22%20x2%3D%228.00%22%20y2%3D%221.40%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%225.38%22%20x2%3D%2212.67%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2211.70%22%20y1%3D%228.00%22%20x2%3D%2214.60%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%2210.62%22%20x2%3D%2212.67%22%20y2%3D%2212.67%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%228.00%22%20y1%3D%2211.70%22%20x2%3D%228.00%22%20y2%3D%2214.60%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%2210.62%22%20x2%3D%223.33%22%20y2%3D%2212.67%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%224.30%22%20y1%3D%228.00%22%20x2%3D%221.40%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%225.38%22%20x2%3D%223.33%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Ccircle%20cx%3D%228%22%20cy%3D%228%22%20r%3D%221.8%22%20fill%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20%2F%3E%3C%2Fsvg%3E"/><img class="favicon-layer" data-state="1" alt="" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%20width%3D%2216%22%20height%3D%2216%22%20shape-rendering%3D%22geometricPrecision%22%3E%3Cline%20x1%3D%228.00%22%20y1%3D%224.30%22%20x2%3D%228.00%22%20y2%3D%221.40%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%225.38%22%20x2%3D%2212.67%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2211.70%22%20y1%3D%228.00%22%20x2%3D%2214.60%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%2210.62%22%20x2%3D%2212.67%22%20y2%3D%2212.67%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%228.00%22%20y1%3D%2211.70%22%20x2%3D%228.00%22%20y2%3D%2214.60%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%2210.62%22%20x2%3D%223.33%22%20y2%3D%2212.67%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%224.30%22%20y1%3D%228.00%22%20x2%3D%221.40%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%225.38%22%20x2%3D%223.33%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Ccircle%20cx%3D%228%22%20cy%3D%228%22%20r%3D%221.8%22%20fill%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20%2F%3E%3C%2Fsvg%3E"/><img class="favicon-layer" data-state="2" alt="" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%20width%3D%2216%22%20height%3D%2216%22%20shape-rendering%3D%22geometricPrecision%22%3E%3Cline%20x1%3D%228.00%22%20y1%3D%224.30%22%20x2%3D%228.00%22%20y2%3D%221.40%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%225.38%22%20x2%3D%2212.67%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2211.70%22%20y1%3D%228.00%22%20x2%3D%2214.60%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%2210.62%22%20x2%3D%2212.67%22%20y2%3D%2212.67%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%228.00%22%20y1%3D%2211.70%22%20x2%3D%228.00%22%20y2%3D%2214.60%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%2210.62%22%20x2%3D%223.33%22%20y2%3D%2212.67%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%224.30%22%20y1%3D%228.00%22%20x2%3D%221.40%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%225.38%22%20x2%3D%223.33%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Ccircle%20cx%3D%228%22%20cy%3D%228%22%20r%3D%221.8%22%20fill%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20%2F%3E%3C%2Fsvg%3E"/><img class="favicon-layer" data-state="3" alt="" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%20width%3D%2216%22%20height%3D%2216%22%20shape-rendering%3D%22geometricPrecision%22%3E%3Cline%20x1%3D%228.00%22%20y1%3D%224.30%22%20x2%3D%228.00%22%20y2%3D%221.40%22%20stroke%3D%22%23FF9800%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%225.38%22%20x2%3D%2212.67%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2211.70%22%20y1%3D%228.00%22%20x2%3D%2214.60%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%2210.62%22%20x2%3D%2212.67%22%20y2%3D%2212.67%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%228.00%22%20y1%3D%2211.70%22%20x2%3D%228.00%22%20y2%3D%2214.60%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%2210.62%22%20x2%3D%223.33%22%20y2%3D%2212.67%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%224.30%22%20y1%3D%228.00%22%20x2%3D%221.40%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%225.38%22%20x2%3D%223.33%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Ccircle%20cx%3D%228%22%20cy%3D%228%22%20r%3D%221.8%22%20fill%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20%2F%3E%3C%2Fsvg%3E"/><img class="favicon-layer" data-state="4" alt="" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%20width%3D%2216%22%20height%3D%2216%22%20shape-rendering%3D%22geometricPrecision%22%3E%3Cline%20x1%3D%228.00%22%20y1%3D%224.30%22%20x2%3D%228.00%22%20y2%3D%221.40%22%20stroke%3D%22%23FF9800%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%225.38%22%20x2%3D%2212.67%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2211.70%22%20y1%3D%228.00%22%20x2%3D%2214.60%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%2210.62%22%20x2%3D%2212.67%22%20y2%3D%2212.67%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%228.00%22%20y1%3D%2211.70%22%20x2%3D%228.00%22%20y2%3D%2214.60%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%2210.62%22%20x2%3D%223.33%22%20y2%3D%2212.67%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%224.30%22%20y1%3D%228.00%22%20x2%3D%221.40%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%225.38%22%20x2%3D%223.33%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Ccircle%20cx%3D%228%22%20cy%3D%228%22%20r%3D%222.4%22%20fill%3D%22%23EF4444%22%20%2F%3E%3C%2Fsvg%3E"/></span></span><span class="browser-tab-title">DeepSeek Harness</span></div><div class="browser-tab active"><span class="browser-tab-icon"><svg aria-hidden="true" class="aa-docs-tab-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5h5.2L12.5 5.8v7.7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z"></path><path d="M9 2.5v3.5h3.5"></path><path d="M5.5 8.5h5M5.5 11h3.5"></path></svg></span><span class="browser-tab-title">Docs</span></div></div><div class="app"><div class="panes"><div class="aa-docs-page"><div class="aa-ring-pill"><span class="favicon-stack pill-ring"><span class="favicon-layer favicon-idle"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg></span><img class="favicon-layer" data-state="0" alt="" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%20width%3D%2216%22%20height%3D%2216%22%20shape-rendering%3D%22geometricPrecision%22%3E%3Cline%20x1%3D%228.00%22%20y1%3D%224.30%22%20x2%3D%228.00%22%20y2%3D%221.40%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%225.38%22%20x2%3D%2212.67%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2211.70%22%20y1%3D%228.00%22%20x2%3D%2214.60%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%2210.62%22%20x2%3D%2212.67%22%20y2%3D%2212.67%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%228.00%22%20y1%3D%2211.70%22%20x2%3D%228.00%22%20y2%3D%2214.60%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%2210.62%22%20x2%3D%223.33%22%20y2%3D%2212.67%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%224.30%22%20y1%3D%228.00%22%20x2%3D%221.40%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%225.38%22%20x2%3D%223.33%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Ccircle%20cx%3D%228%22%20cy%3D%228%22%20r%3D%221.8%22%20fill%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20%2F%3E%3C%2Fsvg%3E"/><img class="favicon-layer" data-state="1" alt="" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%20width%3D%2216%22%20height%3D%2216%22%20shape-rendering%3D%22geometricPrecision%22%3E%3Cline%20x1%3D%228.00%22%20y1%3D%224.30%22%20x2%3D%228.00%22%20y2%3D%221.40%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%225.38%22%20x2%3D%2212.67%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2211.70%22%20y1%3D%228.00%22%20x2%3D%2214.60%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%2210.62%22%20x2%3D%2212.67%22%20y2%3D%2212.67%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%228.00%22%20y1%3D%2211.70%22%20x2%3D%228.00%22%20y2%3D%2214.60%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%2210.62%22%20x2%3D%223.33%22%20y2%3D%2212.67%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%224.30%22%20y1%3D%228.00%22%20x2%3D%221.40%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%225.38%22%20x2%3D%223.33%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Ccircle%20cx%3D%228%22%20cy%3D%228%22%20r%3D%221.8%22%20fill%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20%2F%3E%3C%2Fsvg%3E"/><img class="favicon-layer" data-state="2" alt="" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%20width%3D%2216%22%20height%3D%2216%22%20shape-rendering%3D%22geometricPrecision%22%3E%3Cline%20x1%3D%228.00%22%20y1%3D%224.30%22%20x2%3D%228.00%22%20y2%3D%221.40%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%225.38%22%20x2%3D%2212.67%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2211.70%22%20y1%3D%228.00%22%20x2%3D%2214.60%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%2210.62%22%20x2%3D%2212.67%22%20y2%3D%2212.67%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%228.00%22%20y1%3D%2211.70%22%20x2%3D%228.00%22%20y2%3D%2214.60%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%2210.62%22%20x2%3D%223.33%22%20y2%3D%2212.67%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%224.30%22%20y1%3D%228.00%22%20x2%3D%221.40%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%225.38%22%20x2%3D%223.33%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Ccircle%20cx%3D%228%22%20cy%3D%228%22%20r%3D%221.8%22%20fill%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20%2F%3E%3C%2Fsvg%3E"/><img class="favicon-layer" data-state="3" alt="" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%20width%3D%2216%22%20height%3D%2216%22%20shape-rendering%3D%22geometricPrecision%22%3E%3Cline%20x1%3D%228.00%22%20y1%3D%224.30%22%20x2%3D%228.00%22%20y2%3D%221.40%22%20stroke%3D%22%23FF9800%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%225.38%22%20x2%3D%2212.67%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2211.70%22%20y1%3D%228.00%22%20x2%3D%2214.60%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%2210.62%22%20x2%3D%2212.67%22%20y2%3D%2212.67%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%228.00%22%20y1%3D%2211.70%22%20x2%3D%228.00%22%20y2%3D%2214.60%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%2210.62%22%20x2%3D%223.33%22%20y2%3D%2212.67%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%224.30%22%20y1%3D%228.00%22%20x2%3D%221.40%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%225.38%22%20x2%3D%223.33%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Ccircle%20cx%3D%228%22%20cy%3D%228%22%20r%3D%221.8%22%20fill%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20%2F%3E%3C%2Fsvg%3E"/><img class="favicon-layer" data-state="4" alt="" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%20width%3D%2216%22%20height%3D%2216%22%20shape-rendering%3D%22geometricPrecision%22%3E%3Cline%20x1%3D%228.00%22%20y1%3D%224.30%22%20x2%3D%228.00%22%20y2%3D%221.40%22%20stroke%3D%22%23FF9800%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%225.38%22%20x2%3D%2212.67%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2211.70%22%20y1%3D%228.00%22%20x2%3D%2214.60%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%2210.62%22%20y1%3D%2210.62%22%20x2%3D%2212.67%22%20y2%3D%2212.67%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%228.00%22%20y1%3D%2211.70%22%20x2%3D%228.00%22%20y2%3D%2214.60%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%2210.62%22%20x2%3D%223.33%22%20y2%3D%2212.67%22%20stroke%3D%22%2300C853%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%224.30%22%20y1%3D%228.00%22%20x2%3D%221.40%22%20y2%3D%228.00%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Cline%20x1%3D%225.38%22%20y1%3D%225.38%22%20x2%3D%223.33%22%20y2%3D%223.33%22%20stroke%3D%22rgba(128%2C%20128%2C%20128%2C%200.25)%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20%2F%3E%3Ccircle%20cx%3D%228%22%20cy%3D%228%22%20r%3D%222.4%22%20fill%3D%22%23EF4444%22%20%2F%3E%3C%2Fsvg%3E"/></span><span class="aa-pill-label-stack"><span class="aa-pill-label aa-label-idle">idle</span><span class="aa-pill-label aa-label-running">3 running</span><span class="aa-pill-label aa-label-review">2 running · 1 review</span><span class="aa-pill-label aa-label-alert">needs you</span></span></div><aside class="aa-docs-nav"><div class="aa-docs-nav-group">API Reference</div><div class="aa-docs-nav-item">Overview</div><div class="aa-docs-nav-item">Authentication</div><div class="aa-docs-nav-item is-current">Sessions</div><div class="aa-docs-nav-item">Webhooks</div><div class="aa-docs-nav-item">Rate Limits</div></aside><main class="aa-docs-main"><div class="aa-docs-eyebrow">Reference / Sessions</div><div class="aa-docs-heading">List active sessions</div><div class="aa-docs-line w-85"></div><div class="aa-docs-line w-70"></div><div class="aa-docs-code"><span>GET /v1/sessions</span><span class="aa-docs-line w-55"></span><span class="aa-docs-line w-40"></span></div><div class="aa-docs-line w-90"></div><div class="aa-docs-line w-60"></div></main></div><div class="notif-banner aa-banner-stop"><span class="notif-mark"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg></span><span class="notif-text"><span class="notif-title">DeepSeek Harness</span><span class="notif-body">Agent stopped</span></span><span class="notif-trailing"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.2h2.4L8.6 3.5v9L5.4 9.8H3a.8.8 0 0 1-.8-.8V7a.8.8 0 0 1 .8-.8Z"></path><path d="M11 5.6a3.4 3.4 0 0 1 0 4.8"></path><path d="M12.8 4a5.6 5.6 0 0 1 0 8"></path></svg></span></div><div class="notif-banner aa-banner-approval"><span class="notif-mark"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg></span><span class="notif-text"><span class="notif-title">DeepSeek Harness</span><span class="notif-body">Tool approval requested: bash</span></span><span class="notif-trailing"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.2h2.4L8.6 3.5v9L5.4 9.8H3a.8.8 0 0 1-.8-.8V7a.8.8 0 0 1 .8-.8Z"></path><path d="M11 5.6a3.4 3.4 0 0 1 0 4.8"></path><path d="M12.8 4a5.6 5.6 0 0 1 0 8"></path></svg></span></div></div></div></div></figure></div></article>
+<script>
+	const frame = document.querySelector(".frame");
+	const btn = document.querySelector(".pause-btn");
+	const icon = btn.querySelector("path");
+	let userPaused = false;
+	let inView = true;
+
+	const sync = () => {
+		const running = !userPaused && inView && !document.hidden;
+		frame.dataset.running = String(running);
+		btn.setAttribute("aria-pressed", String(userPaused));
+		btn.setAttribute("aria-label", userPaused ? "Play demo" : "Pause demo");
+		icon.setAttribute("d", userPaused ? "M5 3.5L12 8L5 12.5Z" : "M5.5 3.5V12.5M10.5 3.5V12.5");
+	};
+
+	btn.addEventListener("click", () => { userPaused = !userPaused; sync(); });
+	document.addEventListener("visibilitychange", sync);
+	new IntersectionObserver(([e]) => { inView = e.isIntersecting; sync(); }, { threshold: 0.01 }).observe(frame);
+	sync();
+</script>
+</body>
+</html>

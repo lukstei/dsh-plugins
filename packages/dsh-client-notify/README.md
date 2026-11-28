@@ -6,12 +6,28 @@ Alerts you when an agent stops or needs input. It shows a desktop notification, 
 
 ## Table of Contents
 
+- [End user guide](#end-user-guide)
 - [Use this package](#use-this-package)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
+
+-----
+
+<a id="end-user-guide"></a>
+## End user guide
+
+Alerts you when an agent stops or needs input, with a desktop notification, a chime and an app-icon badge. Useful when DSH sits in a background tab. Full guide with demo and controls: [lukstei.github.io/dsh-plugins/guide/dsh-client-favicon-notify](https://lukstei.github.io/dsh-plugins/guide/dsh-client-favicon-notify).
+
+```sh
+dsh plugin --profile <web|desktop> add @lukstei/dsh-client-notify
+```
+
+1. Install and restart the harness.
+2. Open DSH, click anywhere and allow notifications.
+3. Start an agent and switch tabs; click the banner to return.
 
 -----
 

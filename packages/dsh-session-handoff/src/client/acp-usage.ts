@@ -4,28 +4,31 @@ export interface AcpUsage {
 	readonly size: number;
 }
 
-export type AcpUsageReader = (
+export type AcpUsageSubscribe = (
 	sessionId: string,
-) => Promise<AcpUsage | undefined>;
+	onUsage: (usage: AcpUsage | undefined) => void,
+) => () => void;
 
 // smell: module-level seat; the optional ACP scope in `index.ts` fills it, so the ring needs no
 // hard dependency on the adapter.
-let reader: AcpUsageReader | undefined;
+let subscribe: AcpUsageSubscribe | undefined;
 const listeners = new Set<() => void>();
 
-export function setAcpUsageReader(next: AcpUsageReader | undefined): void {
-	reader = next;
+export function setAcpUsageSubscriber(
+	next: AcpUsageSubscribe | undefined,
+): void {
+	subscribe = next;
 	for (const listener of listeners) listener();
 }
 
-/** `useSyncExternalStore` seat, so a ring mounted before the adapter re-reads once it arrives. */
-export function subscribeAcpUsageReader(listener: () => void): () => void {
+/** `useSyncExternalStore` seat, so a ring mounted before the adapter or after a reconnect re-subscribes. */
+export function subscribeAcpUsageSubscriber(listener: () => void): () => void {
 	listeners.add(listener);
 	return () => {
 		listeners.delete(listener);
 	};
 }
 
-export function currentAcpUsageReader(): AcpUsageReader | undefined {
-	return reader;
+export function currentAcpUsageSubscriber(): AcpUsageSubscribe | undefined {
+	return subscribe;
 }

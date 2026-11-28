@@ -2,16 +2,30 @@
 
 ## Summary
 
-A Kanban board for DSH sessions with four lanes: To Do, Active, Review, Done. It replaces the workspace list in the sidebar when switched on, and is also a main panel. Lane state is derived from session events, so it survives reloads without browser storage. It also gives the agent a tool to attach links to a session.
+A Kanban sidebar and board for DSH sessions. The sidebar replaces the workspace list with only the sessions that are running or waiting for you (Active and Review lanes), which is the main value; the board with four lanes (To Do, Active, Review, Done) is an optional main panel. Lane state is derived from session events, so it survives reloads without browser storage. It also gives the agent a tool to attach links to a session.
 
 ## Table of Contents
 
+- [End user guide](#end-user-guide)
 - [Use this package](#use-this-package)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
+
+-----
+
+<a id="end-user-guide"></a>
+## End user guide
+
+A Kanban sidebar and board for DSH sessions. The sidebar lists only running sessions and those waiting for you instead of every session; the optional board shows To Do, Active, Review and Done lanes. The agent can attach links to a session. Full guide with demo and controls: <https://lukstei.github.io/dsh-plugins/guide/dsh-client-kanban>
+
+Install: `dsh plugin --profile <web|desktop> add @lukstei/dsh-client-kanban`
+
+1. Click the Kanban icon in the sidebar panel list.
+2. Click **+ Start task**, or **Prepare task** to write a prompt and start it later by dragging the card to Active.
+3. Run `/kanban` in an existing session to add it to the board.
 
 -----
 
@@ -80,7 +94,7 @@ Order of checks: pending interaction (Review), running or active subagent (Activ
 - Moves: drag cards between lane drop zones, or use the card buttons and the prompt-bar transition dropdown (`conversation.input.left`). Allowed between distinct stopped lanes, plus To Do → Active (starts the prepared prompt). Active cards cannot be moved; Review and Done cannot go straight to Active.
 - Quick actions: Done, Reopen (back to Review), Hold, Unhold, Pin (Done only), Delete. Moves do not send a prompt.
 - Lanes fold individually. The search box filters cards and runs a scoped content search over the board's sessions (user and assistant messages, 20 hits max).
-- The in-flight sidebar lists in-flight sessions. Double-click a sidebar row to maximize its pane in split view; again to restore.
+- The in-flight sidebar lists in-flight sessions. Clicks, double click and Cmd/Ctrl-click gestures are in the [end user guide](#end-user-guide).
 - Sidebar mode (workspaces or kanban) is kept in `localStorage` (`dsh-sidebar-view-mode`). The sidebar icon (`sidebar.panellist`) shows only while the mode is not kanban.
 - Prepared task prompts are seeded as the session draft (`dsh.conversation.<id>` in `localStorage`) until the task starts.
 
@@ -105,7 +119,7 @@ The agent saves links with `kanban_add_link`:
 
 All are optional and activation does not wait for them.
 
-- [`@lukstei/dsh-client-split-view`](../dsh-client-split-view/README.md): pane navigation and status dots. Board card click adds or focuses the pane and maximizes it. Expanded sidebar row click adds or focuses the pane and keeps the others. In the collapsed rail, a dot click focuses; Command/Control-click toggles membership. Sessions open in a pane stay listed in the sidebar even when Done or On Hold. Closing the last pane returns to Kanban (`setFallbackPanelId('kanban')`). Without it, sessions open through `uiWorkspace.openSession`.
+- [`@lukstei/dsh-client-split-view`](../dsh-client-split-view/README.md): pane navigation and status dots (gestures in the [end user guide](#end-user-guide)). Sessions open in a pane stay listed in the sidebar even when Done or On Hold. Closing the last pane returns to Kanban (`setFallbackPanelId('kanban')`). Without it, sessions open through `uiWorkspace.openSession`.
 - [`@lukstei/dsh-client-favicon`](../dsh-client-favicon/README.md): receives the review lane count (`faviconBadge`), reset to 0 on unload.
 - [`@lukstei/dsh-client-notify`](../dsh-client-notify/README.md): receives the count of recent review sessions (30-minute window, refreshed every 60 s) through `appBadge`.
 

@@ -4,6 +4,11 @@ import { Context } from "@deepseek-ai/cordis";
 import type { SessionEvent } from "@deepseek-ai/dsh-session";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { BUILTIN_LIMITS, CONFIG_GLOBAL, resolveLimits } from "../limits.ts";
+import {
+	type AcpUsage,
+	currentAcpUsageSubscriber,
+	subscribeAcpUsageSubscriber,
+} from "./acp-usage.ts";
 
 // smell: the real primitives package imports `.css`, which Node's loader rejects
 mock.module("@deepseek-ai/dsh-client-ui-primitives", {
@@ -27,6 +32,7 @@ interface Change {
 }
 
 interface Harness {
+	readonly ctx: Context;
 	/** Sessions replaced as panes, in call order. */
 	readonly replaced: { oldId: SessionId; newId: SessionId }[];
 	/** Raw command lines sent per session. */
@@ -173,6 +179,7 @@ function setup(
 	};
 
 	return {
+		ctx,
 		replaced,
 		commands,
 		retain,
@@ -315,5 +322,110 @@ test("handoff ring forwards the injected page global when present", () => {
 	} finally {
 		if (had) store[CONFIG_GLOBAL] = prev;
 		else delete store[CONFIG_GLOBAL];
+	}
+});
+
+test("remote.dshAcp streams live contextUsage updates and aborts cleanly", async () => {
+	const harness = setup();
+	const received: (AcpUsage | undefined)[] = [];
+	const signals: AbortSignal[] = [];
+	let releaseSecondFrame!: () => void;
+	let bothDelivered!: () => void;
+	const delivered = new Promise<void>((resolve) => {
+		bothDelivered = resolve;
+	});
+
+	const dshAcp = {
+		agentSessionFollow: (_id: string, signal: AbortSignal) => {
+			signals.push(signal);
+			return {
+				async *[Symbol.asyncIterator]() {
+					yield {
+						type: "opened",
+						snapshot: { contextUsage: null },
+					};
+					yield {
+						type: "changed",
+						snapshot: { contextUsage: { used: 180_000, size: 1_000_000 } },
+					};
+					bothDelivered();
+					await new Promise<void>((resolve) => {
+						releaseSecondFrame = resolve;
+					});
+				},
+			};
+		},
+	};
+	harness.ctx.provide("remote", { dshAcp } as never);
+	harness.ctx.provide("remote.dshAcp", dshAcp as never);
+
+	try {
+		await new Promise((resolve) => setImmediate(resolve));
+		const subscribe = currentAcpUsageSubscriber();
+		assert.ok(subscribe !== undefined);
+
+		const stop = subscribe(SOURCE, (usage) => {
+			received.push(usage);
+		});
+		await delivered;
+
+		assert.deepEqual(received, [undefined, { used: 180_000, size: 1_000_000 }]);
+		assert.equal(signals[0].aborted, false);
+		stop();
+		assert.equal(signals[0].aborted, true);
+		releaseSecondFrame();
+
+		let resets = 0;
+		const off = subscribeAcpUsageSubscriber(() => {
+			resets += 1;
+		});
+		harness.ctx.emit("connection/reset");
+		off();
+		assert.equal(resets, 1);
+		assert.notEqual(currentAcpUsageSubscriber(), subscribe);
+	} finally {
+		await harness.ctx.fiber.dispose();
+	}
+	assert.equal(currentAcpUsageSubscriber(), undefined);
+});
+
+test("remote.dshAcp absorbs stream failures without unhandled rejections", async (t) => {
+	const harness = setup();
+	const warnMock = t.mock.method(console, "warn", () => {});
+	let unhandled = false;
+	const onUnhandled = () => {
+		unhandled = true;
+	};
+	process.on("unhandledRejection", onUnhandled);
+	const dshAcp = {
+		agentSessionFollow: () => ({
+			[Symbol.asyncIterator]: () => ({
+				async next() {
+					throw new Error("stream dropped");
+				},
+			}),
+		}),
+	};
+	harness.ctx.provide("remote", { dshAcp } as never);
+	harness.ctx.provide("remote.dshAcp", dshAcp as never);
+
+	try {
+		await new Promise((resolve) => setImmediate(resolve));
+		const subscribe = currentAcpUsageSubscriber();
+		assert.ok(subscribe !== undefined);
+		const stop = subscribe(SOURCE, () => {});
+		for (let i = 0; i < 5 && warnMock.mock.calls.length === 0; i++) {
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+		stop();
+		assert.equal(unhandled, false);
+		const warnings = warnMock.mock.calls.filter(
+			(call) => call.arguments[0] === "session-handoff: ACP usage unavailable",
+		);
+		assert.equal(warnings.length, 1);
+		assert.match(String(warnings[0].arguments[1]), /stream dropped/);
+	} finally {
+		process.off("unhandledRejection", onUnhandled);
+		await harness.ctx.fiber.dispose();
 	}
 });

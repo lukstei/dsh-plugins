@@ -6,12 +6,25 @@ Replaces the single-session chat view with side-by-side session panes. Each pane
 
 ## Table of Contents
 
+- [End user guide](#end-user-guide)
 - [Use this package](#use-this-package)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
+
+<a id="end-user-guide"></a>
+## End user guide
+
+Shows several sessions as side-by-side columns, with files, images, related sessions or reviews opened as overlays inside a pane. Open panes persist across reloads. [Full guide with demo and controls](https://lukstei.github.io/dsh-plugins/guide/dsh-client-split-view).
+
+Install: `dsh plugin --profile <web|desktop> add @lukstei/dsh-client-split-view`
+
+1. Add a second session to the split (for example from the Kanban sidebar).
+2. Click a file or session link inside a pane to open it as an overlay there.
+3. Double click a pane header to maximize it; double click again to restore.
+
 
 -----
 
@@ -48,7 +61,7 @@ Used by: [`dsh-client-kanban`](../dsh-client-kanban/README.md) (optional), [`dsh
 
 ### Behavior
 
-- Open sessions are equal-width columns. Focus, maximize or close each one; double-clicking a pane header (outside buttons) toggles maximize. Headers are draggable to reorder panes.
+- Open sessions are equal-width columns. Gestures (focus, maximize, close, reorder, overlays) are listed in the [end user guide](https://lukstei.github.io/dsh-plugins/guide/dsh-client-split-view).
 - Viewports under 768 px show one pane. Selecting a session replaces the current one, and maximize is disabled.
 - State (open sessions, focus, overlays) is stored in `localStorage` under `dsh-client-split-view:state:v1` and restored once the session list is `ready`.
 - A header control in `conversation.session.header.utilities` (`split-view-restore`) restores the split from the native view.

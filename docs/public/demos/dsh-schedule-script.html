@@ -1,0 +1,1684 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DSH Scheduled Background Scripts — Demo</title>
+<script>if(location.search.includes("embed=1"))document.documentElement.classList.add("embed");</script>
+<style>
+:root {
+	color-scheme: light;
+	--bg-page: #eef2f7;
+	--bg-card: #ffffff;
+	--chrome-bar: #1f2430;
+	--dsh-bg: #ffffff;
+	--dsh-subtle: #f8fafc;
+	--dsh-bubble: #eaf1ff;
+	--dsh-border: #e5e7eb;
+	--dsh-border-soft: #eef0f4;
+	--text-primary: #111827;
+	--text-secondary: #374151;
+	--text-muted: #6b7280;
+	--text-dim: #9ca3af;
+	--brand: #2563eb;
+	--brand-soft: #edf3ff;
+	--amber: #f59e0b;
+	--green: #16a34a;
+	--green-bg: #e7f8ed;
+	--red: #dc2626;
+	--red-bg: #fdecec;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	min-height: 100vh;
+	display: grid;
+	place-items: center;
+	padding: 24px;
+	background: radial-gradient(circle at 50% 0%, #f8fafc 0%, var(--bg-page) 75%);
+	color: var(--text-primary);
+	font-family:
+		-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+}
+
+.card {
+	width: min(100%, 680px);
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	border: 1px solid #dde3ec;
+	border-radius: 20px;
+	background: var(--bg-card);
+	box-shadow: 0 20px 50px rgba(15, 23, 42, 0.08);
+}
+
+.copy {
+	padding: 26px 28px 18px;
+}
+
+.copy h1 {
+	margin: 0 0 6px;
+	font-size: 20px;
+	font-weight: 600;
+	letter-spacing: -0.02em;
+	color: var(--text-primary);
+}
+
+.copy p {
+	margin: 0;
+	font-size: 14px;
+	line-height: 1.5;
+	color: var(--text-muted);
+}
+
+.media {
+	position: relative;
+	padding: 0 20px 20px;
+}
+
+.pause-btn {
+	position: absolute;
+	top: 8px;
+	right: 28px;
+	z-index: 30;
+	width: 26px;
+	height: 26px;
+	display: grid;
+	place-items: center;
+	border: 1px solid rgba(15, 23, 42, 0.14);
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.92);
+	color: var(--text-secondary);
+	cursor: pointer;
+	box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+	transition:
+		color 0.15s ease,
+		border-color 0.15s ease;
+}
+
+.pause-btn:hover {
+	color: var(--text-primary);
+	border-color: rgba(15, 23, 42, 0.3);
+}
+
+.pause-btn svg {
+	width: 12px;
+	height: 12px;
+}
+
+/* Container-query design grid: 1u = 1/480th of the card frame width */
+.frame {
+	position: relative;
+	margin: 0;
+	width: 100%;
+	aspect-ratio: 16 / 10;
+	overflow: hidden;
+	border: 1px solid #e2e8f0;
+	border-radius: 14px;
+	background: linear-gradient(180deg, #f3f6fb 0%, #e9eef6 100%);
+	container-type: inline-size;
+	isolation: isolate;
+	user-select: none;
+}
+
+.frame,
+.frame * {
+	pointer-events: none;
+}
+
+.window {
+	--u: calc(100cqw / 480);
+	--cycle: 7s;
+	position: absolute;
+	inset: calc(var(--u) * 18) calc(var(--u) * 16) calc(var(--u) * 14);
+	display: flex;
+	flex-direction: column;
+	border: 1px solid rgba(15, 23, 42, 0.12);
+	border-radius: calc(var(--u) * 10);
+	background: var(--dsh-bg);
+	overflow: hidden;
+	box-shadow: 0 calc(var(--u) * 10) calc(var(--u) * 28) rgba(15, 23, 42, 0.12);
+}
+
+/* !important: scene `animation:` shorthands reset play-state with equal specificity */
+.frame[data-running="false"] *,
+.frame[data-running="false"] *::before,
+.frame[data-running="false"] *::after {
+	/* biome-ignore lint/complexity/noImportantStyles: beats the scene animation shorthands */
+	animation-play-state: paused !important;
+}
+
+/* Browser / Desktop bar */
+.browser-bar {
+	height: calc(var(--u) * 22);
+	padding: 0 calc(var(--u) * 10);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	background: var(--chrome-bar);
+	color: #9ca3af;
+	font-size: calc(var(--u) * 7.8);
+	flex-shrink: 0;
+}
+
+.browser-left {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 8);
+}
+
+.traffic {
+	display: flex;
+	gap: calc(var(--u) * 4);
+}
+
+.traffic span {
+	width: calc(var(--u) * 6);
+	height: calc(var(--u) * 6);
+	border-radius: 50%;
+}
+
+.traffic span:nth-child(1) {
+	background: #ff5f57;
+}
+.traffic span:nth-child(2) {
+	background: #febc2e;
+}
+.traffic span:nth-child(3) {
+	background: #28c840;
+}
+
+.url-pill {
+	padding: calc(var(--u) * 2) calc(var(--u) * 10);
+	min-width: calc(var(--u) * 120);
+	border-radius: calc(var(--u) * 4);
+	background: rgba(255, 255, 255, 0.08);
+	color: #cbd5e1;
+	font-size: calc(var(--u) * 7.5);
+}
+
+/* Main DSH workspace */
+.app {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	background: var(--dsh-bg);
+}
+
+/* Narrow left icon rail */
+.rail {
+	width: calc(var(--u) * 24);
+	padding: calc(var(--u) * 8) 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: calc(var(--u) * 9);
+	border-right: 1px solid var(--dsh-border);
+	background: var(--dsh-bg);
+	flex-shrink: 0;
+}
+
+.rail-logo {
+	width: calc(var(--u) * 12);
+	height: calc(var(--u) * 12);
+	color: #4d6bfe;
+}
+
+.rail-icon {
+	width: calc(var(--u) * 14);
+	height: calc(var(--u) * 14);
+	display: grid;
+	place-items: center;
+	border-radius: calc(var(--u) * 4);
+	color: var(--text-muted);
+}
+
+.rail-icon.active {
+	background: var(--brand);
+	color: #fff;
+	box-shadow: 0 calc(var(--u) * 2) calc(var(--u) * 6) rgba(37, 99, 235, 0.35);
+}
+
+.rail-icon svg {
+	width: calc(var(--u) * 9);
+	height: calc(var(--u) * 9);
+}
+
+.rail-dots {
+	margin-top: calc(var(--u) * 4);
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: calc(var(--u) * 7);
+}
+
+.rail-dot {
+	width: calc(var(--u) * 4);
+	height: calc(var(--u) * 4);
+	border-radius: 50%;
+	background: #cbd5e1;
+}
+
+/* Split panes area */
+.panes {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	background: var(--dsh-bg);
+}
+
+.pane {
+	flex: 1 1 0%;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.pane + .pane {
+	border-left: 1px solid var(--dsh-border);
+}
+
+/* Authentic DSH pane header */
+.pane-header {
+	height: calc(var(--u) * 21);
+	padding: 0 calc(var(--u) * 7);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: calc(var(--u) * 4);
+	flex-shrink: 0;
+}
+
+.pane-title {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 4);
+	min-width: 0;
+	font-size: calc(var(--u) * 7.5);
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.title-dot {
+	width: calc(var(--u) * 4.2);
+	height: calc(var(--u) * 4.2);
+	border-radius: 50%;
+	background: #cbd5e1;
+	flex-shrink: 0;
+}
+
+.title-ws {
+	color: var(--text-muted);
+}
+
+.title-sep {
+	color: var(--text-dim);
+}
+
+.title-name {
+	color: var(--text-primary);
+	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.pane-actions {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 2.5);
+	color: var(--text-muted);
+	flex-shrink: 0;
+}
+
+.pane-action-btn {
+	width: calc(var(--u) * 12);
+	height: calc(var(--u) * 12);
+	display: grid;
+	place-items: center;
+	border-radius: calc(var(--u) * 3.5);
+	border: 1px solid transparent;
+}
+
+.pane-action-btn.active {
+	background: var(--brand-soft);
+	border-color: rgba(37, 99, 235, 0.28);
+	color: var(--brand);
+}
+
+.pane-action-btn svg {
+	width: calc(var(--u) * 7.2);
+	height: calc(var(--u) * 7.2);
+}
+
+/* Pane viewport keeps docked To-dos + Composer visible beneath overlays */
+.pane-viewport {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.pane-main {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+/* Chat transcript inside a pane */
+.chat-body {
+	flex: 1;
+	min-height: 0;
+	padding: calc(var(--u) * 4) calc(var(--u) * 9) calc(var(--u) * 5);
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 6);
+}
+
+.user-bubble {
+	align-self: flex-end;
+	max-width: 86%;
+	padding: calc(var(--u) * 5.5) calc(var(--u) * 8);
+	border-radius: calc(var(--u) * 8.5);
+	background: var(--dsh-bubble);
+	color: var(--text-primary);
+	font-size: calc(var(--u) * 7.5);
+	line-height: 1.36;
+}
+
+.run-line {
+	position: relative;
+	height: calc(var(--u) * 11);
+	display: flex;
+	align-items: center;
+	font-size: calc(var(--u) * 7.2);
+	color: var(--text-muted);
+}
+
+.run-active {
+	display: inline-flex;
+	align-items: center;
+	gap: calc(var(--u) * 4);
+	color: var(--brand);
+}
+
+.run-done {
+	position: absolute;
+	left: 0;
+}
+
+.spinner {
+	width: calc(var(--u) * 6);
+	height: calc(var(--u) * 6);
+	border-radius: 50%;
+	border: calc(var(--u) * 1.1) solid rgba(37, 99, 235, 0.25);
+	border-top-color: var(--brand);
+	animation: spin 0.75s linear infinite;
+}
+
+.assistant-copy {
+	font-size: calc(var(--u) * 7.5);
+	line-height: 1.4;
+	color: var(--text-secondary);
+}
+
+.assistant-copy code {
+	padding: calc(var(--u) * 0.5) calc(var(--u) * 2.5);
+	border-radius: calc(var(--u) * 2.5);
+	background: #f1f5f9;
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	font-size: calc(var(--u) * 7);
+	color: #0f172a;
+}
+
+/* Bottom To-dos + Composer docked per pane */
+.composer-dock {
+	padding: calc(var(--u) * 3) calc(var(--u) * 8) calc(var(--u) * 7);
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 3.5);
+	background: var(--dsh-bg);
+	flex-shrink: 0;
+}
+
+.todo-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: calc(var(--u) * 3.5) calc(var(--u) * 7);
+	border-radius: calc(var(--u) * 5.5);
+	border: 1px solid var(--dsh-border);
+	background: var(--dsh-subtle);
+	font-size: calc(var(--u) * 6.8);
+	color: var(--text-muted);
+}
+
+.todo-bar strong {
+	color: var(--text-primary);
+	font-weight: 600;
+}
+
+.composer {
+	padding: calc(var(--u) * 5) calc(var(--u) * 7.5);
+	border-radius: calc(var(--u) * 8);
+	border: 1px solid var(--dsh-border);
+	background: var(--dsh-bg);
+	box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 4) rgba(15, 23, 42, 0.04);
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 5.5);
+}
+
+.composer-placeholder {
+	font-size: calc(var(--u) * 7.1);
+	color: var(--text-dim);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.composer-foot {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: calc(var(--u) * 4);
+	font-size: calc(var(--u) * 6.6);
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+
+.composer-model {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 4);
+}
+
+.composer-send {
+	width: calc(var(--u) * 13);
+	height: calc(var(--u) * 13);
+	display: grid;
+	place-items: center;
+	border-radius: 50%;
+	background: #93b4ff;
+	color: #fff;
+	font-size: calc(var(--u) * 7.5);
+	font-weight: 700;
+	flex-shrink: 0;
+}
+
+/* Shared Git Review widgets (animation-free; scenes add entrance animations) */
+.review-link-card {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 7);
+	padding: calc(var(--u) * 5.5) calc(var(--u) * 7.5);
+	border-radius: calc(var(--u) * 7.5);
+	border: 1px solid var(--dsh-border);
+	background: var(--dsh-bg);
+	box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 3) rgba(15, 23, 42, 0.04);
+}
+
+.review-link-icon {
+	width: calc(var(--u) * 18);
+	height: calc(var(--u) * 18);
+	display: grid;
+	place-items: center;
+	border-radius: calc(var(--u) * 5);
+	background: var(--brand-soft);
+	color: var(--brand);
+	flex-shrink: 0;
+}
+
+.review-link-icon svg {
+	width: calc(var(--u) * 9.5);
+	height: calc(var(--u) * 9.5);
+}
+
+.review-link-meta {
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 1);
+	min-width: 0;
+}
+
+.review-link-branch {
+	font-size: calc(var(--u) * 7.6);
+	font-weight: 600;
+	color: var(--text-primary);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.review-link-sub {
+	font-size: calc(var(--u) * 6.8);
+	color: var(--text-muted);
+}
+
+.review-overlay {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	display: flex;
+	flex-direction: column;
+	background: var(--dsh-bg);
+}
+
+.review-subhead {
+	height: calc(var(--u) * 17);
+	padding: 0 calc(var(--u) * 8);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	border-top: 1px solid var(--dsh-border-soft);
+	border-bottom: 1px solid var(--dsh-border-soft);
+	font-size: calc(var(--u) * 7.4);
+	font-weight: 500;
+	color: var(--text-secondary);
+	flex-shrink: 0;
+}
+
+.review-bar {
+	padding: calc(var(--u) * 4) calc(var(--u) * 8);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: calc(var(--u) * 5);
+	border-bottom: 1px solid var(--dsh-border-soft);
+	background: var(--dsh-subtle);
+	font-size: calc(var(--u) * 6.9);
+	color: var(--text-secondary);
+	flex-shrink: 0;
+}
+
+.review-bar-right {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 6);
+	font-weight: 500;
+	color: var(--text-primary);
+	white-space: nowrap;
+}
+
+.file-list {
+	padding: calc(var(--u) * 4.5) calc(var(--u) * 8);
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 3);
+	border-bottom: 1px solid var(--dsh-border-soft);
+	font-size: calc(var(--u) * 7);
+}
+
+.file-row {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 4.5);
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.file-status {
+	font-weight: 600;
+	color: var(--text-muted);
+}
+.file-name {
+	color: var(--text-primary);
+}
+.file-add {
+	color: var(--green);
+	font-weight: 600;
+}
+.file-del {
+	color: var(--red);
+	font-weight: 600;
+}
+
+.diff-scroll {
+	flex: 1;
+	min-height: 0;
+	padding: calc(var(--u) * 4) 0;
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	font-size: calc(var(--u) * 6.6);
+	line-height: 1.5;
+}
+
+.diff-row {
+	display: grid;
+	grid-template-columns: calc(var(--u) * 14) calc(var(--u) * 9) 1fr;
+	padding-right: calc(var(--u) * 6);
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.diff-row .ln {
+	text-align: right;
+	padding-right: calc(var(--u) * 4);
+	color: var(--text-dim);
+}
+
+.diff-row .sig {
+	text-align: center;
+	font-weight: 600;
+}
+
+.diff-row .code {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--text-primary);
+}
+
+.diff-row.meta .code {
+	color: var(--text-muted);
+}
+.diff-row.del {
+	background: var(--red-bg);
+}
+.diff-row.del .sig {
+	color: var(--red);
+}
+.diff-row.add {
+	background: var(--green-bg);
+}
+.diff-row.add .sig {
+	color: var(--green);
+}
+
+.kw {
+	color: #db2777;
+}
+.ty {
+	color: #0284c7;
+}
+.fn {
+	color: #2563eb;
+}
+
+/* Browser tab strip + stacked favicon layers */
+.tab-strip {
+	height: calc(var(--u) * 17);
+	padding: calc(var(--u) * 3) calc(var(--u) * 10) 0;
+	display: flex;
+	align-items: flex-end;
+	gap: calc(var(--u) * 3);
+	background: var(--chrome-bar);
+	flex-shrink: 0;
+}
+
+.browser-tab {
+	height: 100%;
+	min-width: calc(var(--u) * 84);
+	max-width: calc(var(--u) * 110);
+	padding: 0 calc(var(--u) * 8);
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 5);
+	border-radius: calc(var(--u) * 5) calc(var(--u) * 5) 0 0;
+	background: rgba(255, 255, 255, 0.07);
+	color: #9ca3af;
+	font-size: calc(var(--u) * 7);
+	white-space: nowrap;
+}
+
+.browser-tab.active {
+	background: var(--dsh-bg);
+	color: var(--text-primary);
+}
+
+.browser-tab-icon {
+	display: grid;
+	place-items: center;
+	flex-shrink: 0;
+}
+
+.browser-tab-title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.favicon-stack {
+	--favicon-size: calc(var(--u) * 10);
+	position: relative;
+	display: block;
+	width: var(--favicon-size);
+	height: var(--favicon-size);
+}
+
+.favicon-layer {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+}
+
+.favicon-layer.favicon-idle {
+	display: grid;
+	place-items: center;
+	opacity: 1;
+}
+
+.favicon-idle .rail-logo {
+	width: 100%;
+	height: 100%;
+	color: #4d6bfe;
+}
+
+.composer-left {
+	display: inline-flex;
+	align-items: center;
+	gap: calc(var(--u) * 5);
+}
+
+/* Handoff context gauge: yellow at the soft bar, red at the strong bar */
+.context-ring {
+	width: calc(var(--u) * 11);
+	height: calc(var(--u) * 11);
+	margin-right: calc(var(--u) * 3);
+	display: inline-grid;
+	place-items: center;
+	vertical-align: middle;
+	color: #d9a400;
+}
+
+.context-ring.strong {
+	color: #d62839;
+}
+
+.context-ring svg {
+	width: calc(var(--u) * 9);
+	height: calc(var(--u) * 9);
+}
+
+/* Kanban board */
+.kanban-board {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	padding: calc(var(--u) * 8);
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: calc(var(--u) * 6);
+	background: var(--dsh-subtle);
+}
+
+.kanban-lane {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 5);
+}
+
+.kanban-lane-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0 calc(var(--u) * 2);
+	font-size: calc(var(--u) * 6.6);
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--text-muted);
+}
+
+.kanban-lane-count {
+	min-width: calc(var(--u) * 11);
+	padding: 0 calc(var(--u) * 3.5);
+	border-radius: 999px;
+	background: #e9edf3;
+	text-align: center;
+	letter-spacing: 0;
+}
+
+.kanban-lane-body {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 5);
+}
+
+.kanban-card {
+	padding: calc(var(--u) * 6) calc(var(--u) * 7);
+	border: 1px solid #e2e8f0;
+	border-radius: calc(var(--u) * 5);
+	background: var(--dsh-bg);
+	box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 2.5) rgba(15, 23, 42, 0.06);
+}
+
+.kanban-card.is-alert {
+	border-left: calc(var(--u) * 2.5) solid #ef4444;
+}
+
+.kanban-card-title {
+	font-size: calc(var(--u) * 7.6);
+	font-weight: 500;
+	line-height: 1.3;
+	color: var(--text-primary);
+}
+
+.kanban-card-footer {
+	margin-top: calc(var(--u) * 5);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: calc(var(--u) * 4);
+	font-size: calc(var(--u) * 6.4);
+	color: var(--text-muted);
+}
+
+.kanban-running,
+.kanban-alert-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: calc(var(--u) * 3);
+}
+
+.kanban-alert-pill {
+	padding: calc(var(--u) * 1) calc(var(--u) * 4);
+	border-radius: 999px;
+	background: var(--red-bg);
+	color: var(--red);
+	font-weight: 600;
+}
+
+.kanban-dot {
+	width: calc(var(--u) * 4);
+	height: calc(var(--u) * 4);
+	border-radius: 50%;
+}
+
+.kanban-dot.running {
+	background: var(--amber);
+}
+
+.kanban-dot.alert {
+	background: #ef4444;
+}
+
+.kanban-card-links {
+	display: inline-flex;
+	align-items: center;
+	gap: calc(var(--u) * 2);
+	color: var(--brand);
+}
+
+.kanban-card-links svg {
+	width: calc(var(--u) * 7);
+	height: calc(var(--u) * 7);
+}
+
+/* macOS-style desktop notification banner (top-right of the window) */
+.notif-banner {
+	position: absolute;
+	top: calc(var(--u) * 28);
+	right: calc(var(--u) * 8);
+	z-index: 5;
+	width: calc(var(--u) * 150);
+	padding: calc(var(--u) * 6) calc(var(--u) * 8);
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 7);
+	border: 1px solid rgba(15, 23, 42, 0.1);
+	border-radius: calc(var(--u) * 8);
+	background: rgba(255, 255, 255, 0.96);
+	box-shadow: 0 calc(var(--u) * 6) calc(var(--u) * 18) rgba(15, 23, 42, 0.22);
+}
+
+.notif-mark {
+	width: calc(var(--u) * 18);
+	height: calc(var(--u) * 18);
+	display: grid;
+	place-items: center;
+	flex-shrink: 0;
+	border-radius: calc(var(--u) * 4.5);
+	background: #4d6bfe;
+	color: #fff;
+}
+
+.notif-mark .rail-logo {
+	width: calc(var(--u) * 12);
+	height: calc(var(--u) * 12);
+	color: #fff;
+}
+
+.notif-text {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 1.5);
+}
+
+.notif-title {
+	font-size: calc(var(--u) * 7.4);
+	font-weight: 600;
+	color: var(--text-primary);
+}
+
+.notif-body {
+	font-size: calc(var(--u) * 6.8);
+	line-height: 1.3;
+	color: var(--text-secondary);
+}
+
+@keyframes spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.pause-btn {
+		display: none;
+	}
+	.frame[data-running] * {
+		animation: none;
+	}
+	.run-active {
+		display: none;
+	}
+	.run-done {
+		position: static;
+		opacity: 1;
+	}
+}
+
+/* Rail & pane dot: idle (#cbd5e1) -> working on wake-up (amber) -> idle */
+.rail-dot.p1,
+.title-dot.p1 {
+	background: #cbd5e1;
+	animation: sw-p1-dot var(--cycle) linear both infinite;
+}
+
+/* Composer footer timer icon button + status dot (matches dsh-schedule-script) */
+.sw-timer-btn {
+	position: relative;
+	width: calc(var(--u) * 13);
+	height: calc(var(--u) * 13);
+	margin-left: calc(var(--u) * 1);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: calc(var(--u) * 3);
+	color: var(--text-muted);
+	flex-shrink: 0;
+	animation: sw-timer-btn-active var(--cycle) linear both infinite;
+}
+
+.sw-timer-btn svg {
+	width: calc(var(--u) * 8.2);
+	height: calc(var(--u) * 8.2);
+}
+
+.sw-timer-dot {
+	position: absolute;
+	top: calc(var(--u) * 1.4);
+	right: calc(var(--u) * 1.4);
+	width: calc(var(--u) * 3.8);
+	height: calc(var(--u) * 3.8);
+	border-radius: 50%;
+	background: #10b981;
+	box-shadow: 0 0 0 calc(var(--u) * 1) var(--dsh-bg);
+	animation: sw-timer-dot var(--cycle) linear both infinite;
+}
+
+/* Transcript layout & wake-up sizing (keeps right-aligned wake bubble disjoint from bottom-left popover) */
+.sw-chat-body {
+	padding: calc(var(--u) * 4) calc(var(--u) * 9) calc(var(--u) * 4);
+	gap: calc(var(--u) * 4.5);
+}
+
+.sw-init-prompt {
+	padding: calc(var(--u) * 4.5) calc(var(--u) * 7.5);
+	font-size: calc(var(--u) * 7.2);
+}
+
+.sw-init-reply {
+	font-size: calc(var(--u) * 7.2);
+}
+
+.sw-wake-bubble {
+	max-width: calc(var(--u) * 204);
+	padding: calc(var(--u) * 4.5) calc(var(--u) * 7);
+	font-size: calc(var(--u) * 7);
+	line-height: 1.35;
+	opacity: 0;
+	animation: sw-wake-bubble var(--cycle) ease both infinite;
+}
+
+.sw-wake-tag {
+	margin-bottom: calc(var(--u) * 1.2);
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	font-size: calc(var(--u) * 6);
+	color: #1e3a8a;
+}
+
+.sw-run-line {
+	height: calc(var(--u) * 10);
+	opacity: 0;
+	animation: sw-run-line var(--cycle) linear both infinite;
+}
+
+.sw-run-active {
+	animation: sw-run-active var(--cycle) linear both infinite;
+}
+
+.sw-run-done {
+	opacity: 0;
+	animation: sw-run-done var(--cycle) linear both infinite;
+}
+
+.sw-wake-reply {
+	font-size: calc(var(--u) * 7.2);
+	opacity: 0;
+	animation: sw-wake-reply var(--cycle) ease both infinite;
+}
+
+/* Anchored ScheduleScriptPopoverCard (bottom-left of .pane-main, above timer button) */
+.dsh-schedule-popover.sw-popover {
+	position: absolute;
+	left: calc(var(--u) * 8);
+	bottom: calc(var(--u) * 4);
+	z-index: 3;
+	width: calc(var(--u) * 176);
+	padding: calc(var(--u) * 6.5) calc(var(--u) * 7.5);
+	border: 1px solid rgba(15, 23, 42, 0.12);
+	border-radius: calc(var(--u) * 6.5);
+	background: var(--dsh-bg);
+	box-shadow:
+		0 calc(var(--u) * 5) calc(var(--u) * 16) rgba(15, 23, 42, 0.13),
+		0 calc(var(--u) * 1.5) calc(var(--u) * 4) rgba(15, 23, 42, 0.06);
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 4.5);
+	color: var(--text-primary);
+	font-size: calc(var(--u) * 6.6);
+	line-height: 1.35;
+	transform-origin: bottom left;
+	animation: sw-popover-life var(--cycle) ease both infinite;
+}
+
+.sw-time-chip {
+	position: absolute;
+	top: calc(var(--u) * -11);
+	right: calc(var(--u) * 4);
+	z-index: 2;
+	padding: calc(var(--u) * 1) calc(var(--u) * 3.5);
+	border-radius: 999px;
+	background: var(--brand-soft);
+	border: 1px solid rgba(37, 99, 235, 0.25);
+	color: var(--brand);
+	font-size: calc(var(--u) * 5.8);
+	font-weight: 600;
+	line-height: 1.2;
+	pointer-events: none;
+	opacity: 0;
+	animation: sw-time-chip var(--cycle) ease both infinite;
+}
+
+.dsh-schedule-popover-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: calc(var(--u) * 4);
+}
+
+.dsh-schedule-popover-title {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 3.5);
+	font-size: calc(var(--u) * 7);
+	font-weight: 600;
+	color: var(--text-primary);
+}
+
+.dsh-schedule-popover-title svg {
+	width: calc(var(--u) * 8);
+	height: calc(var(--u) * 8);
+	color: var(--text-muted);
+	flex-shrink: 0;
+}
+
+.sw-status-stack,
+.sw-runs-stack,
+.sw-callout-stack {
+	display: inline-grid;
+	align-items: center;
+}
+
+.sw-callout-stack {
+	display: grid;
+}
+
+.sw-badge-active,
+.sw-badge-warning,
+.sw-runs-val,
+.sw-callout-12,
+.sw-callout-13,
+.sw-callout-14 {
+	grid-area: 1 / 1;
+}
+
+.sw-status-stack {
+	justify-items: end;
+}
+
+.sw-runs-stack {
+	justify-items: end;
+}
+
+.dsh-schedule-status-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: calc(var(--u) * 2.5);
+	padding: calc(var(--u) * 1.5) calc(var(--u) * 4);
+	border-radius: calc(var(--u) * 2.5);
+	font-size: calc(var(--u) * 6);
+	font-weight: 600;
+	line-height: 1;
+	white-space: nowrap;
+}
+
+.dsh-schedule-dot {
+	width: calc(var(--u) * 3.4);
+	height: calc(var(--u) * 3.4);
+	border-radius: 50%;
+	flex-shrink: 0;
+}
+
+.sw-badge-active {
+	background: rgba(16, 185, 129, 0.12);
+	color: #059669;
+	animation: sw-status-active var(--cycle) linear both infinite;
+}
+
+.sw-dot-active {
+	background: #10b981;
+}
+
+.sw-badge-warning {
+	background: rgba(245, 158, 11, 0.14);
+	color: #d97706;
+	opacity: 0;
+	animation: sw-status-warning var(--cycle) linear both infinite;
+}
+
+.sw-dot-warning {
+	background: #f59e0b;
+}
+
+.dsh-schedule-details-grid {
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 2.8);
+	font-size: calc(var(--u) * 6.3);
+	color: var(--text-muted);
+}
+
+.dsh-schedule-detail-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: calc(var(--u) * 4);
+}
+
+.dsh-schedule-detail-value {
+	color: var(--text-primary);
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+.dsh-schedule-mono-badge {
+	padding: calc(var(--u) * 0.8) calc(var(--u) * 3.2);
+	border-radius: calc(var(--u) * 2.5);
+	border: 1px solid var(--dsh-border);
+	background: var(--dsh-subtle);
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	font-size: calc(var(--u) * 5.9);
+	color: var(--text-primary);
+	white-space: nowrap;
+}
+
+.dsh-schedule-error-value {
+	color: #d97706;
+}
+
+.sw-error-row {
+	overflow: hidden;
+	max-height: 0;
+	opacity: 0;
+	animation: sw-error-row var(--cycle) ease both infinite;
+}
+
+.sw-runs-12 {
+	animation: sw-runs-12 var(--cycle) linear both infinite;
+}
+
+.sw-runs-13 {
+	opacity: 0;
+	animation: sw-runs-13 var(--cycle) linear both infinite;
+}
+
+.sw-runs-14 {
+	opacity: 0;
+	animation: sw-runs-14 var(--cycle) linear both infinite;
+}
+
+.dsh-schedule-callout {
+	padding: calc(var(--u) * 4) calc(var(--u) * 5.5);
+	border-radius: calc(var(--u) * 4);
+	font-size: calc(var(--u) * 6.1);
+	line-height: 1.32;
+	white-space: nowrap;
+}
+
+.dsh-schedule-callout-header {
+	font-weight: 600;
+	margin-bottom: calc(var(--u) * 0.8);
+}
+
+.dsh-schedule-callout-completed {
+	background: rgba(16, 185, 129, 0.08);
+	border: 1px solid rgba(16, 185, 129, 0.26);
+	color: #059669;
+}
+
+.dsh-schedule-callout-warning {
+	background: rgba(245, 158, 11, 0.09);
+	border: 1px solid rgba(245, 158, 11, 0.28);
+	color: #d97706;
+}
+
+.sw-callout-12 {
+	animation: sw-runs-12 var(--cycle) linear both infinite;
+}
+
+.sw-callout-13 {
+	opacity: 0;
+	animation: sw-runs-13 var(--cycle) linear both infinite;
+}
+
+.sw-callout-14 {
+	opacity: 0;
+	animation: sw-runs-14 var(--cycle) linear both infinite;
+}
+
+/* Timeline keyframes (7.0s loop) */
+@keyframes sw-p1-dot {
+	0%,
+	37% {
+		background: #cbd5e1;
+		transform: scale(0.94);
+	}
+	40%,
+	56% {
+		background: var(--amber);
+		transform: scale(1);
+	}
+	58%,
+	100% {
+		background: #cbd5e1;
+		transform: scale(0.94);
+	}
+}
+
+@keyframes sw-timer-btn-active {
+	0%,
+	47% {
+		background: rgba(15, 23, 42, 0.08);
+		color: var(--text-primary);
+	}
+	50%,
+	92% {
+		background: transparent;
+		color: var(--text-muted);
+	}
+	95%,
+	100% {
+		background: rgba(15, 23, 42, 0.08);
+		color: var(--text-primary);
+	}
+}
+
+@keyframes sw-timer-dot {
+	0%,
+	37% {
+		background: #10b981;
+	}
+	39%,
+	89% {
+		background: #f59e0b;
+	}
+	92%,
+	100% {
+		background: #10b981;
+	}
+}
+
+@keyframes sw-popover-life {
+	0%,
+	47% {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+	50%,
+	92% {
+		opacity: 0;
+		transform: translateY(calc(var(--u) * 3)) scale(0.97);
+		pointer-events: none;
+	}
+	96%,
+	100% {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+@keyframes sw-time-chip {
+	0%,
+	18% {
+		opacity: 0;
+		transform: translateY(calc(var(--u) * 3));
+	}
+	21% {
+		opacity: 1;
+		transform: translateY(0);
+	}
+	27%,
+	36% {
+		opacity: 0;
+		transform: translateY(calc(var(--u) * -5));
+	}
+	36.5% {
+		opacity: 0;
+		transform: translateY(calc(var(--u) * 3));
+	}
+	39% {
+		opacity: 1;
+		transform: translateY(0);
+	}
+	45%,
+	100% {
+		opacity: 0;
+		transform: translateY(calc(var(--u) * -5));
+	}
+}
+
+@keyframes sw-status-active {
+	0%,
+	37% {
+		opacity: 1;
+	}
+	38.5%,
+	89% {
+		opacity: 0;
+	}
+	92%,
+	100% {
+		opacity: 1;
+	}
+}
+
+@keyframes sw-status-warning {
+	0%,
+	37% {
+		opacity: 0;
+	}
+	38.5%,
+	89% {
+		opacity: 1;
+	}
+	92%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes sw-runs-12 {
+	0%,
+	19% {
+		opacity: 1;
+	}
+	20.5%,
+	89% {
+		opacity: 0;
+	}
+	92%,
+	100% {
+		opacity: 1;
+	}
+}
+
+@keyframes sw-runs-13 {
+	0%,
+	19% {
+		opacity: 0;
+	}
+	20.5%,
+	37% {
+		opacity: 1;
+	}
+	38.5%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes sw-runs-14 {
+	0%,
+	37% {
+		opacity: 0;
+	}
+	38.5%,
+	89% {
+		opacity: 1;
+	}
+	92%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes sw-error-row {
+	0%,
+	37% {
+		max-height: 0;
+		opacity: 0;
+	}
+	39%,
+	89% {
+		max-height: calc(var(--u) * 14);
+		opacity: 1;
+	}
+	92%,
+	100% {
+		max-height: 0;
+		opacity: 0;
+	}
+}
+
+@keyframes sw-wake-bubble {
+	0%,
+	38% {
+		opacity: 0;
+		transform: translateY(calc(var(--u) * 4));
+	}
+	42%,
+	88% {
+		opacity: 1;
+		transform: translateY(0);
+	}
+	93%,
+	100% {
+		opacity: 0;
+		transform: translateY(0);
+	}
+}
+
+@keyframes sw-run-line {
+	0%,
+	49% {
+		opacity: 0;
+	}
+	51%,
+	88% {
+		opacity: 1;
+	}
+	93%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes sw-run-active {
+	0%,
+	55% {
+		opacity: 1;
+	}
+	57%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes sw-run-done {
+	0%,
+	55% {
+		opacity: 0;
+	}
+	57%,
+	88% {
+		opacity: 1;
+	}
+	93%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes sw-wake-reply {
+	0%,
+	56% {
+		opacity: 0;
+		transform: translateY(calc(var(--u) * 3));
+	}
+	61%,
+	88% {
+		opacity: 1;
+		transform: translateY(0);
+	}
+	93%,
+	100% {
+		opacity: 0;
+		transform: translateY(0);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.rail-dot.p1,
+	.title-dot.p1,
+	.sw-timer-btn,
+	.sw-timer-dot,
+	.sw-popover,
+	.sw-time-chip,
+	.sw-wake-bubble,
+	.sw-run-line,
+	.sw-run-active,
+	.sw-run-done,
+	.sw-wake-reply {
+		animation: none;
+	}
+	.dsh-schedule-popover.sw-popover,
+	.sw-time-chip,
+	.sw-run-active {
+		display: none;
+	}
+	.sw-timer-btn {
+		background: transparent;
+		color: var(--text-muted);
+	}
+	.sw-timer-dot {
+		background: #f59e0b;
+	}
+	.sw-wake-bubble,
+	.sw-run-line,
+	.sw-wake-reply {
+		opacity: 1;
+		transform: none;
+	}
+	.sw-run-done {
+		position: static;
+		opacity: 1;
+	}
+	.rail-dot.p1,
+	.title-dot.p1 {
+		background: #cbd5e1;
+		transform: none;
+	}
+}
+
+html.embed body {
+	min-height: 0;
+	padding: 0;
+	display: block;
+	background: transparent;
+}
+html.embed .card {
+	width: 100%;
+	max-width: none;
+	box-shadow: none;
+	background: transparent;
+	border: 0;
+	padding: 0;
+}
+html.embed .copy {
+	display: none;
+}
+html.embed .media {
+	padding: 0;
+}
+html.embed .frame {
+	border: 0;
+	background: transparent;
+	overflow: visible;
+}
+html.embed .window {
+	box-shadow: 0 2px 12px rgba(15, 23, 42, 0.14);
+}
+/* Centered on the window's top-right corner (window inset = 16/480 of the width, 18/480 of the width from the top). */
+html.embed .pause-btn {
+	top: calc(6% - 13px);
+	right: calc(3.33% - 13px);
+}
+</style>
+</head>
+<body>
+<article class="card"><header class="copy"><h1>Poll in the background without spending tokens</h1><p>A local TypeScript check runs on a schedule at no token cost. Your agent wakes only when it returns something.</p></header><div class="media"><button class="pause-btn" type="button" aria-label="Pause demo" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5V12.5M10.5 3.5V12.5"></path></svg></button><figure class="frame" data-running="true" aria-label="Animated preview of DeepSeek Harness showing a scheduled background TypeScript script polling without spending tokens, ticking runs 12 to 14 in its status popover, then waking the session when main CI #482 fails."><div class="window" aria-hidden="true" style="--cycle:7s"><div class="browser-bar"><div class="browser-left"><div class="traffic"><span></span><span></span><span></span></div></div></div><div class="app"><aside class="rail"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg><div class="rail-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 5.2v5.6M5.2 8h5.6"></path></svg></div><div class="rail-icon active"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg></div><div class="rail-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M6.2 2.5v11M9.8 2.5v11"></path></svg></div><div class="rail-dots"><span class="rail-dot p1"></span><span class="rail-dot"></span><span class="rail-dot"></span></div></aside><div class="panes"><section class="pane"><header class="pane-header"><div class="pane-title"><span class="title-dot p1"></span><span class="title-ws">client-plugins</span><span class="title-sep">/</span><span class="title-name">Watch main CI</span></div><div class="pane-actions"><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="5" cy="4" r="1.5"></circle><circle cx="11" cy="12" r="1.5"></circle><path d="M5 5.5v4a2.5 2.5 0 0 0 2.5 2.5H9.5"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M9.5 3.5h3v3M6.5 12.5h-3v-3M12.5 3.5L9 7M3.5 12.5L7 9"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 11.5l7-7M7 4.5h4.5V9"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"></path></svg></span></div></header><div class="pane-viewport"><div class="pane-main"><div class="chat-body sw-chat-body"><div class="user-bubble sw-init-prompt">Check main CI every 5 minutes. Wake me only if it fails.</div><div class="assistant-copy sw-init-reply">Scheduled <code>watch-ci.ts</code> every 5m. I&#x27;ll only wake when a run fails.</div><div class="user-bubble sw-wake-bubble"><div class="sw-wake-tag">[Scheduled Task: .agents/scripts/watch-ci.ts]</div><div>main CI #482 failed: split-focus.spec.ts</div></div><div class="run-line sw-run-line"><span class="run-active sw-run-active"><span class="spinner"></span>Running tools...</span><span class="run-done sw-run-done">Completed in 2s ⌄</span></div><div class="assistant-copy sw-wake-reply">Fixed the focus-restore race and re-ran CI.</div></div><div class="dsh-schedule-popover sw-popover" role="dialog" aria-label="Schedule script telemetry"><span class="sw-time-chip">+5m</span><div class="dsh-schedule-popover-header"><div class="dsh-schedule-popover-title"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg><span>watch-ci.ts</span></div><span class="sw-status-stack"><span class="dsh-schedule-status-badge sw-badge-active"><span class="dsh-schedule-dot sw-dot-active"></span>Active</span><span class="dsh-schedule-status-badge sw-badge-warning"><span class="dsh-schedule-dot sw-dot-warning"></span>Warning</span></span></div><div class="dsh-schedule-details-grid"><div class="dsh-schedule-detail-row"><span>Script</span><span class="dsh-schedule-mono-badge">watch-ci.ts</span></div><div class="dsh-schedule-detail-row"><span>Total Runs</span><span class="dsh-schedule-detail-value sw-runs-stack"><span class="sw-runs-val sw-runs-12">12</span><span class="sw-runs-val sw-runs-13">13</span><span class="sw-runs-val sw-runs-14">14</span></span></div><div class="dsh-schedule-detail-row"><span>Last Duration</span><span class="dsh-schedule-detail-value">0.4s</span></div><div class="dsh-schedule-detail-row"><span>Last Run</span><span class="dsh-schedule-detail-value">just now</span></div><div class="dsh-schedule-detail-row sw-error-row"><span>Error</span><span class="dsh-schedule-detail-value dsh-schedule-error-value">main CI #482 failed</span></div></div><div class="sw-callout-stack"><div class="dsh-schedule-callout dsh-schedule-callout-completed sw-callout-12"><div class="dsh-schedule-callout-header">✔ Completed</div><div>Run #12 completed successfully</div></div><div class="dsh-schedule-callout dsh-schedule-callout-completed sw-callout-13"><div class="dsh-schedule-callout-header">✔ Completed</div><div>Run #13 completed successfully</div></div><div class="dsh-schedule-callout dsh-schedule-callout-warning sw-callout-14"><div class="dsh-schedule-callout-header">⚠ Warning</div><div>main CI #482 failed</div></div></div></div></div><div class="composer-dock"><div class="composer"><div class="composer-placeholder">Message or run a task, / commands, @ files</div><div class="composer-foot"><span class="composer-left">+  Workspace Write ⌄<span class="sw-timer-btn" title="Schedule: watch-ci.ts (active · 12 runs)"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg><span class="sw-timer-dot"></span></span></span><span class="composer-model">DeepSeek-V4.1-Flash <span class="composer-send">↑</span></span></div></div></div></div></section></div></div></div></figure></div></article>
+<script>
+	const frame = document.querySelector(".frame");
+	const btn = document.querySelector(".pause-btn");
+	const icon = btn.querySelector("path");
+	let userPaused = false;
+	let inView = true;
+
+	const sync = () => {
+		const running = !userPaused && inView && !document.hidden;
+		frame.dataset.running = String(running);
+		btn.setAttribute("aria-pressed", String(userPaused));
+		btn.setAttribute("aria-label", userPaused ? "Play demo" : "Pause demo");
+		icon.setAttribute("d", userPaused ? "M5 3.5L12 8L5 12.5Z" : "M5.5 3.5V12.5M10.5 3.5V12.5");
+	};
+
+	btn.addEventListener("click", () => { userPaused = !userPaused; sync(); });
+	document.addEventListener("visibilitychange", sync);
+	new IntersectionObserver(([e]) => { inView = e.isIntersecting; sync(); }, { threshold: 0.01 }).observe(frame);
+	sync();
+</script>
+</body>
+</html>
