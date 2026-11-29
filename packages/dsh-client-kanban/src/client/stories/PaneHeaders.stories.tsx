@@ -161,7 +161,11 @@ export const HeaderLayout: Story = () => {
 			ok: true as const,
 			value: { items: [], hasMore: false },
 		}),
-		searchResultLimit: 20,
+		searchSessionEvents: async () => ({
+			ok: true as const,
+			value: { items: [] },
+		}),
+		searchResultLimit: 50,
 		startTask: async () => {},
 		prepareTask: async () => {},
 		startPreparedTask: async () => {},

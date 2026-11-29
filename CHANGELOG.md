@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.2.2-rc.5.17 - 2026-11-29
+
+- **@lukstei/dsh-client-kanban**
+  - Board search covers up to 50 sessions, ordered newest first.
+  - Focusing a search result loads its matching messages in the preview, five at a time, with a **Show more matches** button. Each matching message expands to its full excerpt.
+  - Search is optional. Without the search services the search box is hidden and the board still works.
+  - The preview shows the chat view of the session.
+  - While the Kanban sidebar is open, the native **New Session** button and `Cmd/Ctrl+N` start a Kanban task in the current workspace. If you are already on an empty Kanban session, nothing new starts. Calls that pass a workspace or options keep the native behaviour.
+- **@lukstei/dsh-session-handoff**
+  - After a handoff, unsent composer text, `@` mentions and quotes move into the new session's composer.
+  - File and image attachments do not carry over. The new session shows an info notice when the source draft had any.
+  - The new agent replies with a short Markdown summary of **Goal**, **State** and **Next**, instead of three plain lines.
+  - The plugin also requires the conversation, command UI and model selection services. Without them it stays pending.
+
 ## v0.2.2-rc.5.16 - 2026-11-28
 
 - **@lukstei/dsh-client-split-view**

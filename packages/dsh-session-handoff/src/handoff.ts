@@ -234,10 +234,10 @@ export function handoffInstruction(sessionId: string, file: string): string {
 	return [
 		`The handoff brief for session ${sessionId} is at ${file}.`,
 		"",
-		"Read that file now, then reply with three lines and stop:",
-		"Goal: <one line>",
-		"State: <one line>",
-		"Next: <one line>",
+		"Read that file now, then reply with a short Markdown summary in this exact structure and stop:",
+		"- **Goal:** <1-2 sentences>",
+		"- **State:** <1-2 sentences>",
+		"- **Next:** <1-2 sentences; if multiple options exist, list them as indented sub-bullets>",
 		"",
 		"Do not start the work until the user confirms the next action.",
 	].join("\n");

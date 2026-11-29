@@ -18,12 +18,13 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
 	KanbanPane,
 	type KanbanPaneInjected,
+	type KanbanSearchApi,
 } from "../src/client/KanbanPane.tsx";
 import { KanbanSearchResults } from "../src/client/KanbanSearchResults.tsx";
 import { KanbanSection } from "../src/client/KanbanSection.tsx";
 import { deriveKanbanBoard } from "../src/client/store.ts";
 import { useKanban } from "../src/client/use-kanban.ts";
-import { searchRequestSchema } from "../src/search.ts";
+import { SEARCH_RESULT_LIMIT, searchRequestSchema } from "../src/search.ts";
 
 const hooks = vi.hoisted(() => {
 	const memos: { dependencies: DependencyList; value: unknown }[] = [];
@@ -117,13 +118,15 @@ const workspaces: WorkspaceSnapshot = {
 	phase: "ready",
 	error: null,
 };
-const search = vi.fn<KanbanPaneInjected["searchSessions"]>();
+const search = vi.fn<KanbanSearchApi["searchSessions"]>();
+const searchEventsMock = vi.fn<KanbanSearchApi["searchSessionEvents"]>();
 const props: KanbanPaneInjected = {
 	sessionsList: { getSnapshot: () => list, subscribe: () => () => {} },
 	workspacesList: { getSnapshot: () => workspaces, subscribe: () => () => {} },
 	sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} },
 	searchSessions: search,
-	searchResultLimit: 20,
+	searchSessionEvents: searchEventsMock,
+	searchResultLimit: SEARCH_RESULT_LIMIT,
 	selectPanel: () => {},
 	selectSession: () => {},
 	startTask: async () => {},
@@ -214,6 +217,8 @@ beforeEach(() => {
 	hooks.hydration.current.clear();
 	vi.stubGlobal("window", new EventTarget());
 	search.mockReset();
+	searchEventsMock.mockReset();
+	searchEventsMock.mockResolvedValue({ ok: true, value: { items: [] } });
 	vi.mocked(useKanban).mockReturnValue(
 		deriveKanbanBoard(list, [], new Map(), 1000),
 	);
@@ -356,7 +361,7 @@ test("skips blank queries and debounces content searches without matching titles
 test("aborts superseded searches and ignores their late responses", async () => {
 	const late =
 		Promise.withResolvers<
-			Awaited<ReturnType<KanbanPaneInjected["searchSessions"]>>
+			Awaited<ReturnType<KanbanSearchApi["searchSessions"]>>
 		>();
 	search.mockReturnValueOnce(late.promise);
 	changeQuery("old query");
@@ -380,7 +385,7 @@ test("clearing restores the board and cancels the debounce or in-flight request"
 	for (const delay of [0, 250]) {
 		const pending =
 			Promise.withResolvers<
-				Awaited<ReturnType<KanbanPaneInjected["searchSessions"]>>
+				Awaited<ReturnType<KanbanSearchApi["searchSessions"]>>
 			>();
 		search.mockReturnValue(pending.promise);
 		changeQuery("message");
@@ -419,7 +424,7 @@ test("warns when the host truncates results within the selected workspace", asyn
 	await vi.advanceTimersByTimeAsync(250);
 	render(props);
 	expect(statusText()).toBe(
-		"Search limited to 20 sessions in this workspace. Narrow your query.",
+		`Search limited to ${SEARCH_RESULT_LIMIT} sessions in this workspace. Narrow your query.`,
 	);
 });
 
@@ -496,7 +501,7 @@ test("unrelated snapshots cannot restart the debounce or clear settled hits", as
 test("unrelated snapshots preserve an in-flight request", async () => {
 	const pending =
 		Promise.withResolvers<
-			Awaited<ReturnType<KanbanPaneInjected["searchSessions"]>>
+			Awaited<ReturnType<KanbanSearchApi["searchSessions"]>>
 		>();
 	search.mockReturnValue(pending.promise);
 	changeQuery("message");
@@ -581,4 +586,192 @@ test("workspace identity changes cancel search even when membership is unchanged
 		query: "message",
 		sessionIds: [id],
 	});
+});
+
+function capturedSearchResultsProps() {
+	const entry = hooks.jsx.mock.calls.find(
+		([type]) => type === KanbanSearchResults,
+	);
+	assert(entry);
+	return entry[1] as ComponentProps<typeof KanbanSearchResults>;
+}
+
+test("orders search results newest-first regardless of host ranking", async () => {
+	const olderId = "older-session" as SessionId;
+	const newerId = "newer-session" as SessionId;
+	const older: SessionSummary = { ...session, id: olderId, updatedAt: 100 };
+	const newer: SessionSummary = { ...session, id: newerId, updatedAt: 900 };
+	const board = deriveKanbanBoard(list, [], new Map(), 1000);
+	vi.mocked(useKanban).mockReturnValue({
+		...board,
+		partition: () => ({
+			todo: [older, newer],
+			active: [],
+			review: [],
+			done: [],
+		}),
+	});
+	search.mockResolvedValue({
+		ok: true,
+		value: {
+			items: [
+				{ sessionId: olderId, snippet: "short match" },
+				{ sessionId: newerId, snippet: "longer recent match" },
+			],
+			hasMore: false,
+		},
+	});
+	changeQuery("match");
+	await vi.advanceTimersByTimeAsync(250);
+	render(props);
+	expect(visibleIds()).toEqual([newerId, olderId]);
+});
+
+test("fetches per-session matches after focus settles and paginates with onLoadMore", async () => {
+	search.mockResolvedValue({
+		ok: true,
+		value: { items: [{ sessionId: id, snippet: "match 1" }], hasMore: false },
+	});
+	searchEventsMock
+		.mockResolvedValueOnce({
+			ok: true,
+			value: {
+				items: [
+					{ seq: 1, type: "user/message", time: 500, snippet: "match 1" },
+					{ seq: 2, type: "assistant/message", time: 600, snippet: "match 2" },
+				],
+				nextCursor: "cursor-2",
+			},
+		})
+		.mockResolvedValueOnce({
+			ok: true,
+			value: {
+				items: [
+					{ seq: 2, type: "assistant/message", time: 600, snippet: "match 2" },
+					{ seq: 3, type: "user/message", time: 700, snippet: "match 3" },
+				],
+			},
+		});
+
+	changeQuery("match");
+	await vi.advanceTimersByTimeAsync(250);
+	render(props);
+	expect(searchEventsMock).not.toHaveBeenCalled();
+	expect(capturedSearchResultsProps().matches?.loading).toBe(true);
+
+	await vi.advanceTimersByTimeAsync(150);
+	render(props);
+	expect(searchEventsMock).toHaveBeenCalledWith(
+		{ query: "match", sessionId: id },
+		expect.any(AbortSignal),
+	);
+	// flush async microtasks from searchSessionEvents promise
+	await Promise.resolve();
+	render(props);
+	const settledProps = capturedSearchResultsProps();
+	expect(settledProps.matches?.loading).toBe(false);
+	expect(settledProps.matches?.hasMore).toBe(true);
+	expect(settledProps.matches?.items.map((item) => item.seq)).toEqual([1, 2]);
+
+	settledProps.matches?.onLoadMore();
+	render(props);
+	expect(searchEventsMock).toHaveBeenNthCalledWith(
+		2,
+		{ query: "match", sessionId: id, cursor: "cursor-2" },
+		expect.any(AbortSignal),
+	);
+	await Promise.resolve();
+	render(props);
+	const page2Props = capturedSearchResultsProps();
+	expect(page2Props.matches?.hasMore).toBe(false);
+	expect(page2Props.matches?.items.map((item) => item.seq)).toEqual([1, 2, 3]);
+});
+
+test("aborts in-flight per-session match search when query changes", async () => {
+	const pending =
+		Promise.withResolvers<
+			Awaited<ReturnType<KanbanSearchApi["searchSessionEvents"]>>
+		>();
+	search.mockResolvedValue({
+		ok: true,
+		value: { items: [{ sessionId: id, snippet: "first" }], hasMore: false },
+	});
+	searchEventsMock.mockReturnValueOnce(pending.promise);
+
+	changeQuery("first");
+	await vi.advanceTimersByTimeAsync(250);
+	render(props);
+	await vi.advanceTimersByTimeAsync(150);
+	render(props);
+	expect(searchEventsMock).toHaveBeenCalledTimes(1);
+	const [, firstSignal] = searchEventsMock.mock.calls[0];
+	expect(firstSignal.aborted).toBe(false);
+
+	search.mockResolvedValue({
+		ok: true,
+		value: { items: [{ sessionId: id, snippet: "second" }], hasMore: false },
+	});
+	changeQuery("second");
+	render(props);
+	expect(firstSignal.aborted).toBe(true);
+	expect(capturedSearchResultsProps().matches).toBeUndefined();
+
+	pending.resolve({
+		ok: true,
+		value: {
+			items: [{ seq: 1, type: "user/message", time: 500, snippet: "stale" }],
+		},
+	});
+	await pending.promise;
+	await vi.advanceTimersByTimeAsync(250);
+	render(props);
+	expect(capturedSearchResultsProps().matches?.items).toEqual([]);
+	expect(capturedSearchResultsProps().matches?.loading).toBe(true);
+});
+
+test("hides search input and renders board when searchSessions is unavailable", () => {
+	render({
+		...props,
+		searchSessions: undefined,
+		searchSessionEvents: undefined,
+	});
+	const input = hooks.jsx.mock.calls.find(([type]) => type === "input");
+	expect(input).toBeUndefined();
+	expect(visibleIds()).toEqual([id]);
+});
+
+test("uses searchStore when provided instead of direct search callbacks", async () => {
+	search.mockResolvedValue({
+		ok: true,
+		value: {
+			items: [{ sessionId: id, snippet: "from store" }],
+			hasMore: false,
+		},
+	});
+	const storeProps: KanbanPaneInjected = {
+		...props,
+		searchSessions: undefined,
+		searchSessionEvents: undefined,
+		searchStore: {
+			getSnapshot: () => ({
+				searchSessions: search,
+				searchSessionEvents: searchEventsMock,
+			}),
+			subscribe: () => () => {},
+		},
+	};
+	render(storeProps);
+	const input = hooks.jsx.mock.calls.find(([type]) => type === "input");
+	assert(input);
+	const inputProps = input[1] as ComponentProps<"input">;
+	assert(inputProps.onChange);
+	inputProps.onChange({
+		target: { value: "from store" },
+	} as ChangeEvent<HTMLInputElement>);
+	render(storeProps);
+	await vi.advanceTimersByTimeAsync(250);
+	expect(search).toHaveBeenCalledWith(
+		{ query: "from store", sessionIds: [id] },
+		expect.any(AbortSignal),
+	);
 });

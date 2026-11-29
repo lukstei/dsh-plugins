@@ -3,6 +3,7 @@ import type { Context as ClientContext } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-api-gateway/client";
 import type { ISessions } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { WorkspaceId } from "@deepseek-ai/dsh-api-workspace-controller/client";
+import type { ObservableSnapshot } from "@deepseek-ai/dsh-client-store";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { SEARCH_RESULT_LIMIT, searchRemote } from "../search.ts";
 import type { KanbanPayload, KanbanRecord } from "../types.ts";
@@ -12,6 +13,7 @@ import type {} from "@lukstei/dsh-client-notify/client-contract";
 import { InFlightSidebar } from "./InFlightSidebar.tsx";
 import { KanbanIcon } from "./KanbanIcon.tsx";
 import { KanbanMain } from "./KanbanMain.tsx";
+import type { KanbanSearchApi } from "./KanbanPane.tsx";
 import { KanbanPaneStatus } from "./KanbanPaneStatus.tsx";
 import { KanbanSessionPreview } from "./KanbanSessionPreview.tsx";
 import { KanbanStatusDot } from "./KanbanStatusDot.tsx";
@@ -21,7 +23,9 @@ import { sidebarModeStore } from "./sidebar-mode.ts";
 import {
 	deriveKanbanBoard,
 	extractActiveSubagentParentIds,
+	getStoredKanbanWorkspace,
 	isSessionRelevantToSidebar,
+	resolveKanbanStartSession,
 	shouldSeedKanbanDraft,
 } from "./store.ts";
 import { registerKanbanStyles } from "./styles.ts";
@@ -33,7 +37,6 @@ export const inject = [
 	"workspaces",
 	"uiSession",
 	"layout",
-	"remote",
 ] as const;
 
 async function sendKanbanCommand(
@@ -65,27 +68,57 @@ function clearMatchingSessionDraft(id: SessionId, prompt: string): void {
 }
 
 /**
- * Purpose: Mount scoped search and register Kanban UI views and session actions.
+ * Purpose: Register Kanban UI views, session actions, and optional scoped search.
  * Contract:
- * - Inputs: Cordis client context providing remote, slots, uiWorkspace, sessions, workspaces, and layout services.
- * - Outputs: Promise resolving once the scoped Remote and Kanban UI are active.
+ * - Inputs: Cordis client context providing slots, uiWorkspace, sessions, workspaces, uiSession, and layout services.
+ * - Outputs: void; search activates asynchronously as an optional nested plugin when remote.kanban is available.
  * - Throws / Errors: Fails fast if required services are missing.
  */
-export async function apply(ctx: ClientContext): Promise<void> {
-	await ctx.remote.$mount(searchRemote);
-	await ctx
-		.plugin({ inject: [...inject, "remote.kanban"], apply: applyKanban })
-		.await();
-}
-
-function applyKanban(ctx: ClientContext): void {
+export function apply(ctx: ClientContext): void {
 	const pluginId = "dsh-client-kanban";
 	ctx.provide("sidebarMode", sidebarModeStore);
 	// Shared Context merges host SessionStore and client ISessions; narrow to client ISessions interface.
 	const sessions = ctx.sessions as unknown as ISessions;
 	const workspaces = ctx.workspaces;
 	const uiSession = ctx.uiSession;
-	const searchSessions = ctx.remote.kanban.search.bind(ctx.remote.kanban);
+
+	let searchApi: KanbanSearchApi | undefined;
+	const searchListeners = new Set<() => void>();
+	const searchStore: ObservableSnapshot<KanbanSearchApi | undefined> = {
+		getSnapshot: () => searchApi,
+		subscribe: (listener) => {
+			searchListeners.add(listener);
+			return () => searchListeners.delete(listener);
+		},
+	};
+	const notifySearchListeners = () => {
+		for (const listener of searchListeners) listener();
+	};
+
+	ctx.plugin({
+		inject: ["remote"],
+		async apply(remoteCtx) {
+			await remoteCtx.remote.$mount(searchRemote);
+			remoteCtx.plugin({
+				inject: ["remote.kanban"],
+				apply(searchCtx) {
+					searchApi = {
+						searchSessions: searchCtx.remote.kanban.search.bind(
+							searchCtx.remote.kanban,
+						),
+						searchSessionEvents: searchCtx.remote.kanban.searchEvents.bind(
+							searchCtx.remote.kanban,
+						),
+					};
+					notifySearchListeners();
+					return () => {
+						searchApi = undefined;
+						notifySearchListeners();
+					};
+				},
+			});
+		},
+	});
 
 	// Register stylesheet with automatic cleanup on plugin disposal
 	ctx.effect(() => registerKanbanStyles(ctx, pluginId), "kanban: styles");
@@ -218,6 +251,54 @@ function applyKanban(ctx: ClientContext): void {
 	const retainSession = (id: SessionId) =>
 		sessions.retain(id, { source: "kanbanPreview" });
 
+	const startTask = async (workspaceId?: WorkspaceId) => {
+		const newId = await sessions.create(
+			workspaceId ? { workspaceId } : undefined,
+		);
+		await sessions.using(newId, { source: "kanban" }, async (reference) => {
+			await sendKanbanCommand(reference.binding.session, {
+				action: "init",
+				createdAt: Date.now(),
+			});
+		});
+		navigation.startTask(newId);
+	};
+
+	// Route native "New session" button / Cmd+N through Kanban startTask while Kanban sidebar is open
+	ctx.effect(() => {
+		const uiWorkspace = ctx.uiWorkspace;
+		const originalStartSession = uiWorkspace.startSession;
+		uiWorkspace.startSession = (
+			workspaceId?: Parameters<typeof originalStartSession>[0],
+			options?: Parameters<typeof originalStartSession>[1],
+		) => {
+			const decision = resolveKanbanStartSession({
+				sidebarMode: sidebarModeStore.getSnapshot(),
+				hasArgs: workspaceId !== undefined || options !== undefined,
+				activePanelId: ctx.layout.panelInfo.getSnapshot().activePanelId,
+				activeSessionId:
+					navigation.getSnapshot().focusedSessionId ?? getActiveSessionId(),
+				sessionsById: sessions.list.getSnapshot().byId,
+				workspaces: workspaces.list.getSnapshot().items,
+				sessionStatus: uiSession.sessionStatus.getSnapshot(),
+				storedWorkspaceId: getStoredKanbanWorkspace(),
+			});
+			if (decision.action === "passthrough") {
+				originalStartSession.call(uiWorkspace, workspaceId, options);
+				return;
+			}
+			if (decision.action === "skip") {
+				return;
+			}
+			void startTask(decision.workspaceId).catch((err: unknown) => {
+				console.warn("[Kanban] Failed to start session:", err);
+			});
+		};
+		return () => {
+			uiWorkspace.startSession = originalStartSession;
+		};
+	}, "kanban: startSession");
+
 	// Factory for KanbanPane injected dependencies
 	const createKanbanProps = (
 		activeSessionId: SessionId | undefined,
@@ -227,23 +308,12 @@ function applyKanban(ctx: ClientContext): void {
 		workspacesList: workspaces.list,
 		sessionStatus: uiSession.sessionStatus,
 		currentSessionId: activeSessionId ?? getActiveSessionId(),
-		searchSessions,
+		searchStore,
 		searchResultLimit: SEARCH_RESULT_LIMIT,
 		retainSession,
 		selectPanel: (id: string | null) => ctx.layout.selectPanel(id as never),
 		refreshProjections: (id: SessionId) => sessions.refreshProjections(id),
-		startTask: async (workspaceId?: WorkspaceId) => {
-			const newId = await sessions.create(
-				workspaceId ? { workspaceId } : undefined,
-			);
-			await sessions.using(newId, { source: "kanban" }, async (reference) => {
-				await sendKanbanCommand(reference.binding.session, {
-					action: "init",
-					createdAt: Date.now(),
-				});
-			});
-			navigation.startTask(newId);
-		},
+		startTask,
 		prepareTask: async (prompt: string, workspaceId?: WorkspaceId) => {
 			const trimmedPrompt = prompt.trim();
 			const firstLine = trimmedPrompt.split("\n")[0].trim();

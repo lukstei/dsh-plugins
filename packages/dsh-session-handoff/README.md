@@ -69,7 +69,7 @@ Server-side and client-side entries.
 | `sessionTitle` | Required | @deepseek-ai/dsh-session-title | Plugin stays pending; never applies. |
 | `workspaceRegistry` | Required | @deepseek-ai/dsh-workspace | Plugin stays pending; never applies. |
 
-**Client-side** (`inject`: `sessions`, `splitView`, `slots`; all required):
+**Client-side** (`inject`: `sessions`, `splitView`, `slots`, `commandUi`, `modelDirectories`, `conversation`; all required):
 
 | Plugin / service | Required? | Provided by | Effect without it |
 |---|---|---|---|
@@ -77,6 +77,9 @@ Server-side and client-side entries.
 | `splitView` | Required | [`@lukstei/dsh-client-split-view`](../dsh-client-split-view/README.md) (also in `dsh.client.inject`) | Plugin stays pending; never applies. The client entry (launch into a pane) does not activate; the host `/handoff` command still works. |
 
 | `slots` | Required | @deepseek-ai/dsh-client-ui-renderer | Plugin stays pending; never applies. |
+| `commandUi` | Required | @deepseek-ai/dsh-client-ui-commands | Plugin stays pending; never applies. |
+| `modelDirectories` | Required | @deepseek-ai/dsh-client-ui-model-selection | Plugin stays pending; never applies. |
+| `conversation` | Required | @deepseek-ai/dsh-client-ui-conversation | Plugin stays pending; never applies. |
 
 ### Handoff ring
 
@@ -106,7 +109,7 @@ Any other argument is an error naming the expected form. A session with no turns
 7. Writes `HANDOFF.md` into the new session's scratch directory and queues the read-the-brief follow-up.
 8. Returns `Handoff launched: <id>`.
 
-The client opens the pane. Without the client bundle the session is created but not opened.
+The client opens the pane, moves any unsent composer text (including `@` mentions and quotes) into the new session's composer, and shows an info notice when the source draft held file or image attachments (which stay behind). Without the client bundle the session is created but not opened.
 
 ### Brief layout
 
@@ -142,6 +145,7 @@ Details:
 - The command declares `input: { hint: "[provider/model]" }`. Without a declared input the client sends the raw line to the model as a prompt and the handler never runs.
 - A slash command has no structured return channel to the client, so the Host encodes the new id in the command result text, which is persisted in the `command/done` event. The client subscribes to every open session's event source and calls `ctx.splitView.replaceSession()` when it sees a successful `command/done` starting with `Handoff launched: `, replacing the pane in-place atomically. It then sends `/kanban {"action":"done"}` to the source session, as the Kanban Done button does. A source never initialised in Kanban ignores the done action.
 - The pane is added through the split store, not `uiWorkspace.openSession()`. The split view patches that method into a read-only overlay without its own composer, so prompts would keep landing in the pane underneath.
+- Before calling `ctx.splitView.replaceSession()`, the client reads and clears any plain-phase, non-`/handoff` draft via `ctx.conversation.input.for(sourceScope)`, then initializes the newly retained session via `ctx.conversation.input.requestDraftInitialization(targetBinding, { prompt, whenDraftExists: "keep" })`. Browser-owned file/image attachments are scoped to the source session and disposed when the pane swaps, so if `attachmentIds` was non-empty the client calls `notify("info", ...)` on the new session instead.
 - The client reacts only to `append` changes. A `replace` replays the whole window on first open and after reconnect gaps and would reopen panes the user closed; the split view restores its panes from local storage.
 - Kanban membership is a session-log fact: the board lists only sessions whose `kanban` projection is initialized, which happens when `/kanban` runs in that session. Hence the explicit `init`.
 - A session created by `cwd` alone is attached to no workspace and stays out of the sidebar tree until the next Host start, so the workspace id is used when available.
@@ -175,10 +179,10 @@ One queued follow-up user message in the receiving session:
 ```text
 The handoff brief for session <id> is at <path>/HANDOFF.md.
 
-Read that file now, then reply with three lines and stop:
-Goal: <one line>
-State: <one line>
-Next: <one line>
+Read that file now, then reply with a short Markdown summary in this exact structure and stop:
+- **Goal:** <1-2 sentences>
+- **State:** <1-2 sentences>
+- **Next:** <1-2 sentences; if multiple options exist, list them as indented sub-bullets>
 
 Do not start the work until the user confirms the next action.
 ```
@@ -216,6 +220,7 @@ Unset fields use the values above. A model's context window still caps the bars 
 - Opening the new pane needs the client bundle and the split-view plugin.
 - The brief is a heuristic summary of the log; tool outputs, reasoning and request headers are not included.
 - `## Turns` size is unbounded in turn count.
+- Unsent composer text, `@` mentions, and quotes carry over on handoff, while browser-owned file/image attachments cannot cross sessions (the new session shows an info notice).
 
 <a id="dev-note"></a>
 ### Dev Note

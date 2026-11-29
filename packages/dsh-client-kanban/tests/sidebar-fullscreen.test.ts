@@ -146,6 +146,10 @@ describe("InFlightSidebar fullscreen activation and toggle", () => {
 				ok: true,
 				value: { items: [], hasMore: false },
 			}),
+			searchSessionEvents: async () => ({
+				ok: true,
+				value: { items: [] },
+			}),
 			searchResultLimit: 20,
 			startTask: async () => {},
 			prepareTask: async () => {},

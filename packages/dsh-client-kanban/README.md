@@ -42,7 +42,7 @@ Install with `dsh plugin --profile <profile> add @lukstei/dsh-client-kanban`. Th
       instructions: 'Collect task tickets and pull requests. Use concise labels.'
 ```
 
-Host entry (`inject`: `commands`, `sessionProjections`, `tools`) registers the `kanban` session projection, the `/kanban` command, the optional `kanban_add_link` tool and scoped search. The client entry (`platform: web`, `immediately: true`) needs `slots`, `uiWorkspace`, `sessions`, `workspaces`, `uiSession`, `layout`, `remote`.
+Host entry (`inject`: `commands`, `sessionProjections`, `tools`) registers the `kanban` session projection, the `/kanban` command, the optional `kanban_add_link` tool and scoped search. The client entry (`platform: web`, `immediately: true`) needs `slots`, `uiWorkspace`, `sessions`, `workspaces`, `uiSession`, `layout`; `remote` / `remote.kanban` is optional (required for search only).
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -62,12 +62,12 @@ Server-side and client-side entries.
 | `tools` | Required | @deepseek-ai/dsh-tools | Plugin stays pending; never applies. No `kanban_add_link` tool. |
 | `sessionQuery`, `remoteAccess`, `typert` (child plugin `KanbanSearch`) | Required for search only | @deepseek-ai/dsh-session-query (+ a backend such as `session-query-sqlite`), @deepseek-ai/dsh-api-remote-access, @deepseek-ai/dsh-typert-registry | `KanbanSearch` is mounted with `ctx.plugin(KanbanSearch)` and not awaited: it stays pending and board search is unavailable. Board, command and tool still work. |
 
-**Client-side** (`inject`: `slots`, `uiWorkspace`, `sessions`, `workspaces`, `uiSession`, `layout`, `remote`, plus `remote.kanban` for the nested board plugin):
+**Client-side** (`inject`: `slots`, `uiWorkspace`, `sessions`, `workspaces`, `uiSession`, `layout`, plus optional `remote` / `remote.kanban` for search):
 
 | Plugin / service | Required? | Provided by | Effect without it |
 |---|---|---|---|
-| `slots`, `uiWorkspace`, `sessions`, `workspaces`, `uiSession`, `layout`, `remote` | Required | @deepseek-ai/dsh-client-ui-slots, @deepseek-ai/dsh-client-ui-workspace, @deepseek-ai/dsh-api-session-controller, @deepseek-ai/dsh-api-workspace-controller, @deepseek-ai/dsh-client-ui-session, @deepseek-ai/dsh-client-ui-layout, @deepseek-ai/dsh-api-gateway (also `dsh-api-remotes`, `dsh-client-ui-sidebar`, `-chat`, `-conversation` in `dsh.client.inject`) | Plugin stays pending; never applies. No board. |
-| `remote.kanban` | Required | This package's host `KanbanSearch` (via the Gateway) | Nested board plugin stays pending. |
+| `slots`, `uiWorkspace`, `sessions`, `workspaces`, `uiSession`, `layout` | Required | @deepseek-ai/dsh-client-ui-slots, @deepseek-ai/dsh-client-ui-workspace, @deepseek-ai/dsh-api-session-controller, @deepseek-ai/dsh-api-workspace-controller, @deepseek-ai/dsh-client-ui-session, @deepseek-ai/dsh-client-ui-layout (also `dsh-api-remotes`, `dsh-client-ui-sidebar`, `-chat`, `-conversation` in `dsh.client.inject`) | Plugin stays pending; never applies. No board. |
+| `remote`, `remote.kanban` | Required for search only | @deepseek-ai/dsh-api-gateway and this package's host `KanbanSearch` | Nested search plugin stays pending and the search box is hidden; board and sidebar still work. |
 | `splitView` | Optional | [`@lukstei/dsh-client-split-view`](../dsh-client-split-view/README.md) | Nested `ctx.plugin({inject: ['splitView']})` stays pending. Sessions open through `uiWorkspace.openSession`; no pane focus, fallback panel, or pane status dots. |
 | `faviconBadge` | Optional | [`@lukstei/dsh-client-favicon`](../dsh-client-favicon/README.md) | Nested plugin stays pending. Review count is not shown in the favicon. |
 | `appBadge` | Optional | [`@lukstei/dsh-client-notify`](../dsh-client-notify/README.md) | Nested plugin stays pending. Recent-review count is not set on the app icon. |
@@ -93,9 +93,10 @@ Order of checks: pending interaction (Review), running or active subagent (Activ
 - A blank session with no prompt, hold, review or done marker is hidden.
 - Moves: drag cards between lane drop zones, or use the card buttons and the prompt-bar transition dropdown (`conversation.input.left`). Allowed between distinct stopped lanes, plus To Do → Active (starts the prepared prompt). Active cards cannot be moved; Review and Done cannot go straight to Active.
 - Quick actions: Done, Reopen (back to Review), Hold, Unhold, Pin (Done only), Delete. Moves do not send a prompt.
-- Lanes fold individually. The search box filters cards and runs a scoped content search over the board's sessions (user and assistant messages, 20 hits max).
+- Lanes fold individually. The search box filters cards and runs a scoped content search over the board's sessions (user and assistant messages, 50 sessions max, ordered newest-first). Focusing a result loads matching message excerpts in the preview pane (5 at a time with **Show more matches**).
 - The in-flight sidebar lists in-flight sessions. Clicks, double click and Cmd/Ctrl-click gestures are in the [end user guide](#end-user-guide).
 - Sidebar mode (workspaces or kanban) is kept in `localStorage` (`dsh-sidebar-view-mode`). The sidebar icon (`sidebar.panellist`) shows only while the mode is not kanban.
+- While the sidebar mode is `kanban`, `uiWorkspace.startSession()` (the native **New Session** button and `Cmd/Ctrl+N`) wraps to run `startTask` for the current session's workspace (or stored board workspace when the board is open, else the most recent workspace), skipping creation when already viewing an unstarted blank Kanban session. Calls passing `workspaceId` or `options` pass through to the original `startSession`.
 - Prepared task prompts are seeded as the session draft (`dsh.conversation.<id>` in `localStorage`) until the task starts.
 
 ### `/kanban` command
@@ -138,7 +139,7 @@ Architecture: functional core, imperative shell.
 | [src/index.ts](src/index.ts) | Host: projection, `/kanban`, `kanban_add_link`, mounts `KanbanSearch` |
 | [src/fold.ts](src/fold.ts) | Pure fold of `command/run` (`kanban`) and message events into `KanbanState`; `toKanbanRecord` sorts links by priority |
 | [src/types.ts](src/types.ts) | Link and payload schemas, `KanbanRecord`, `ONE_WEEK_MS` |
-| [src/search.ts](src/search.ts), [src/search-host.ts](src/search-host.ts) | Strict `kanban/search` remote (`SEARCH_RESULT_LIMIT` 20) and its host service, filtered by `remoteAccess` |
+| [src/search.ts](src/search.ts), [src/search-host.ts](src/search-host.ts) | Strict `kanban/search` (`SEARCH_RESULT_LIMIT` 50) and `kanban/searchEvents` (`PER_SESSION_EVENT_LIMIT` 5) remotes and their host service, filtered by `remoteAccess` |
 | [src/client/index.tsx](src/client/index.tsx) | Client entry: slots, hydration, commands, badges |
 | [src/client/store.ts](src/client/store.ts) | Pure classification, filtering, sorting, transitions |
 | [src/client/navigation.ts](src/client/navigation.ts) | Navigation shim, replaced by split view when present |

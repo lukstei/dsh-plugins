@@ -14,7 +14,11 @@ import type {
 } from "@deepseek-ai/dsh-typert-protocol";
 import { TypertRegistry } from "@deepseek-ai/dsh-typert-registry";
 import { expect, test, vi } from "vitest";
-import { searchRemote, searchRequestSchema } from "../src/search.ts";
+import {
+	searchEventsRequestSchema,
+	searchRemote,
+	searchRequestSchema,
+} from "../src/search.ts";
 import { KanbanSearch } from "../src/search-host.ts";
 
 declare module "@deepseek-ai/dsh-typert-protocol" {
@@ -61,7 +65,7 @@ test("restricts the query to authorized board sessions before ranking and limiti
 		      ],
 		    },
 		  ],
-		  "limit": 20,
+		  "limit": 50,
 		  "query": "phrase",
 		  "sessionFilters": [
 		    {
@@ -253,3 +257,203 @@ test.each(["results", "revoked", "aborted"])(
 		await ctx.fiber.dispose();
 	},
 );
+
+test("searchEvents queries an authorized session with cursor, limit 5, and revokes/aborts cleanly", async () => {
+	const sessionId = "workspace-session" as SessionId;
+	const ctx = new Context();
+	const allows = vi.fn(() => true);
+	const pending =
+		Promise.withResolvers<
+			Awaited<ReturnType<SessionQueryEngine["searchEvents"]>>
+		>();
+	const searchEvents = vi
+		.fn<SessionQueryEngine["searchEvents"]>()
+		.mockReturnValueOnce(pending.promise)
+		.mockResolvedValueOnce({
+			session: { id: sessionId, version: 4, isSeeded: false, createdAt: 0 },
+			items: [],
+		});
+	ctx.provide("sessionQuery", { searchSessions: vi.fn(), searchEvents });
+	ctx.provide("remoteAccess", { allows });
+	ctx.provide("typert", { register: vi.fn() });
+	const search = new KanbanSearch(ctx);
+
+	const controller = new AbortController();
+	const request = searchEventsRequestSchema.parse({
+		query: "phrase",
+		sessionId,
+		cursor: "page-1",
+	});
+	const promise = search.searchEvents(request, controller.signal);
+	expect(searchEvents).toHaveBeenCalledWith(
+		{
+			sessionId,
+			query: "phrase",
+			filters: [
+				{ kind: "type", values: ["user/message", "assistant/message"] },
+				{ kind: "surface", values: ["current"] },
+			],
+			limit: 5,
+			cursor: "page-1",
+		},
+		{ signal: controller.signal },
+	);
+	pending.resolve({
+		session: { id: sessionId, version: 4, isSeeded: false, createdAt: 0 },
+		items: [
+			{
+				sessionId,
+				// edge case: fixture sequence and cursor values use DSH branded wire types
+				seq: 4 as SessionSearchHit["bestMatch"]["seq"],
+				type: "assistant/message",
+				time: 1234,
+				surface: "current",
+				snippet: "matched <phrase>",
+			},
+		],
+		nextCursor: "page-2" as SessionSearchCursor,
+	});
+	expect(await promise).toEqual({
+		items: [
+			{
+				seq: 4,
+				type: "assistant/message",
+				time: 1234,
+				snippet: "matched <phrase>",
+			},
+		],
+		nextCursor: "page-2",
+	});
+
+	// Unauthorized session returns empty without hitting sessionQuery
+	allows.mockReturnValue(false);
+	expect(
+		await search.searchEvents(
+			{ query: "phrase", sessionId },
+			new AbortController().signal,
+		),
+	).toEqual({ items: [] });
+	expect(searchEvents).toHaveBeenCalledTimes(1);
+
+	// Revoked mid-flight hides late results
+	const revokedPending =
+		Promise.withResolvers<
+			Awaited<ReturnType<SessionQueryEngine["searchEvents"]>>
+		>();
+	searchEvents.mockReturnValueOnce(revokedPending.promise);
+	allows.mockReturnValue(true);
+	const revokedPromise = search.searchEvents(
+		{ query: "phrase", sessionId },
+		new AbortController().signal,
+	);
+	allows.mockReturnValue(false);
+	revokedPending.resolve({
+		session: { id: sessionId, version: 4, isSeeded: false, createdAt: 0 },
+		items: [
+			{
+				sessionId,
+				seq: 5 as SessionSearchHit["bestMatch"]["seq"],
+				type: "user/message",
+				time: 2000,
+				surface: "current",
+				snippet: "secret",
+			},
+		],
+	});
+	expect(await revokedPromise).toEqual({ items: [] });
+
+	await ctx.fiber.dispose();
+});
+
+test("Gateway validates kanban/searchEvents and Client Remote sends the request", async () => {
+	const ctx = new Context();
+	new TypertRegistry(ctx);
+	const access = new RemoteAccessService(ctx);
+	const searchEvents = vi
+		.fn<SessionQueryEngine["searchEvents"]>()
+		.mockResolvedValue({
+			session: {
+				id: "allowed" as SessionId,
+				version: 4,
+				isSeeded: false,
+				createdAt: 0,
+			},
+			items: [],
+		});
+	ctx.provide("sessionQuery", { searchSessions: vi.fn(), searchEvents });
+	new KanbanSearch(ctx);
+	const gateway = new TypertGatewayService(ctx, {});
+	const peer: PeerScope = {
+		id: "kanban-events-peer" as PeerScope["id"],
+		ctx,
+		principal: { kind: "kanban-test" },
+		signal: new AbortController().signal,
+		interactions: "none",
+		dispose: async () => {
+			await ctx.fiber.dispose();
+		},
+	};
+	const call = {
+		namespace: "kanban",
+		method: "searchEvents",
+		args: { request: { query: "phrase", sessionId: "allowed" } },
+		peer,
+	};
+	await expect(gateway.invoke(call)).rejects.toMatchObject({
+		code: "remote-access/denied",
+	});
+	access.registerPolicy("kanban-test", {
+		bindings: () => [
+			{
+				role: {
+					name: "search",
+					resource: "global",
+					actions: ["kanban/searchEvents"],
+				},
+				resource: { kind: "global" },
+			},
+			{
+				role: {
+					name: "search",
+					resource: "session",
+					actions: ["kanban/searchEvents"],
+				},
+				resource: { kind: "session", id: "allowed" as SessionId },
+			},
+		],
+	});
+	expect(await gateway.invoke(call)).toEqual({ items: [] });
+	await expect(
+		gateway.invoke({
+			...call,
+			args: { request: { query: "phrase", sessionId: "allowed", extra: true } },
+		}),
+	).rejects.toMatchObject({ code: "gateway/input-invalid" });
+
+	const clientCtx = new Context();
+	new TypertRegistry(clientCtx);
+	const rpcCall = vi
+		.fn()
+		.mockResolvedValue({ ok: true, value: { items: [], nextCursor: "next" } });
+	clientCtx.provide("connection", {
+		interactions: "none",
+		rpc: { call: rpcCall, open: () => {} },
+	});
+	clientGateway.apply(clientCtx);
+	await clientCtx.remote.$mount(searchRemote);
+	const request = { query: "phrase", sessionId: "allowed", cursor: "c1" };
+	expect(
+		await clientCtx.remote.kanban.searchEvents(
+			request,
+			new AbortController().signal,
+		),
+	).toEqual({ ok: true, value: { items: [], nextCursor: "next" } });
+	expect(rpcCall).toHaveBeenCalledWith(
+		"/api",
+		"kanban/searchEvents",
+		{ args: { request } },
+		expect.any(AbortSignal),
+	);
+	await clientCtx.fiber.dispose();
+	await ctx.fiber.dispose();
+});

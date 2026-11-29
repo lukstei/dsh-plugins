@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>DSH Kanban Board &amp; Live Agent Triage — Demo</title>
+<title>DSH Kanban: Cut the Session Clutter — Demo</title>
 <script>if(location.search.includes("embed=1"))document.documentElement.classList.add("embed");</script>
 <style>
 :root {
 	color-scheme: light;
 	--bg-page: #eef2f7;
 	--bg-card: #ffffff;
-	--chrome-bar: #1f2430;
+	--chrome-bar: #f1f3f6;
 	--dsh-bg: #ffffff;
 	--dsh-subtle: #f8fafc;
 	--dsh-bubble: #eaf1ff;
@@ -132,7 +132,6 @@ body {
 
 .window {
 	--u: calc(100cqw / 480);
-	--cycle: 7s;
 	position: absolute;
 	inset: calc(var(--u) * 18) calc(var(--u) * 16) calc(var(--u) * 14);
 	display: flex;
@@ -160,7 +159,7 @@ body {
 	align-items: center;
 	justify-content: space-between;
 	background: var(--chrome-bar);
-	color: #9ca3af;
+	color: #6b7280;
 	font-size: calc(var(--u) * 7.8);
 	flex-shrink: 0;
 }
@@ -196,8 +195,8 @@ body {
 	padding: calc(var(--u) * 2) calc(var(--u) * 10);
 	min-width: calc(var(--u) * 120);
 	border-radius: calc(var(--u) * 4);
-	background: rgba(255, 255, 255, 0.08);
-	color: #cbd5e1;
+	background: rgba(15, 23, 42, 0.06);
+	color: #4b5563;
 	font-size: calc(var(--u) * 7.5);
 }
 
@@ -720,8 +719,8 @@ body {
 	align-items: center;
 	gap: calc(var(--u) * 5);
 	border-radius: calc(var(--u) * 5) calc(var(--u) * 5) 0 0;
-	background: rgba(255, 255, 255, 0.07);
-	color: #9ca3af;
+	background: rgba(15, 23, 42, 0.06);
+	color: #6b7280;
 	font-size: calc(var(--u) * 7);
 	white-space: nowrap;
 }
@@ -796,15 +795,15 @@ body {
 	height: calc(var(--u) * 9);
 }
 
-/* Kanban board */
+/* Kanban board: sizes follow the plugin's desktop CSS (styles.ts), 1px real = 0.457u */
 .kanban-board {
 	flex: 1;
 	min-width: 0;
 	min-height: 0;
-	padding: calc(var(--u) * 8);
+	padding: calc(var(--u) * 5.5) calc(var(--u) * 6.4);
 	display: grid;
 	grid-template-columns: repeat(4, 1fr);
-	gap: calc(var(--u) * 6);
+	gap: calc(var(--u) * 7.3);
 	background: var(--dsh-subtle);
 }
 
@@ -812,28 +811,31 @@ body {
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
-	gap: calc(var(--u) * 5);
+	border: 1px solid #e5e7eb;
+	border-radius: calc(var(--u) * 2.7);
+	background: #f5f6f8;
 }
 
 .kanban-lane-head {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding: 0 calc(var(--u) * 2);
-	font-size: calc(var(--u) * 6.6);
+	padding: calc(var(--u) * 3.7) calc(var(--u) * 5.5);
+	font-size: calc(var(--u) * 5.5);
 	font-weight: 600;
-	letter-spacing: 0.04em;
+	letter-spacing: 0.03em;
 	text-transform: uppercase;
 	color: var(--text-muted);
 }
 
 .kanban-lane-count {
-	min-width: calc(var(--u) * 11);
-	padding: 0 calc(var(--u) * 3.5);
+	padding: calc(var(--u) * 0.5) calc(var(--u) * 2.7);
+	border: 1px solid #cbd5e1;
 	border-radius: 999px;
-	background: #e9edf3;
-	text-align: center;
+	background: #fff;
+	font-size: calc(var(--u) * 5);
 	letter-spacing: 0;
+	color: var(--text-secondary);
 }
 
 .kanban-lane-body {
@@ -841,35 +843,36 @@ body {
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
-	gap: calc(var(--u) * 5);
+	gap: calc(var(--u) * 3.7);
+	padding: calc(var(--u) * 3.7);
 }
 
 .kanban-card {
-	padding: calc(var(--u) * 6) calc(var(--u) * 7);
+	padding: calc(var(--u) * 4.6) calc(var(--u) * 5.5);
 	border: 1px solid #e2e8f0;
-	border-radius: calc(var(--u) * 5);
+	border-radius: calc(var(--u) * 2.7);
 	background: var(--dsh-bg);
-	box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 2.5) rgba(15, 23, 42, 0.06);
+	box-shadow: 0 calc(var(--u) * 0.5) calc(var(--u) * 1.4) rgba(0, 0, 0, 0.05);
 }
 
 .kanban-card.is-alert {
-	border-left: calc(var(--u) * 2.5) solid #ef4444;
+	border-left: calc(var(--u) * 1.4) solid #ef4444;
 }
 
 .kanban-card-title {
-	font-size: calc(var(--u) * 7.6);
+	font-size: calc(var(--u) * 6.4);
 	font-weight: 500;
-	line-height: 1.3;
+	line-height: calc(var(--u) * 9.1);
 	color: var(--text-primary);
 }
 
 .kanban-card-footer {
-	margin-top: calc(var(--u) * 5);
+	margin-top: calc(var(--u) * 1.8);
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: calc(var(--u) * 4);
-	font-size: calc(var(--u) * 6.4);
+	gap: calc(var(--u) * 3.7);
+	font-size: calc(var(--u) * 5);
 	color: var(--text-muted);
 }
 
@@ -877,25 +880,31 @@ body {
 .kanban-alert-pill {
 	display: inline-flex;
 	align-items: center;
-	gap: calc(var(--u) * 3);
-}
-
-.kanban-alert-pill {
-	padding: calc(var(--u) * 1) calc(var(--u) * 4);
-	border-radius: 999px;
-	background: var(--red-bg);
-	color: var(--red);
+	gap: calc(var(--u) * 1.8);
 	font-weight: 600;
 }
 
+.kanban-running {
+	color: #16a34a;
+}
+
+.kanban-alert-pill {
+	padding: calc(var(--u) * 0.5) calc(var(--u) * 2.7);
+	border: 1px solid rgba(239, 68, 68, 0.3);
+	border-radius: calc(var(--u) * 1.8);
+	background: rgba(239, 68, 68, 0.1);
+	color: var(--red);
+	font-size: calc(var(--u) * 4.6);
+}
+
 .kanban-dot {
-	width: calc(var(--u) * 4);
-	height: calc(var(--u) * 4);
+	width: calc(var(--u) * 2.7);
+	height: calc(var(--u) * 2.7);
 	border-radius: 50%;
 }
 
 .kanban-dot.running {
-	background: var(--amber);
+	background: #22c55e;
 }
 
 .kanban-dot.alert {
@@ -910,8 +919,8 @@ body {
 }
 
 .kanban-card-links svg {
-	width: calc(var(--u) * 7);
-	height: calc(var(--u) * 7);
+	width: calc(var(--u) * 5.5);
+	height: calc(var(--u) * 5.5);
 }
 
 /* macOS-style desktop notification banner (top-right of the window) */
@@ -973,759 +982,1158 @@ body {
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.pause-btn {
-		display: none;
-	}
-	.frame[data-running] * {
-		animation: none;
-	}
-	.run-active {
-		display: none;
-	}
-	.run-done {
-		position: static;
-		opacity: 1;
-	}
-}
-
-/* Board wrapper fills .panes and sets uniform card/lane geometry */
-.kf-board {
-	flex: 1;
-	min-width: 0;
-	min-height: 0;
-	display: flex;
-	--kf-col-step: calc(100% + var(--u) * 6);
-	--kf-row-step: calc(var(--u) * 55);
-}
-
-.kf-board .kanban-lane-body {
-	position: relative;
-}
-
-.kf-board .kanban-card {
-	position: relative;
-	height: calc(var(--u) * 50);
-	display: flex;
-	flex-direction: column;
-	justify-content: space-between;
-}
-
-.kf-board .kanban-card-footer {
-	margin-top: 0;
-}
-
-/* Rail dots mirror card states (#cbd5e1 idle, #f59e0b running, #ef4444 alert) */
-.rail-dot.kf-dot-chords {
-	background: #cbd5e1;
-	animation: kf-dot-chords var(--cycle) linear both infinite;
-}
-
-.rail-dot.kf-dot-pool {
-	background: #f59e0b;
-	animation: kf-dot-pool var(--cycle) linear both infinite;
-}
-
-/* Stacked lane count pills */
-.kf-count-stack {
-	display: inline-grid;
-	place-items: center;
-}
-
-.kf-count-stack > span {
-	grid-area: 1 / 1;
-}
-
-.kf-count-todo-init {
-	animation: kf-todo-init var(--cycle) linear both infinite;
-}
-
-.kf-count-todo-final {
-	opacity: 0;
-	animation: kf-todo-final var(--cycle) linear both infinite;
-}
-
-.kf-count-active-one {
-	animation: kf-active-one var(--cycle) linear both infinite;
-}
-
-.kf-count-active-two {
-	opacity: 0;
-	animation: kf-active-two var(--cycle) linear both infinite;
-}
-
-.kf-count-review-one {
-	animation: kf-review-one var(--cycle) linear both infinite;
-}
-
-.kf-count-review-two {
-	opacity: 0;
-	animation: kf-review-two var(--cycle) linear both infinite;
-}
-
-.kf-count-done-init {
-	animation: kf-done-init var(--cycle) linear both infinite;
-}
-
-.kf-count-done-final {
-	opacity: 0;
-	animation: kf-done-final var(--cycle) linear both infinite;
-}
-
-/* Stacked card footer statuses */
-.kf-status-stack {
-	display: inline-grid;
-	align-items: center;
-}
-
-.kf-status-stack > span {
-	grid-area: 1 / 1;
-}
-
-/* Card movements & state transitions */
-.kf-card-chords {
-	animation: kf-card-chords var(--cycle) ease-in-out both infinite;
-}
-
-.kf-card-chords .kf-status-a {
-	animation: kf-chords-status-a var(--cycle) linear both infinite;
-}
-
-.kf-card-chords .kf-status-b {
-	opacity: 0;
-	animation: kf-chords-status-b var(--cycle) linear both infinite;
-}
-
-.kf-card-chords .kanban-card-links {
-	padding: calc(var(--u) * 1) calc(var(--u) * 2.5);
-	margin: calc(var(--u) * -1) calc(var(--u) * -2.5);
-	border-radius: calc(var(--u) * 3);
-	animation: kf-links-pulse var(--cycle) ease both infinite;
-}
-
-.kf-card-manifest {
-	animation: kf-card-manifest var(--cycle) cubic-bezier(0.22, 1, 0.36, 1) both
-		infinite;
-}
-
-.kf-card-pool {
-	animation: kf-card-pool var(--cycle) cubic-bezier(0.22, 1, 0.36, 1) both
-		infinite;
-}
-
-.kf-card-pool .kf-status-a {
-	animation: kf-pool-status-a var(--cycle) linear both infinite;
-}
-
-.kf-card-pool .kf-status-b {
-	opacity: 0;
-	animation: kf-pool-status-b var(--cycle) linear both infinite;
-}
-
-.kf-card-oauth {
-	animation: kf-card-oauth var(--cycle) ease-in-out both infinite;
-}
-
-.kf-card-git {
-	animation: kf-card-git var(--cycle) linear both infinite;
-}
-
-/* Link popover anchored in Active lane directly beneath Row 1 card */
-.kf-link-popover {
+/* YouTube-style big play button over the frame while the demo is paused by the user or by reduced motion */
+.play-overlay {
 	position: absolute;
-	top: calc(var(--u) * 53);
-	right: 0;
-	z-index: 6;
-	width: 100%;
-	padding: calc(var(--u) * 3);
-	border: 1px solid rgba(15, 23, 42, 0.12);
-	border-radius: calc(var(--u) * 5);
-	background: var(--dsh-bg);
-	box-shadow:
-		0 calc(var(--u) * 5) calc(var(--u) * 14) rgba(15, 23, 42, 0.12),
-		0 calc(var(--u) * 1.5) calc(var(--u) * 4) rgba(15, 23, 42, 0.06);
-	display: flex;
-	flex-direction: column;
-	gap: calc(var(--u) * 1.5);
+	inset: 0 20px 20px;
+	z-index: 30;
+	display: grid;
+	place-items: center;
+	border: 0;
+	background: rgba(15, 23, 42, 0.08);
+	border-radius: 14px;
+	cursor: pointer;
+}
+
+.play-overlay[hidden] {
+	display: none;
+}
+
+.play-overlay svg {
+	width: 64px;
+	height: 64px;
+	padding: 18px 14px 18px 20px;
+	box-sizing: border-box;
+	border-radius: 999px;
+	background: rgba(15, 23, 42, 0.78);
+	color: #fff;
+	transition: transform 0.15s ease;
+}
+
+.play-overlay:hover svg {
+	transform: scale(1.08);
+}
+
+/* Feature announcement over the whole frame (DemoCard `overlay` slot); scenes keyframe the veil and its content per chapter. Never hidden for reduced motion (see AGENTS.md). */
+.feature-overlay {
+	--u: calc(100cqw / 480);
+	position: absolute;
+	inset: 0;
+	z-index: 20;
+	display: grid;
+	place-content: center;
+	justify-items: center;
+	gap: calc(var(--u) * 10);
+	padding: calc(var(--u) * 24);
+	background: rgba(248, 250, 252, 0.86);
+	backdrop-filter: blur(calc(var(--u) * 5));
 	opacity: 0;
-	transform-origin: top right;
-	animation: kf-link-popover var(--cycle) ease both infinite;
+	pointer-events: none;
 }
 
-.kf-link-item {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: calc(var(--u) * 3);
-	padding: calc(var(--u) * 2.5) calc(var(--u) * 4);
-	border-radius: calc(var(--u) * 3);
-	font-size: calc(var(--u) * 6.4);
-	font-weight: 500;
+.feature-overlay-text {
+	font-size: calc(var(--u) * 20);
+	font-weight: 700;
+	line-height: 1.15;
+	letter-spacing: -0.025em;
+	text-align: center;
 	color: var(--text-primary);
-	white-space: nowrap;
 }
 
-.kf-link-item:first-child {
-	background: var(--dsh-subtle);
-}
-
-.kf-link-label {
-	display: inline-flex;
-	align-items: center;
-	gap: calc(var(--u) * 3);
+.feature-overlay-pkg {
+	margin-top: calc(var(--u) * 6);
+	font-family: ui-monospace, Menlo, monospace;
+	font-size: calc(var(--u) * 11);
+	font-weight: 500;
 	color: var(--brand);
 }
 
-.kf-link-item svg {
-	width: calc(var(--u) * 6.5);
-	height: calc(var(--u) * 6.5);
+.feature-overlay-legend {
+	display: grid;
+	gap: calc(var(--u) * 5);
+	padding: calc(var(--u) * 10) calc(var(--u) * 14);
+	border-radius: calc(var(--u) * 6);
+	background: #fff;
+	box-shadow: 0 calc(var(--u) * 2) calc(var(--u) * 10) rgba(15, 23, 42, 0.15);
+}
+
+.feature-overlay-legend-row {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 6);
+	font-size: calc(var(--u) * 8);
+	font-weight: 600;
+	color: var(--text-primary);
+}
+
+.feature-overlay-legend-row .sb-dot {
+	margin: 0;
+}
+
+:root {
+	--sb-green: #22c55e;
+	--sb-amber: #f59e0b;
+	--sb-red: #ef4444;
+}
+
+/* ---------- sidebar ---------- */
+.sb-sidebar {
+	height: 100%;
+	padding: calc(var(--u) * 7) calc(var(--u) * 6);
+	background: #f9fafb;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+/* the native list overflows on purpose: clip it, never squash the rows above */
+.sb-sidebar > * {
 	flex-shrink: 0;
 }
 
-.kf-link-item > svg {
+.sb-brand {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 3);
+	height: calc(var(--u) * 12);
+	margin-bottom: calc(var(--u) * 6);
+}
+
+.sb-brand .rail-logo {
+	width: calc(var(--u) * 12);
+	height: calc(var(--u) * 12);
+	color: #111827;
+}
+
+.sb-wordmark {
+	font-size: calc(var(--u) * 8.4);
+	font-weight: 700;
+	letter-spacing: -0.02em;
+}
+
+.sb-tag {
+	padding: 0 calc(var(--u) * 2);
+	background: #111827;
+	color: #fff;
+	font-size: calc(var(--u) * 3.6);
+	font-weight: 700;
+	letter-spacing: 0.04em;
+}
+
+.sb-new {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: calc(var(--u) * 3);
+	height: calc(var(--u) * 17);
+	border: 1px solid var(--dsh-border);
+	border-radius: calc(var(--u) * 4);
+	background: #fff;
+	font-size: calc(var(--u) * 6.6);
+}
+
+.sb-new svg,
+.sb-nav-item svg,
+.sb-group-row svg {
+	width: calc(var(--u) * 7);
+	height: calc(var(--u) * 7);
+	flex-shrink: 0;
+}
+
+.sb-nav {
+	margin-top: calc(var(--u) * 6);
+}
+
+.sb-nav-item {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 3.4);
+	height: calc(var(--u) * 15.5);
+	padding: 0 calc(var(--u) * 3);
+}
+
+.sb-ws-head {
+	margin-top: calc(var(--u) * 8);
+	height: calc(var(--u) * 15.5);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0 calc(var(--u) * 3);
 	color: var(--text-dim);
 }
 
-/* Timeline keyframes (7.5s loop) */
-@keyframes kf-dot-chords {
-	0%,
-	25% {
-		background: #cbd5e1;
+.sb-ws-head-icons {
+	display: flex;
+	gap: calc(var(--u) * 4);
+	color: var(--text-muted);
+}
+
+.sb-ws-head-icons svg {
+	width: calc(var(--u) * 6.4);
+	height: calc(var(--u) * 6.4);
+}
+
+.sb-group-row {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 3.4);
+	height: calc(var(--u) * 15.5);
+	padding: 0 calc(var(--u) * 3);
+}
+
+.sb-group-row.is-open svg {
+	color: var(--brand);
+}
+
+.sb-group-row svg {
+	color: var(--text-muted);
+}
+
+.sb-group-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sb-row {
+	display: flex;
+	align-items: center;
+	height: calc(var(--u) * 15.5);
+	padding: 0 calc(var(--u) * 3) 0 calc(var(--u) * 13.4);
+	gap: calc(var(--u) * 3);
+	border-radius: calc(var(--u) * 3.5);
+}
+
+.sb-row.is-flat {
+	padding-left: calc(var(--u) * 3);
+	margin-right: calc(var(--u) * 2);
+	gap: 0;
+}
+
+/* dot sits in the icon column (centred under the folder icon), title starts at the nav text x (reference 06) */
+.sb-row.is-flat .sb-dot {
+	margin: 0 calc(var(--u) * 5.1) 0 calc(var(--u) * 2.4);
+}
+
+.sb-row.is-current {
+	background: #eceef1;
+}
+
+.sb-row-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sb-row-age {
+	flex-shrink: 0;
+	font-size: calc(var(--u) * 4.6);
+	color: var(--text-dim);
+}
+
+.sb-more-link {
+	height: calc(var(--u) * 11);
+	padding-left: calc(var(--u) * 13);
+	display: flex;
+	align-items: center;
+	color: var(--text-dim);
+}
+
+.kf-native-list {
+	display: flex;
+	flex-direction: column;
+}
+
+/* Badges (match the plugin: red alerts, green running, orange review) */
+.sb-badges {
+	display: inline-flex;
+	gap: calc(var(--u) * 2.2);
+}
+
+.sb-badge {
+	min-width: calc(var(--u) * 7);
+	height: calc(var(--u) * 7);
+	padding: 0 calc(var(--u) * 2);
+	display: inline-grid;
+	place-items: center;
+	border-radius: 999px;
+	color: #fff;
+	font-size: calc(var(--u) * 4.6);
+	font-weight: 700;
+	line-height: 1;
+}
+
+.sb-badge.is-alert {
+	background: var(--sb-red);
+}
+.sb-badge.is-active {
+	background: #22c55e;
+}
+.sb-badge.is-review {
+	background: var(--sb-amber);
+}
+
+/* Status dots */
+.sb-dot {
+	width: calc(var(--u) * 2.9);
+	height: calc(var(--u) * 2.9);
+	border-radius: 50%;
+	background: #cbd5e1;
+	flex-shrink: 0;
+}
+.sb-dot.is-active {
+	background: var(--sb-green);
+}
+.sb-dot.is-review {
+	background: var(--sb-amber);
+}
+.sb-dot.is-alert {
+	background: var(--sb-red);
+}
+.sb-dot.is-done {
+	background: #94a3b8;
+}
+.sb-dot.is-todo,
+.sb-dot.is-none {
+	background: #cbd5e1;
+}
+
+/* Session links: icon before the row title and its menu (anchored under the row) */
+.sb-row-link {
+	display: grid;
+	width: calc(var(--u) * 6);
+	place-items: center start;
+	color: var(--text-muted);
+	flex-shrink: 0;
+}
+
+.sb-row-link svg {
+	width: calc(var(--u) * 4.8);
+	height: calc(var(--u) * 4.8);
+}
+
+/* Prompt bar: sizes measured from references 04-06 */
+.pb {
+	position: relative;
+	margin: 0 calc(var(--u) * 30) calc(var(--u) * 12);
+	padding: calc(var(--u) * 14.8) calc(var(--u) * 3.2) calc(var(--u) * 3.2);
+	border: 1px solid var(--dsh-border);
+	border-radius: calc(var(--u) * 8);
+	background: #fff;
+	box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 5) rgba(15, 23, 42, 0.05);
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 18.4);
+}
+
+.pb-input {
+	position: relative;
+	height: calc(var(--u) * 8);
+	margin-left: calc(var(--u) * 9.5);
+	font-size: calc(var(--u) * 6.4);
+	white-space: nowrap;
+}
+
+.pb-ph {
+	position: absolute;
+	left: 0;
+	top: 0;
+	color: var(--text-dim);
+}
+
+.pb-typed {
+	position: absolute;
+	left: 0;
+	top: 0;
+}
+
+.pb-typed-text {
+	display: block;
+	animation: pb-type var(--cycle) steps(38, end) infinite both;
+}
+
+.pb-bar {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 6.5);
+	color: var(--text-muted);
+	font-size: calc(var(--u) * 6);
+	white-space: nowrap;
+}
+
+.pb-plus {
+	width: calc(var(--u) * 14);
+	height: calc(var(--u) * 14);
+	display: grid;
+	place-items: center;
+	flex-shrink: 0;
+	border-radius: 50%;
+	background: #f1f3f5;
+	color: var(--text-primary);
+}
+
+.pb-plus svg,
+.pb-sel svg,
+.pb-model svg {
+	width: calc(var(--u) * 6);
+	height: calc(var(--u) * 6);
+}
+
+.pb-sel,
+.pb-model {
+	display: inline-flex;
+	align-items: center;
+	gap: calc(var(--u) * 1.5);
+	padding: 0 calc(var(--u) * 2.8);
+}
+
+.pb-sel,
+.pb-model {
+	color: var(--text-secondary);
+}
+
+.pb-model em {
+	font-style: normal;
+	color: var(--text-dim);
+}
+
+.pb-spacer {
+	flex: 1;
+}
+
+.pb-send {
+	position: relative;
+	width: calc(var(--u) * 15.6);
+	height: calc(var(--u) * 15.6);
+	display: grid;
+	place-items: center;
+	border-radius: 50%;
+	background: #a9c1fb;
+	color: #fff;
+	font-size: calc(var(--u) * 7.5);
+	font-weight: 700;
+	flex-shrink: 0;
+}
+
+.pb-send.is-stop {
+	background: var(--brand);
+}
+
+.pb-send.is-stop i {
+	width: calc(var(--u) * 4.6);
+	height: calc(var(--u) * 4.6);
+	border-radius: calc(var(--u) * 1);
+	background: #fff;
+}
+
+.pb-send-fill {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	border-radius: 50%;
+	background: var(--brand);
+}
+
+.crumb {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 3.5);
+	white-space: nowrap;
+	font-size: calc(var(--u) * 6.4);
+}
+
+.crumb-ws,
+.crumb-sep {
+	color: var(--text-muted);
+}
+
+.crumb-title {
+	font-weight: 500;
+}
+
+.ptr-cursor {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 20;
+	width: calc(var(--u) * 11);
+	height: calc(var(--u) * 11);
+	margin: calc(var(--u) * -2.2) 0 0 calc(var(--u) * -2.2);
+	filter: drop-shadow(
+		0 calc(var(--u) * 1) calc(var(--u) * 1.5) rgba(0, 0, 0, 0.3)
+	);
+}
+
+.ptr-ripple {
+	position: absolute;
+	z-index: 19;
+	width: calc(var(--u) * 14);
+	height: calc(var(--u) * 14);
+	margin: calc(var(--u) * -7) 0 0 calc(var(--u) * -7);
+	border-radius: 50%;
+	background: rgba(37, 99, 235, 0.22);
+	border: calc(var(--u) * 1) solid rgba(37, 99, 235, 0.55);
+}
+
+/* Layout: expanded sidebar + main panel. Timeline windows (`w-<from>-<to>`) and the cursor path are generated by the scene from its model. */
+.kf-app {
+	--kf-sb: calc(var(--u) * 112);
+	position: relative;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	background: var(--dsh-bg);
+	overflow: hidden;
+	font-size: calc(var(--u) * 6.4);
+	color: var(--text-primary);
+}
+
+.kf-sidebar-slot {
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: var(--kf-sb);
+}
+
+.kf-content {
+	position: absolute;
+	inset: 0 0 0 var(--kf-sb);
+	border-left: 1px solid var(--dsh-border);
+	background: var(--dsh-bg);
+}
+
+.kf-layer {
+	position: absolute;
+	inset: 0;
+}
+
+.kf-stack {
+	position: absolute;
+	left: 0;
+	top: 0;
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 3);
+	white-space: nowrap;
+}
+
+/* ---------- main panel ---------- */
+.kf-main {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.kf-crumb-row {
+	position: relative;
+	height: calc(var(--u) * 17);
+	padding: 0 calc(var(--u) * 8);
+	flex-shrink: 0;
+}
+
+.kf-crumb-row > .crumb,
+.kf-crumb-row > .kf-stack {
+	position: absolute;
+	left: calc(var(--u) * 8);
+	top: 0;
+	height: 100%;
+}
+
+.kf-crumb-done {
+	position: absolute;
+	inset: 0;
+	background: var(--dsh-bg);
+}
+
+.kf-stack-wrap {
+	position: relative;
+	display: inline-block;
+	height: calc(var(--u) * 10);
+	min-width: calc(var(--u) * 70);
+}
+
+.kf-stack-wrap .kf-stack svg {
+	width: calc(var(--u) * 6.4);
+	height: calc(var(--u) * 6.4);
+	color: var(--text-muted);
+}
+
+.kf-hero {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: calc(var(--u) * 7);
+	padding: 0 calc(var(--u) * 16) calc(var(--u) * 24);
+}
+
+.kf-hero-title {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: calc(var(--u) * 4);
+	font-size: calc(var(--u) * 12);
+	font-weight: 600;
+	letter-spacing: -0.02em;
+}
+
+.kf-hero-title .rail-logo {
+	width: calc(var(--u) * 14);
+	height: calc(var(--u) * 14);
+	color: #111827;
+}
+
+.kf-chip {
+	padding: calc(var(--u) * 1) calc(var(--u) * 4);
+	border-radius: 999px;
+	background: #e6eefc;
+	color: #1e3a8a;
+	font-family: ui-monospace, Menlo, monospace;
+	font-size: calc(var(--u) * 6);
+}
+
+/* New-session composer is wider than the chat one (reference 05) so its control bar fits the longer approval label */
+.kf-hero > .pb {
+	margin-left: calc(var(--u) * 14);
+	margin-right: calc(var(--u) * 14);
+}
+
+/* Sits just inside the prompt box's left edge, as in reference 05 */
+.kf-hero-ws {
+	margin: calc(var(--u) * 5) calc(var(--u) * 14) calc(var(--u) * -3);
+	padding-left: calc(var(--u) * 6);
+	font-size: calc(var(--u) * 6.4);
+}
+
+/* Prompt-bar Kanban menu: opens upward from the button, left edges aligned; sizes measured from reference 04 */
+.kf-menu {
+	position: absolute;
+	left: 0;
+	bottom: calc(100% + var(--u) * 2);
+	width: max-content;
+	padding: calc(var(--u) * 2);
+	border: 1px solid var(--dsh-border);
+	border-radius: calc(var(--u) * 5);
+	background: #fff;
+	box-shadow: 0 calc(var(--u) * 4) calc(var(--u) * 14) rgba(15, 23, 42, 0.16);
+	font-size: calc(var(--u) * 6);
+	z-index: 4;
+}
+
+.kf-menu-item {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 4.9);
+	height: calc(var(--u) * 15.6);
+	padding: 0 calc(var(--u) * 4.3);
+	border-radius: calc(var(--u) * 3);
+}
+
+.kf-menu-item svg {
+	width: calc(var(--u) * 5.6);
+	height: calc(var(--u) * 5.6);
+}
+
+.kf-menu-item.is-primary {
+	color: var(--brand);
+	font-weight: 600;
+}
+
+.kf-menu-sep {
+	height: 1px;
+	margin: calc(var(--u) * 1.6) calc(var(--u) * 4.3);
+	background: var(--dsh-border);
+}
+
+.kf-x {
+	width: calc(var(--u) * 5.6);
+	text-align: center;
+	color: var(--text-muted);
+}
+
+/* Chat */
+.kf-chat {
+	flex: 1;
+	padding: calc(var(--u) * 6) calc(var(--u) * 30);
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 5);
+	min-height: 0;
+}
+
+.kf-bubble {
+	align-self: flex-end;
+	padding: calc(var(--u) * 5.6) calc(var(--u) * 7.5);
+	border-radius: calc(var(--u) * 8);
+	background: var(--dsh-bubble);
+	font-size: calc(var(--u) * 6.4);
+}
+
+.kf-chat-meta {
+	align-self: flex-end;
+	margin-bottom: calc(var(--u) * 8.6);
+	font-size: calc(var(--u) * 5);
+	color: var(--text-dim);
+}
+
+.kf-ctx {
+	font-size: calc(var(--u) * 5.4);
+	color: var(--text-muted);
+	padding-left: calc(var(--u) * 14);
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 3.5);
+}
+
+.kf-ctx .context-injection-icon {
+	width: calc(var(--u) * 6.4);
+	height: calc(var(--u) * 6.4);
+	flex-shrink: 0;
+}
+
+.kf-running-line {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 3);
+	margin-top: calc(var(--u) * 13);
+	font-size: calc(var(--u) * 5.2);
+	color: var(--brand);
+}
+
+.kf-spark {
+	width: calc(var(--u) * 5);
+	height: calc(var(--u) * 5);
+	border-radius: 50%;
+	border: calc(var(--u) * 1) solid rgba(37, 99, 235, 0.25);
+	border-top-color: var(--brand);
+	animation: spin 0.75s linear infinite;
+}
+
+.kf-assistant {
+	padding-left: calc(var(--u) * 14);
+	font-size: calc(var(--u) * 6.4);
+	line-height: 1.45;
+	color: var(--text-secondary);
+}
+
+.kf-assistant code {
+	padding: 0 calc(var(--u) * 2);
+	border-radius: calc(var(--u) * 2);
+	background: #f1f5f9;
+	font-family: ui-monospace, Menlo, monospace;
+	font-size: calc(var(--u) * 5.8);
+}
+
+/* ---------- board ---------- */
+.kf-board-frame {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	background: #fff;
+}
+
+/* Board chrome follows the plugin's desktop CSS (styles.ts), 1px real = 0.457u */
+.kf-tabs {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 3.7);
+	padding: calc(var(--u) * 7.3) calc(var(--u) * 6.4);
+	border-bottom: 1px solid var(--dsh-border);
+	flex-shrink: 0;
+}
+
+.kf-tabs-icon svg {
+	width: calc(var(--u) * 8);
+	height: calc(var(--u) * 8);
+	color: var(--text-secondary);
+}
+
+.kf-tab {
+	display: inline-flex;
+	align-items: center;
+	gap: calc(var(--u) * 2.7);
+	padding: calc(var(--u) * 1.4) calc(var(--u) * 3.7);
+	border: 1px solid var(--dsh-border);
+	border-radius: calc(var(--u) * 1.8);
+	font-size: calc(var(--u) * 5);
+	line-height: 1.3;
+	white-space: nowrap;
+}
+
+.kf-tab .sb-badge {
+	min-width: calc(var(--u) * 6.4);
+	height: calc(var(--u) * 6.4);
+	padding: 0 calc(var(--u) * 1.8);
+	font-size: calc(var(--u) * 4.1);
+}
+
+.kf-tab.is-active {
+	background: var(--brand);
+	border-color: var(--brand);
+	color: #fff;
+	font-weight: 500;
+}
+
+.kf-actions {
+	display: flex;
+	gap: calc(var(--u) * 3.7);
+	padding: calc(var(--u) * 3.7) calc(var(--u) * 6.4);
+	border-bottom: 1px solid var(--dsh-border);
+	flex-shrink: 0;
+}
+
+.kf-btn {
+	padding: calc(var(--u) * 3.2) calc(var(--u) * 6.4);
+	border: 1px solid var(--dsh-border);
+	border-radius: calc(var(--u) * 2.7);
+	font-size: calc(var(--u) * 5.9);
+	font-weight: 500;
+}
+
+.kf-btn.is-primary {
+	background: var(--brand);
+	border-color: var(--brand);
+	color: #fff;
+}
+
+.kf-board-frame .kanban-board {
+	background: #fff;
+}
+
+.kf-search-box {
+	position: relative;
+	display: flex;
+	align-items: center;
+	margin-left: auto;
+	width: calc(var(--u) * 96);
+	border: 1px solid #cbd5e1;
+	border-radius: calc(var(--u) * 2.7);
+	animation: kf-search-focus var(--cycle) linear infinite both;
+}
+
+.kf-search-field {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	border-radius: inherit;
+	background: #fff;
+}
+
+.kf-search-field > svg {
+	width: calc(var(--u) * 6);
+	height: calc(var(--u) * 6);
+	margin-left: calc(var(--u) * 4.1);
+	color: #94a3b8;
+}
+
+.kf-search-text {
+	position: absolute;
+	left: calc(var(--u) * 12.8);
+	font-size: calc(var(--u) * 5.9);
+	line-height: calc(var(--u) * 8.2);
+}
+
+.kf-search-placeholder {
+	color: var(--text-dim);
+}
+
+.kf-search-query {
+	display: inline-block;
+	animation: kf-search-type var(--cycle) linear infinite both;
+}
+
+.kf-search-results {
+	display: grid;
+	grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+	gap: calc(var(--u) * 6.4);
+	padding: calc(var(--u) * 6.4);
+	flex: 1;
+	min-height: 0;
+}
+
+.kf-search-summary,
+.kf-search-hit-head,
+.kf-search-preview-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: calc(var(--u) * 3.7);
+}
+
+.kf-search-summary {
+	padding: 0 calc(var(--u) * 1) calc(var(--u) * 3.7);
+	font-size: calc(var(--u) * 5);
+	color: var(--text-secondary);
+}
+
+.kf-search-summary span {
+	color: var(--text-muted);
+}
+
+.kf-search-hits {
+	display: grid;
+	gap: calc(var(--u) * 3.7);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.kf-search-hits li,
+.kf-search-preview {
+	border: 1px solid var(--dsh-border);
+	border-radius: calc(var(--u) * 3.7);
+}
+
+.kf-search-hits li {
+	padding: calc(var(--u) * 4.6) calc(var(--u) * 5.5);
+}
+
+.kf-search-hits li.is-focused {
+	border-color: var(--brand);
+	background: #eff6ff;
+}
+
+.kf-search-meta {
+	display: inline-flex;
+	align-items: center;
+	gap: calc(var(--u) * 2.3);
+	font-size: calc(var(--u) * 5);
+	color: var(--text-secondary);
+	white-space: nowrap;
+}
+
+.kf-search-snippet {
+	margin-top: calc(var(--u) * 2.3);
+	font-size: calc(var(--u) * 5.5);
+	color: var(--text-secondary);
+}
+
+.kf-search-results mark {
+	padding: 0 calc(var(--u) * 0.9);
+	border-radius: calc(var(--u) * 1.4);
+	background: color-mix(in srgb, var(--brand) 18%, transparent);
+	color: var(--text-primary);
+	font-weight: 500;
+}
+
+.kf-search-preview {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.kf-search-preview-head {
+	padding: calc(var(--u) * 4.6) calc(var(--u) * 6.4);
+	border-bottom: 1px solid var(--dsh-border);
+}
+
+.kf-search-preview-head > div {
+	display: grid;
+	justify-items: start;
+	gap: calc(var(--u) * 1);
+}
+
+.kf-search-open {
+	padding: calc(var(--u) * 2.7) calc(var(--u) * 5.5);
+	border-radius: calc(var(--u) * 2.7);
+	background: var(--brand);
+	color: #fff;
+	font-size: calc(var(--u) * 5.5);
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+.kf-search-open kbd {
+	margin-left: calc(var(--u) * 1.5);
+	padding: calc(var(--u) * 0.9) calc(var(--u) * 1.8);
+	border-radius: calc(var(--u) * 1.4);
+	background: rgb(255 255 255 / 18%);
+	font: inherit;
+}
+
+.kf-search-matches-title,
+.kf-search-match {
+	padding: calc(var(--u) * 3.2) calc(var(--u) * 6.4);
+	border-bottom: 1px solid var(--dsh-border);
+}
+
+.kf-search-matches-title {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 2.7);
+	background: #f8fafc;
+	color: var(--text-secondary);
+	font-size: calc(var(--u) * 5);
+	font-weight: 600;
+}
+
+.kf-search-matches-title svg {
+	width: calc(var(--u) * 5.5);
+	height: calc(var(--u) * 5.5);
+}
+
+.kf-search-match {
+	display: grid;
+	justify-items: start;
+	gap: calc(var(--u) * 1.4);
+	font-size: calc(var(--u) * 5.5);
+}
+
+.kf-search-role {
+	padding: calc(var(--u) * 0.5) calc(var(--u) * 2.7);
+	border-radius: calc(var(--u) * 1.8);
+	background: #f1f5f9;
+	color: var(--text-secondary);
+	font-size: calc(var(--u) * 4.6);
+	font-weight: 600;
+}
+
+.kf-search-role.is-user {
+	background: #dbeafe;
+	color: var(--brand);
+}
+
+.kf-search-chat {
+	padding: calc(var(--u) * 8) calc(var(--u) * 10);
+}
+
+.kf-search-chat .kf-assistant {
+	padding-left: 0;
+}
+
+.kf-hold {
+	margin-left: calc(var(--u) * 2.7);
+	padding: calc(var(--u) * 0.5) calc(var(--u) * 2.3);
+	border: 1px solid #cbd5e1;
+	border-radius: calc(var(--u) * 1.8);
+	background: #f5f6f8;
+	font-size: calc(var(--u) * 4.6);
+	font-weight: 500;
+}
+
+.kf-legend-overlay {
+	gap: calc(var(--u) * 20);
+}
+
+/* ---------- pointer, ripples, captions, loop cover ---------- */
+.kf-loop-cover {
+	position: absolute;
+	inset: 0;
+	z-index: 30;
+	background: #fff;
+	opacity: 0;
+	animation: kf-cover var(--cycle) linear infinite both;
+}
+
+@keyframes kf-cover {
+	0% {
+		opacity: 1;
 	}
-	28%,
-	93% {
-		background: #f59e0b;
+	2.5% {
+		opacity: 0;
 	}
-	95%,
+	97.5% {
+		opacity: 0;
+	}
 	100% {
-		background: #cbd5e1;
+		opacity: 1;
 	}
 }
 
-@keyframes kf-dot-pool {
-	0%,
-	35% {
-		background: #f59e0b;
-	}
-	37%,
-	93% {
-		background: #ef4444;
-	}
-	95%,
-	100% {
-		background: #f59e0b;
-	}
+.kf-links-menu {
+	position: absolute;
+	z-index: 12;
+	width: max-content;
+	padding: calc(var(--u) * 3);
+	border: 1px solid var(--dsh-border);
+	border-radius: calc(var(--u) * 5);
+	background: #fff;
+	box-shadow: 0 calc(var(--u) * 4) calc(var(--u) * 14) rgba(15, 23, 42, 0.16);
+	font-size: calc(var(--u) * 6);
 }
 
-@keyframes kf-todo-init {
-	0%,
-	24% {
-		opacity: 1;
-	}
-	26%,
-	94% {
-		opacity: 0;
-	}
-	96%,
-	100% {
-		opacity: 1;
-	}
+.kf-links-menu div {
+	height: calc(var(--u) * 10);
+	padding: 0 calc(var(--u) * 3);
+	display: flex;
+	align-items: center;
+	border-radius: calc(var(--u) * 3);
+	white-space: nowrap;
 }
 
-@keyframes kf-todo-final {
-	0%,
-	24% {
-		opacity: 0;
-	}
-	26%,
-	90% {
-		opacity: 1;
-	}
-	94%,
-	100% {
-		opacity: 0;
-	}
+/* Kanban sidebar */
+.kf-kanban-head {
+	margin-top: calc(var(--u) * 4.5);
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 3.4);
+	height: calc(var(--u) * 15.5);
+	padding: 0 calc(var(--u) * 3);
 }
 
-@keyframes kf-active-one {
-	0%,
-	24% {
-		opacity: 1;
-	}
-	26%,
-	35% {
-		opacity: 0;
-	}
-	37%,
-	90% {
-		opacity: 1;
-	}
-	94% {
-		opacity: 0;
-	}
-	96%,
-	100% {
-		opacity: 1;
-	}
+.kf-kanban-head > svg {
+	width: calc(var(--u) * 7);
+	height: calc(var(--u) * 7);
 }
 
-@keyframes kf-active-two {
-	0%,
-	24% {
-		opacity: 0;
-	}
-	26%,
-	35% {
-		opacity: 1;
-	}
-	37%,
-	100% {
-		opacity: 0;
-	}
+.kf-close {
+	margin-left: auto;
+	color: var(--text-muted);
+	font-size: calc(var(--u) * 6);
 }
 
-@keyframes kf-review-one {
-	0%,
-	35% {
-		opacity: 1;
-	}
-	37%,
-	64% {
-		opacity: 0;
-	}
-	66%,
-	90% {
-		opacity: 1;
-	}
-	94% {
-		opacity: 0;
-	}
-	96%,
-	100% {
-		opacity: 1;
-	}
+.kf-kanban-group {
+	margin-top: calc(var(--u) * 2.4);
 }
 
-@keyframes kf-review-two {
-	0%,
-	35% {
-		opacity: 0;
-	}
-	37%,
-	64% {
-		opacity: 1;
-	}
-	66%,
-	100% {
-		opacity: 0;
-	}
+.sb-group-row.is-flat .kf-add {
+	margin-left: auto;
+	display: grid;
+	place-items: center;
+	color: var(--text-muted);
 }
 
-@keyframes kf-done-init {
-	0%,
-	64% {
-		opacity: 1;
-	}
-	66%,
-	94% {
-		opacity: 0;
-	}
-	96%,
-	100% {
-		opacity: 1;
-	}
+.sb-group-row.is-flat .kf-add svg {
+	width: calc(var(--u) * 6.4);
+	height: calc(var(--u) * 6.4);
 }
 
-@keyframes kf-done-final {
-	0%,
-	64% {
-		opacity: 0;
-	}
-	66%,
-	90% {
-		opacity: 1;
-	}
-	94%,
-	100% {
-		opacity: 0;
-	}
+.kf-kbtn {
+	position: relative;
+	isolation: isolate;
+	display: inline-flex;
+	align-items: center;
+	gap: calc(var(--u) * 2);
+	padding: calc(var(--u) * 3.2) calc(var(--u) * 3);
+	border-radius: calc(var(--u) * 3.5);
 }
 
-@keyframes kf-card-chords {
-	0%,
-	10% {
-		opacity: 1;
-		transform: translate(0, 0) scale(1) rotate(0deg);
-		border-color: #e2e8f0;
-		box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 2.5) rgba(15, 23, 42, 0.06);
-		z-index: 1;
-	}
-	13% {
-		opacity: 1;
-		transform: translate(0, calc(var(--u) * -2)) scale(1.03) rotate(-2deg);
-		border-color: rgba(37, 99, 235, 0.4);
-		box-shadow: 0 calc(var(--u) * 7) calc(var(--u) * 18) rgba(15, 23, 42, 0.16);
-		z-index: 5;
-	}
-	25% {
-		opacity: 1;
-		transform: translate(
-				var(--kf-col-step),
-				calc(var(--kf-row-step) - var(--u) * 2)
-			)
-			scale(1.03) rotate(-2deg);
-		border-color: rgba(37, 99, 235, 0.4);
-		box-shadow: 0 calc(var(--u) * 7) calc(var(--u) * 18) rgba(15, 23, 42, 0.16);
-		z-index: 5;
-	}
-	29%,
-	34% {
-		opacity: 1;
-		transform: translate(var(--kf-col-step), var(--kf-row-step)) scale(1)
-			rotate(0deg);
-		border-color: #e2e8f0;
-		box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 2.5) rgba(15, 23, 42, 0.06);
-		z-index: 2;
-	}
-	39%,
-	90% {
-		opacity: 1;
-		transform: translate(var(--kf-col-step), 0) scale(1) rotate(0deg);
-		border-color: #e2e8f0;
-		box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 2.5) rgba(15, 23, 42, 0.06);
-		z-index: 2;
-	}
-	94% {
-		opacity: 0;
-		transform: translate(var(--kf-col-step), 0) scale(1) rotate(0deg);
-		z-index: 2;
-	}
-	95% {
-		opacity: 0;
-		transform: translate(0, 0) scale(1) rotate(0deg);
-		z-index: 1;
-	}
-	100% {
-		opacity: 1;
-		transform: translate(0, 0) scale(1) rotate(0deg);
-		z-index: 1;
-	}
+/* Pressed look while the transition menu is open (reference 04) */
+.kf-kbtn-press {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	border-radius: inherit;
+	background: #eceef1;
 }
 
-@keyframes kf-chords-status-a {
-	0%,
-	27% {
-		opacity: 1;
-	}
-	29%,
-	94% {
-		opacity: 0;
-	}
-	96%,
-	100% {
-		opacity: 1;
-	}
+.kf-kbtn.is-faded {
+	opacity: 0.4;
 }
 
-@keyframes kf-chords-status-b {
-	0%,
-	27% {
-		opacity: 0;
-	}
-	29%,
-	94% {
-		opacity: 1;
-	}
-	96%,
-	100% {
-		opacity: 0;
-	}
+.kf-main > .pb {
+	margin-top: auto;
 }
 
-@keyframes kf-links-pulse {
-	0%,
-	69% {
-		background: transparent;
-		transform: scale(1);
-	}
-	72% {
-		background: var(--brand-soft);
-		transform: scale(1.16);
-	}
-	75%,
-	88% {
-		background: var(--brand-soft);
-		transform: scale(1);
-	}
-	91%,
-	100% {
-		background: transparent;
-		transform: scale(1);
-	}
-}
-
-@keyframes kf-card-manifest {
-	0%,
-	18% {
-		opacity: 1;
-		transform: translateY(0);
-	}
-	26%,
-	90% {
-		opacity: 1;
-		transform: translateY(calc(var(--kf-row-step) * -1));
-	}
-	94% {
-		opacity: 0;
-		transform: translateY(calc(var(--kf-row-step) * -1));
-	}
-	95% {
-		opacity: 0;
-		transform: translateY(0);
-	}
-	100% {
-		opacity: 1;
-		transform: translateY(0);
-	}
-}
-
-@keyframes kf-card-pool {
-	0%,
-	30% {
-		opacity: 1;
-		transform: translate(0, 0);
-		border-left-width: 1px;
-		border-left-color: #e2e8f0;
-		z-index: 1;
-	}
-	36% {
-		opacity: 1;
-		transform: translate(var(--kf-col-step), var(--kf-row-step));
-		border-left-width: 1px;
-		border-left-color: #e2e8f0;
-		z-index: 4;
-	}
-	37%,
-	57% {
-		opacity: 1;
-		transform: translate(var(--kf-col-step), var(--kf-row-step));
-		border-left-width: calc(var(--u) * 2.5);
-		border-left-color: #ef4444;
-		z-index: 2;
-	}
-	65%,
-	90% {
-		opacity: 1;
-		transform: translate(var(--kf-col-step), 0);
-		border-left-width: calc(var(--u) * 2.5);
-		border-left-color: #ef4444;
-		z-index: 2;
-	}
-	94% {
-		opacity: 0;
-		transform: translate(var(--kf-col-step), 0);
-		border-left-width: calc(var(--u) * 2.5);
-		border-left-color: #ef4444;
-		z-index: 2;
-	}
-	95% {
-		opacity: 0;
-		transform: translate(0, 0);
-		border-left-width: 1px;
-		border-left-color: #e2e8f0;
-		z-index: 1;
-	}
-	100% {
-		opacity: 1;
-		transform: translate(0, 0);
-		border-left-width: 1px;
-		border-left-color: #e2e8f0;
-		z-index: 1;
-	}
-}
-
-@keyframes kf-pool-status-a {
-	0%,
-	35% {
-		opacity: 1;
-	}
-	37%,
-	94% {
-		opacity: 0;
-	}
-	96%,
-	100% {
-		opacity: 1;
-	}
-}
-
-@keyframes kf-pool-status-b {
-	0%,
-	35% {
-		opacity: 0;
-	}
-	37%,
-	94% {
-		opacity: 1;
-	}
-	96%,
-	100% {
-		opacity: 0;
-	}
-}
-
-@keyframes kf-card-oauth {
-	0%,
-	50% {
-		opacity: 1;
-		transform: translate(0, 0) scale(1) rotate(0deg);
-		border-color: #e2e8f0;
-		box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 2.5) rgba(15, 23, 42, 0.06);
-		z-index: 1;
-	}
-	53% {
-		opacity: 1;
-		transform: translate(0, calc(var(--u) * -2)) scale(1.03) rotate(-2deg);
-		border-color: rgba(37, 99, 235, 0.4);
-		box-shadow: 0 calc(var(--u) * 7) calc(var(--u) * 18) rgba(15, 23, 42, 0.16);
-		z-index: 5;
-	}
-	64% {
-		opacity: 1;
-		transform: translate(
-				var(--kf-col-step),
-				calc(var(--kf-row-step) - var(--u) * 2)
-			)
-			scale(1.03) rotate(-2deg);
-		border-color: rgba(37, 99, 235, 0.4);
-		box-shadow: 0 calc(var(--u) * 7) calc(var(--u) * 18) rgba(15, 23, 42, 0.16);
-		z-index: 5;
-	}
-	67%,
-	90% {
-		opacity: 1;
-		transform: translate(var(--kf-col-step), var(--kf-row-step)) scale(1)
-			rotate(0deg);
-		border-color: #e2e8f0;
-		box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 2.5) rgba(15, 23, 42, 0.06);
-		z-index: 2;
-	}
-	94% {
-		opacity: 0;
-		transform: translate(var(--kf-col-step), var(--kf-row-step)) scale(1)
-			rotate(0deg);
-		z-index: 2;
-	}
-	95% {
-		opacity: 0;
-		transform: translate(0, 0) scale(1) rotate(0deg);
-		z-index: 1;
-	}
-	100% {
-		opacity: 1;
-		transform: translate(0, 0) scale(1) rotate(0deg);
-		z-index: 1;
-	}
-}
-
-@keyframes kf-card-git {
-	0%,
-	90% {
-		opacity: 1;
-	}
-	94%,
-	95% {
-		opacity: 0;
-	}
-	100% {
-		opacity: 1;
-	}
-}
-
-@keyframes kf-link-popover {
-	0%,
-	72% {
-		opacity: 0;
-		transform: translateY(calc(var(--u) * -2)) scale(0.97);
-	}
-	75%,
-	87% {
-		opacity: 1;
-		transform: translateY(0) scale(1);
-	}
-	90%,
-	100% {
-		opacity: 0;
-		transform: translateY(calc(var(--u) * -2)) scale(0.97);
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.rail-dot.kf-dot-chords,
-	.rail-dot.kf-dot-pool,
-	.kf-count-stack > span,
-	.kf-status-stack > span,
-	.kf-card-chords,
-	.kf-card-chords .kanban-card-links,
-	.kf-card-manifest,
-	.kf-card-pool,
-	.kf-card-oauth,
-	.kf-card-git,
-	.kf-link-popover {
-		animation: none;
-	}
-
-	.rail-dot.kf-dot-chords {
-		background: #f59e0b;
-	}
-
-	.rail-dot.kf-dot-pool {
-		background: #ef4444;
-	}
-
-	.kf-count-todo-init,
-	.kf-count-active-two,
-	.kf-count-review-two,
-	.kf-count-done-init,
-	.kf-card-chords .kf-status-a,
-	.kf-card-pool .kf-status-a,
-	.kf-link-popover {
-		display: none;
-	}
-
-	.kf-count-todo-final,
-	.kf-count-active-one,
-	.kf-count-review-one,
-	.kf-count-done-final,
-	.kf-card-chords .kf-status-b,
-	.kf-card-pool .kf-status-b {
-		opacity: 1;
-	}
-
-	.kf-card-chords {
-		opacity: 1;
-		transform: translate(var(--kf-col-step), 0);
-	}
-
-	.kf-card-manifest {
-		opacity: 1;
-		transform: translateY(calc(var(--kf-row-step) * -1));
-	}
-
-	.kf-card-pool {
-		opacity: 1;
-		transform: translate(var(--kf-col-step), 0);
-		border-left: calc(var(--u) * 2.5) solid #ef4444;
-	}
-
-	.kf-card-oauth {
-		opacity: 1;
-		transform: translate(var(--kf-col-step), var(--kf-row-step));
-	}
-
-	.kf-card-git {
-		opacity: 1;
-	}
+.kf-kbtn svg {
+	width: calc(var(--u) * 6);
+	height: calc(var(--u) * 6);
 }
 
 html.embed body {
@@ -1753,6 +2161,9 @@ html.embed .frame {
 	background: transparent;
 	overflow: visible;
 }
+html.embed .play-overlay {
+	inset: 0;
+}
 html.embed .window {
 	box-shadow: 0 2px 12px rgba(15, 23, 42, 0.14);
 }
@@ -1764,23 +2175,32 @@ html.embed .pause-btn {
 </style>
 </head>
 <body>
-<article class="card"><header class="copy"><h1>Triage parallel agents on a live Kanban board</h1><p>Drag a task to Active to start the agent. Cards waiting on your approval move to Review by themselves.</p></header><div class="media"><button class="pause-btn" type="button" aria-label="Pause demo" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5V12.5M10.5 3.5V12.5"></path></svg></button><figure class="frame" data-running="true" aria-label="Animated preview of DeepSeek Harness Kanban workspace showing a card dragged from To Do to Active, an active agent moving automatically to Review with a Permission alert, a finished card dragged from Review to Done, and a session link popover opening."><div class="window" aria-hidden="true" style="--cycle:7.5s"><div class="browser-bar"><div class="browser-left"><div class="traffic"><span></span><span></span><span></span></div></div></div><div class="app"><aside class="rail"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg><div class="rail-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 5.2v5.6M5.2 8h5.6"></path></svg></div><div class="rail-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg></div><div class="rail-icon active"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg></div><div class="rail-dots"><span class="rail-dot kf-dot-chords"></span><span class="rail-dot kf-dot-pool"></span><span class="rail-dot"></span></div></aside><div class="panes"><div class="kf-board"><div class="kanban-board"><section class="kanban-lane kf-lane-todo"><header class="kanban-lane-head"><span class="kanban-lane-title">To Do</span><span class="kanban-lane-count"><span class="kf-count-stack"><span class="kf-count-todo-init">2</span><span class="kf-count-todo-final">1</span></span></span></header><div class="kanban-lane-body"><article class="kanban-card kf-card-chords"><div class="kanban-card-title">Add pane focus chords</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kf-status-stack"><span class="kf-status-a"><span class="kanban-time">5m ago</span></span><span class="kf-status-b"><span class="kanban-running"><span class="kanban-dot running"></span>Running...</span></span></span></span><span class="kanban-card-links"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"></path><path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"></path></svg>2</span></div></article><article class="kanban-card kf-card-manifest"><div class="kanban-card-title">Cache workspace manifest</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-time">1h ago</span></span></div></article></div></section><section class="kanban-lane kf-lane-active"><header class="kanban-lane-head"><span class="kanban-lane-title">Active</span><span class="kanban-lane-count"><span class="kf-count-stack"><span class="kf-count-active-one">1</span><span class="kf-count-active-two">2</span></span></span></header><div class="kanban-lane-body"><article class="kanban-card kf-card-pool"><div class="kanban-card-title">Fix pool leak</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kf-status-stack"><span class="kf-status-a"><span class="kanban-running"><span class="kanban-dot running"></span>Running...</span></span><span class="kf-status-b"><span class="kanban-alert-pill"><span class="kanban-dot alert"></span>Permission</span></span></span></span></div></article><div class="kf-link-popover" role="dialog" aria-label="Session links for Add pane focus chords"><div class="kf-link-item"><span class="kf-link-label"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"></path><path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"></path></svg><span>PR #219</span></span><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 11.5l7-7M7 4.5h4.5V9"></path></svg></div><div class="kf-link-item"><span class="kf-link-label"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"></path><path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"></path></svg><span>RFC #212</span></span><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 11.5l7-7M7 4.5h4.5V9"></path></svg></div></div></div></section><section class="kanban-lane kf-lane-review"><header class="kanban-lane-head"><span class="kanban-lane-title">Review</span><span class="kanban-lane-count"><span class="kf-count-stack"><span class="kf-count-review-one">1</span><span class="kf-count-review-two">2</span></span></span></header><div class="kanban-lane-body"><article class="kanban-card kf-card-oauth"><div class="kanban-card-title">Update OAuth scopes</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-time">12m ago</span></span></div></article></div></section><section class="kanban-lane kf-lane-done"><header class="kanban-lane-head"><span class="kanban-lane-title">Done</span><span class="kanban-lane-count"><span class="kf-count-stack"><span class="kf-count-done-init">1</span><span class="kf-count-done-final">2</span></span></span></header><div class="kanban-lane-body"><article class="kanban-card kf-card-git"><div class="kanban-card-title">Add git status pill</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-time">1d ago</span></span></div></article></div></section></div></div></div></div></div></figure></div></article>
+<article class="card"><header class="copy"><h1>Cut the session clutter with Kanban</h1><p>Turn on Kanban and the sidebar keeps only running sessions and the ones waiting for you. Start tasks, review them and mark them done.</p></header><div class="media"><button class="pause-btn" type="button" aria-label="Pause demo" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5V12.5M10.5 3.5V12.5"></path></svg></button><figure class="frame" data-running="true" data-poster="0.9650436953807741" aria-label="Animated preview of DeepSeek Harness. The native session list shows many sessions. Switching Kanban on keeps running and in-review sessions in the sidebar. A new task is started with the plus icon of a workspace, the workspace header opens the board, a session in review is opened and marked done from the prompt bar, and it leaves the sidebar list. A finished session opens from Done and appears in the sidebar with a gray dot while open. The board reopens and a search for test displays three results with a conversation preview." style="--cycle:80.1s"><div class="window" aria-hidden="true"><div class="browser-bar"><div class="browser-left"><div class="traffic"><span></span><span></span><span></span></div></div></div><div class="app"><div class="panes"><div class="kf-app"><div class="kf-sidebar-slot w-0-30"><aside class="sb-sidebar"><div class="sb-brand"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg><span class="sb-wordmark">deepseek</span><span class="sb-tag">HARNESS</span></div><div class="sb-new" data-target="new-session"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 5.2v5.6M5.2 8h5.6"></path></svg>New Session</div><div class="sb-nav"><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8c1 0 1.7.8 1.7 1.7V5h1.5c.9 0 1.7.7 1.7 1.7S12.2 8.3 11.2 8.3H9.7v1.5c0 .9-.7 1.7-1.7 1.7S6.3 10.7 6.3 9.8V8.3H4.8c-.9 0-1.7-.7-1.7-1.7S3.8 5 4.8 5h1.5V3.5C6.3 2.6 7 1.8 8 1.8Z"></path></svg><span>Plugins</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg><span>Automation tasks</span></div><div class="sb-nav-item" data-target="kanban-entry"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg><span>Kanban</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="4" height="4" rx="1"></rect><rect x="2.5" y="9.5" width="4" height="4" rx="1"></rect><rect x="9.5" y="9.5" width="4" height="4" rx="1"></rect><path d="M11.5 2.5v4M9.5 4.5h4"></path></svg><span>More</span></div></div><div class="sb-ws-head"><span>Workspaces</span><span class="sb-ws-head-icons"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path></svg><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5h11M2.5 11h11"></path><circle cx="6" cy="5" r="1.5" fill="var(--dsh-bg)"></circle><circle cx="10" cy="11" r="1.5" fill="var(--dsh-bg)"></circle></svg><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 13.2H2.9c-.6 0-1.1-.5-1.1-1.1V4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v1.5M12.5 9v4.5M10.250 11.250h4.5"></path></svg></span></div><div class="kf-native-list"><div><div class="sb-group-row is-open"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 12.5V4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h4.8c.6 0 1.1.5 1.1 1.1v1.2M1.8 12.5l1.6-5.2c.1-.4.5-.7.9-.7h9.4c.6 0 1 .6.8 1.1l-1.5 4.8c-.1.4-.5.7-.9.7H3"></path></svg><span class="sb-group-name">client-plugins</span></div><div class="sb-row"><span class="sb-row-title">Refactor pool teardown</span><span class="sb-row-age">3min</span></div><div class="sb-row"><span class="sb-row-title">Rotate signing keys</span><span class="sb-row-age">9min</span></div><div class="sb-row"><span class="sb-row-title">Update OAuth scopes</span><span class="sb-row-age">14min</span></div><div class="sb-row"><span class="sb-row-title">Cache workspace manifest</span><span class="sb-row-age">1h</span></div><div class="sb-row"><span class="sb-row-title">Add git status pill</span><span class="sb-row-age">1d</span></div><div class="sb-more-link">Show 14 more sessions</div></div><div><div class="sb-group-row"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">api-gateway</span></div><div class="sb-row"><span class="sb-row-title">Make token refresh single-flight</span><span class="sb-row-age">8h</span></div><div class="sb-row"><span class="sb-row-title">Trace slow upstream calls</span><span class="sb-row-age">9h</span></div><div class="sb-row"><span class="sb-row-title">Fix pool leak on connect</span><span class="sb-row-age">1d</span></div><div class="sb-more-link">Show 22 more sessions</div></div><div><div class="sb-group-row"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">docs-site</span></div><div class="sb-row"><span class="sb-row-title">Update install guide</span><span class="sb-row-age">2d</span></div><div class="sb-row"><span class="sb-row-title">Rewrite FAQ intro</span><span class="sb-row-age">3d</span></div><div class="sb-more-link">Show 6 more sessions</div></div><div><div class="sb-group-row"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">mobile-app</span></div></div><div><div class="sb-group-row"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">infra-tools</span></div></div></div></aside></div><div class="kf-sidebar-slot w-30-98"><aside class="sb-sidebar kf-sidebar-kanban"><div class="sb-brand"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg><span class="sb-wordmark">deepseek</span><span class="sb-tag">HARNESS</span></div><div class="sb-new" data-target="new-session"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 5.2v5.6M5.2 8h5.6"></path></svg>New Session</div><div class="sb-nav"><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8c1 0 1.7.8 1.7 1.7V5h1.5c.9 0 1.7.7 1.7 1.7S12.2 8.3 11.2 8.3H9.7v1.5c0 .9-.7 1.7-1.7 1.7S6.3 10.7 6.3 9.8V8.3H4.8c-.9 0-1.7-.7-1.7-1.7S3.8 5 4.8 5h1.5V3.5C6.3 2.6 7 1.8 8 1.8Z"></path></svg><span>Plugins</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg><span>Automation tasks</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="4" height="4" rx="1"></rect><rect x="2.5" y="9.5" width="4" height="4" rx="1"></rect><rect x="9.5" y="9.5" width="4" height="4" rx="1"></rect><path d="M11.5 2.5v4M9.5 4.5h4"></path></svg><span>More</span></div></div><div class="kf-kanban-head"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg><span class="kf-kanban-title">Kanban</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">1</span><span class="sb-badge is-review">2</span></span><span class="kf-close">✕</span></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">client-plugins</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">1</span><span class="sb-badge is-review">1</span></span><span class="kf-add" data-target="add-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat" data-target="row-pool"><span class="sb-dot is-active"></span><span class="sb-row-link" data-target="link-pool"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"></path><path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"></path></svg></span><span class="sb-row-title">Refactor pool teardown</span><span class="sb-row-age">3m</span></div><div class="sb-row is-flat" data-target="row-keys"><span class="sb-dot is-alert"></span><span class="sb-row-title">Rotate signing keys</span><span class="sb-row-age">9m</span></div><div class="sb-row is-flat" data-target="row-oauth"><span class="sb-dot is-review"></span><span class="sb-row-title">Update OAuth scopes</span><span class="sb-row-age">14m</span></div></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">api-gateway</span><span class="sb-badges"><span class="sb-badge is-review">1</span></span><span class="kf-add" data-target="add-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat" data-target="row-token"><span class="sb-dot is-review"></span><span class="sb-row-title">Make token refresh single-flight</span><span class="sb-row-age">8h</span></div></div></aside></div><div class="kf-sidebar-slot w-98-134"><aside class="sb-sidebar kf-sidebar-kanban"><div class="sb-brand"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg><span class="sb-wordmark">deepseek</span><span class="sb-tag">HARNESS</span></div><div class="sb-new" data-target="new-session"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 5.2v5.6M5.2 8h5.6"></path></svg>New Session</div><div class="sb-nav"><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8c1 0 1.7.8 1.7 1.7V5h1.5c.9 0 1.7.7 1.7 1.7S12.2 8.3 11.2 8.3H9.7v1.5c0 .9-.7 1.7-1.7 1.7S6.3 10.7 6.3 9.8V8.3H4.8c-.9 0-1.7-.7-1.7-1.7S3.8 5 4.8 5h1.5V3.5C6.3 2.6 7 1.8 8 1.8Z"></path></svg><span>Plugins</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg><span>Automation tasks</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="4" height="4" rx="1"></rect><rect x="2.5" y="9.5" width="4" height="4" rx="1"></rect><rect x="9.5" y="9.5" width="4" height="4" rx="1"></rect><path d="M11.5 2.5v4M9.5 4.5h4"></path></svg><span>More</span></div></div><div class="kf-kanban-head"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg><span class="kf-kanban-title">Kanban</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span><span class="sb-badge is-review">2</span></span><span class="kf-close">✕</span></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">client-plugins</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span><span class="sb-badge is-review">1</span></span><span class="kf-add" data-target="add-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat is-current" data-target="row-retry"><span class="sb-dot is-active"></span><span class="sb-row-title">Add retry with backoff to the sync job</span><span class="sb-row-age">now</span></div><div class="sb-row is-flat" data-target="row-pool"><span class="sb-dot is-active"></span><span class="sb-row-link" data-target="link-pool"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"></path><path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"></path></svg></span><span class="sb-row-title">Refactor pool teardown</span><span class="sb-row-age">3m</span></div><div class="sb-row is-flat" data-target="row-keys"><span class="sb-dot is-alert"></span><span class="sb-row-title">Rotate signing keys</span><span class="sb-row-age">9m</span></div><div class="sb-row is-flat" data-target="row-oauth"><span class="sb-dot is-review"></span><span class="sb-row-title">Update OAuth scopes</span><span class="sb-row-age">14m</span></div></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">api-gateway</span><span class="sb-badges"><span class="sb-badge is-review">1</span></span><span class="kf-add" data-target="add-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat" data-target="row-token"><span class="sb-dot is-review"></span><span class="sb-row-title">Make token refresh single-flight</span><span class="sb-row-age">8h</span></div></div></aside></div><div class="kf-sidebar-slot w-134-170"><aside class="sb-sidebar kf-sidebar-kanban"><div class="sb-brand"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg><span class="sb-wordmark">deepseek</span><span class="sb-tag">HARNESS</span></div><div class="sb-new" data-target="new-session"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 5.2v5.6M5.2 8h5.6"></path></svg>New Session</div><div class="sb-nav"><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8c1 0 1.7.8 1.7 1.7V5h1.5c.9 0 1.7.7 1.7 1.7S12.2 8.3 11.2 8.3H9.7v1.5c0 .9-.7 1.7-1.7 1.7S6.3 10.7 6.3 9.8V8.3H4.8c-.9 0-1.7-.7-1.7-1.7S3.8 5 4.8 5h1.5V3.5C6.3 2.6 7 1.8 8 1.8Z"></path></svg><span>Plugins</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg><span>Automation tasks</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="4" height="4" rx="1"></rect><rect x="2.5" y="9.5" width="4" height="4" rx="1"></rect><rect x="9.5" y="9.5" width="4" height="4" rx="1"></rect><path d="M11.5 2.5v4M9.5 4.5h4"></path></svg><span>More</span></div></div><div class="kf-kanban-head"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg><span class="kf-kanban-title">Kanban</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span><span class="sb-badge is-review">2</span></span><span class="kf-close">✕</span></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">client-plugins</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span><span class="sb-badge is-review">1</span></span><span class="kf-add" data-target="add-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat" data-target="row-retry"><span class="sb-dot is-active"></span><span class="sb-row-title">Add retry with backoff to the sync job</span><span class="sb-row-age">now</span></div><div class="sb-row is-flat" data-target="row-pool"><span class="sb-dot is-active"></span><span class="sb-row-link" data-target="link-pool"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"></path><path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"></path></svg></span><span class="sb-row-title">Refactor pool teardown</span><span class="sb-row-age">3m</span></div><div class="sb-row is-flat" data-target="row-keys"><span class="sb-dot is-alert"></span><span class="sb-row-title">Rotate signing keys</span><span class="sb-row-age">9m</span></div><div class="sb-row is-flat" data-target="row-oauth"><span class="sb-dot is-review"></span><span class="sb-row-title">Update OAuth scopes</span><span class="sb-row-age">14m</span></div></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">api-gateway</span><span class="sb-badges"><span class="sb-badge is-review">1</span></span><span class="kf-add" data-target="add-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat" data-target="row-token"><span class="sb-dot is-review"></span><span class="sb-row-title">Make token refresh single-flight</span><span class="sb-row-age">8h</span></div></div></aside></div><div class="kf-sidebar-slot w-170-218"><aside class="sb-sidebar kf-sidebar-kanban"><div class="sb-brand"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg><span class="sb-wordmark">deepseek</span><span class="sb-tag">HARNESS</span></div><div class="sb-new" data-target="new-session"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 5.2v5.6M5.2 8h5.6"></path></svg>New Session</div><div class="sb-nav"><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8c1 0 1.7.8 1.7 1.7V5h1.5c.9 0 1.7.7 1.7 1.7S12.2 8.3 11.2 8.3H9.7v1.5c0 .9-.7 1.7-1.7 1.7S6.3 10.7 6.3 9.8V8.3H4.8c-.9 0-1.7-.7-1.7-1.7S3.8 5 4.8 5h1.5V3.5C6.3 2.6 7 1.8 8 1.8Z"></path></svg><span>Plugins</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg><span>Automation tasks</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="4" height="4" rx="1"></rect><rect x="2.5" y="9.5" width="4" height="4" rx="1"></rect><rect x="9.5" y="9.5" width="4" height="4" rx="1"></rect><path d="M11.5 2.5v4M9.5 4.5h4"></path></svg><span>More</span></div></div><div class="kf-kanban-head"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg><span class="kf-kanban-title">Kanban</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span><span class="sb-badge is-review">2</span></span><span class="kf-close">✕</span></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">client-plugins</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span><span class="sb-badge is-review">1</span></span><span class="kf-add" data-target="add-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat" data-target="row-retry"><span class="sb-dot is-active"></span><span class="sb-row-title">Add retry with backoff to the sync job</span><span class="sb-row-age">now</span></div><div class="sb-row is-flat" data-target="row-pool"><span class="sb-dot is-active"></span><span class="sb-row-link" data-target="link-pool"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"></path><path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"></path></svg></span><span class="sb-row-title">Refactor pool teardown</span><span class="sb-row-age">3m</span></div><div class="sb-row is-flat" data-target="row-keys"><span class="sb-dot is-alert"></span><span class="sb-row-title">Rotate signing keys</span><span class="sb-row-age">9m</span></div><div class="sb-row is-flat is-current" data-target="row-oauth"><span class="sb-dot is-review"></span><span class="sb-row-title">Update OAuth scopes</span><span class="sb-row-age">14m</span></div></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">api-gateway</span><span class="sb-badges"><span class="sb-badge is-review">1</span></span><span class="kf-add" data-target="add-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat" data-target="row-token"><span class="sb-dot is-review"></span><span class="sb-row-title">Make token refresh single-flight</span><span class="sb-row-age">8h</span></div></div></aside></div><div class="kf-sidebar-slot w-218-322"><aside class="sb-sidebar kf-sidebar-kanban"><div class="sb-brand"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg><span class="sb-wordmark">deepseek</span><span class="sb-tag">HARNESS</span></div><div class="sb-new" data-target="new-session"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 5.2v5.6M5.2 8h5.6"></path></svg>New Session</div><div class="sb-nav"><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8c1 0 1.7.8 1.7 1.7V5h1.5c.9 0 1.7.7 1.7 1.7S12.2 8.3 11.2 8.3H9.7v1.5c0 .9-.7 1.7-1.7 1.7S6.3 10.7 6.3 9.8V8.3H4.8c-.9 0-1.7-.7-1.7-1.7S3.8 5 4.8 5h1.5V3.5C6.3 2.6 7 1.8 8 1.8Z"></path></svg><span>Plugins</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg><span>Automation tasks</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="4" height="4" rx="1"></rect><rect x="2.5" y="9.5" width="4" height="4" rx="1"></rect><rect x="9.5" y="9.5" width="4" height="4" rx="1"></rect><path d="M11.5 2.5v4M9.5 4.5h4"></path></svg><span>More</span></div></div><div class="kf-kanban-head"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg><span class="kf-kanban-title">Kanban</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span><span class="sb-badge is-review">1</span></span><span class="kf-close">✕</span></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">client-plugins</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span></span><span class="kf-add" data-target="add-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat" data-target="row-retry"><span class="sb-dot is-active"></span><span class="sb-row-title">Add retry with backoff to the sync job</span><span class="sb-row-age">now</span></div><div class="sb-row is-flat" data-target="row-pool"><span class="sb-dot is-active"></span><span class="sb-row-link" data-target="link-pool"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"></path><path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"></path></svg></span><span class="sb-row-title">Refactor pool teardown</span><span class="sb-row-age">3m</span></div><div class="sb-row is-flat" data-target="row-keys"><span class="sb-dot is-alert"></span><span class="sb-row-title">Rotate signing keys</span><span class="sb-row-age">9m</span></div></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">api-gateway</span><span class="sb-badges"><span class="sb-badge is-review">1</span></span><span class="kf-add" data-target="add-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat" data-target="row-token"><span class="sb-dot is-review"></span><span class="sb-row-title">Make token refresh single-flight</span><span class="sb-row-age">8h</span></div></div></aside></div><div class="kf-sidebar-slot w-322-378"><aside class="sb-sidebar kf-sidebar-kanban"><div class="sb-brand"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg><span class="sb-wordmark">deepseek</span><span class="sb-tag">HARNESS</span></div><div class="sb-new" data-target="new-session"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 5.2v5.6M5.2 8h5.6"></path></svg>New Session</div><div class="sb-nav"><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8c1 0 1.7.8 1.7 1.7V5h1.5c.9 0 1.7.7 1.7 1.7S12.2 8.3 11.2 8.3H9.7v1.5c0 .9-.7 1.7-1.7 1.7S6.3 10.7 6.3 9.8V8.3H4.8c-.9 0-1.7-.7-1.7-1.7S3.8 5 4.8 5h1.5V3.5C6.3 2.6 7 1.8 8 1.8Z"></path></svg><span>Plugins</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg><span>Automation tasks</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="4" height="4" rx="1"></rect><rect x="2.5" y="9.5" width="4" height="4" rx="1"></rect><rect x="9.5" y="9.5" width="4" height="4" rx="1"></rect><path d="M11.5 2.5v4M9.5 4.5h4"></path></svg><span>More</span></div></div><div class="kf-kanban-head"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg><span class="kf-kanban-title">Kanban</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span><span class="sb-badge is-review">1</span></span><span class="kf-close">✕</span></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">client-plugins</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span></span><span class="kf-add" data-target="add-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat" data-target="row-retry"><span class="sb-dot is-active"></span><span class="sb-row-title">Add retry with backoff to the sync job</span><span class="sb-row-age">now</span></div><div class="sb-row is-flat" data-target="row-pool"><span class="sb-dot is-active"></span><span class="sb-row-link" data-target="link-pool"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"></path><path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"></path></svg></span><span class="sb-row-title">Refactor pool teardown</span><span class="sb-row-age">3m</span></div><div class="sb-row is-flat" data-target="row-keys"><span class="sb-dot is-alert"></span><span class="sb-row-title">Rotate signing keys</span><span class="sb-row-age">9m</span></div><div class="sb-row is-flat is-current" data-target="row-gitpill"><span class="sb-dot is-done"></span><span class="sb-row-title">Add git status pill</span><span class="sb-row-age">1d</span></div></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">api-gateway</span><span class="sb-badges"><span class="sb-badge is-review">1</span></span><span class="kf-add" data-target="add-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat" data-target="row-token"><span class="sb-dot is-review"></span><span class="sb-row-title">Make token refresh single-flight</span><span class="sb-row-age">8h</span></div></div></aside></div><div class="kf-sidebar-slot w-378-412"><aside class="sb-sidebar kf-sidebar-kanban"><div class="sb-brand"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg><span class="sb-wordmark">deepseek</span><span class="sb-tag">HARNESS</span></div><div class="sb-new" data-target="new-session"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 5.2v5.6M5.2 8h5.6"></path></svg>New Session</div><div class="sb-nav"><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8c1 0 1.7.8 1.7 1.7V5h1.5c.9 0 1.7.7 1.7 1.7S12.2 8.3 11.2 8.3H9.7v1.5c0 .9-.7 1.7-1.7 1.7S6.3 10.7 6.3 9.8V8.3H4.8c-.9 0-1.7-.7-1.7-1.7S3.8 5 4.8 5h1.5V3.5C6.3 2.6 7 1.8 8 1.8Z"></path></svg><span>Plugins</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg><span>Automation tasks</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="4" height="4" rx="1"></rect><rect x="2.5" y="9.5" width="4" height="4" rx="1"></rect><rect x="9.5" y="9.5" width="4" height="4" rx="1"></rect><path d="M11.5 2.5v4M9.5 4.5h4"></path></svg><span>More</span></div></div><div class="kf-kanban-head"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg><span class="kf-kanban-title">Kanban</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span><span class="sb-badge is-review">1</span></span><span class="kf-close">✕</span></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">client-plugins</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span></span><span class="kf-add" data-target="add-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat" data-target="row-retry"><span class="sb-dot is-active"></span><span class="sb-row-title">Add retry with backoff to the sync job</span><span class="sb-row-age">now</span></div><div class="sb-row is-flat" data-target="row-pool"><span class="sb-dot is-active"></span><span class="sb-row-link" data-target="link-pool"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"></path><path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"></path></svg></span><span class="sb-row-title">Refactor pool teardown</span><span class="sb-row-age">3m</span></div><div class="sb-row is-flat" data-target="row-keys"><span class="sb-dot is-alert"></span><span class="sb-row-title">Rotate signing keys</span><span class="sb-row-age">9m</span></div></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">api-gateway</span><span class="sb-badges"><span class="sb-badge is-review">1</span></span><span class="kf-add" data-target="add-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat" data-target="row-token"><span class="sb-dot is-review"></span><span class="sb-row-title">Make token refresh single-flight</span><span class="sb-row-age">8h</span></div></div></aside></div><div class="kf-sidebar-slot w-412-460"><aside class="sb-sidebar kf-sidebar-kanban"><div class="sb-brand"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg><span class="sb-wordmark">deepseek</span><span class="sb-tag">HARNESS</span></div><div class="sb-new" data-target="new-session"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 5.2v5.6M5.2 8h5.6"></path></svg>New Session</div><div class="sb-nav"><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8c1 0 1.7.8 1.7 1.7V5h1.5c.9 0 1.7.7 1.7 1.7S12.2 8.3 11.2 8.3H9.7v1.5c0 .9-.7 1.7-1.7 1.7S6.3 10.7 6.3 9.8V8.3H4.8c-.9 0-1.7-.7-1.7-1.7S3.8 5 4.8 5h1.5V3.5C6.3 2.6 7 1.8 8 1.8Z"></path></svg><span>Plugins</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg><span>Automation tasks</span></div><div class="sb-nav-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="4" height="4" rx="1"></rect><rect x="2.5" y="9.5" width="4" height="4" rx="1"></rect><rect x="9.5" y="9.5" width="4" height="4" rx="1"></rect><path d="M11.5 2.5v4M9.5 4.5h4"></path></svg><span>More</span></div></div><div class="kf-kanban-head"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg><span class="kf-kanban-title">Kanban</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span><span class="sb-badge is-review">1</span></span><span class="kf-close">✕</span></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">client-plugins</span><span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span></span><span class="kf-add" data-target="add-plugins"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat" data-target="row-retry"><span class="sb-dot is-active"></span><span class="sb-row-title">Add retry with backoff to the sync job</span><span class="sb-row-age">now</span></div><div class="sb-row is-flat" data-target="row-pool"><span class="sb-dot is-active"></span><span class="sb-row-link" data-target="link-pool"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"></path><path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"></path></svg></span><span class="sb-row-title">Refactor pool teardown</span><span class="sb-row-age">3m</span></div><div class="sb-row is-flat" data-target="row-keys"><span class="sb-dot is-alert"></span><span class="sb-row-title">Rotate signing keys</span><span class="sb-row-age">9m</span></div></div><div class="kf-kanban-group"><div class="sb-group-row is-flat" data-target="ws-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h5c.6 0 1.1.5 1.1 1.1v6.1c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1V4.2Z"></path></svg><span class="sb-group-name">api-gateway</span><span class="sb-badges"><span class="sb-badge is-review">1</span></span><span class="kf-add" data-target="add-gateway"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span></div><div class="sb-row is-flat" data-target="row-token"><span class="sb-dot is-review"></span><span class="sb-row-title">Make token refresh single-flight</span><span class="sb-row-age">8h</span></div></div></aside></div><div class="kf-content"><div class="kf-layer w-0-98"><div class="kf-main"><div class="kf-crumb-row"><div class="kf-stack w-0-70"><div class="crumb"><span class="sb-dot is-none"></span><span class="crumb-ws">docs-site</span><span class="crumb-sep">/</span><span class="crumb-title">docs-site</span></div></div><div class="kf-stack w-70-98"><div class="crumb"><span class="sb-dot is-none"></span><span class="crumb-ws">client-plugins</span><span class="crumb-sep">/</span><span class="crumb-title">client-plugins</span></div></div></div><div class="kf-hero"><div class="kf-hero-title"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg>Into the Unknown<span class="kf-chip">Preview</span></div><div class="kf-hero-ws"><span class="kf-stack-wrap"><div class="kf-stack w-0-70"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 12.5V4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h4.8c.6 0 1.1.5 1.1 1.1v1.2M1.8 12.5l1.6-5.2c.1-.4.5-.7.9-.7h9.4c.6 0 1 .6.8 1.1l-1.5 4.8c-.1.4-.5.7-.9.7H3"></path></svg> docs-site <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></div><div class="kf-stack w-70-98"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 12.5V4.2c0-.6.5-1.1 1.1-1.1h2.8l1.4 1.5h4.8c.6 0 1.1.5 1.1 1.1v1.2M1.8 12.5l1.6-5.2c.1-.4.5-.7.9-.7h9.4c.6 0 1 .6.8 1.1l-1.5 4.8c-.1.4-.5.7-.9.7H3"></path></svg> client-plugins <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></div></span></div><div class="pb"><div class="pb-input"><div class="pb-typed w-76-98"><span class="pb-typed-text">Add retry with backoff to the sync job</span></div><div class="pb-ph w-0-76">Describe what you want to build, / commands, @ files or sessions</div></div><div class="pb-bar"><span class="pb-plus"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span><span class="pb-sel">Full <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></span><span class="pb-sel">DSH tool approval <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></span><span class="kf-kbtn" data-target="kanban-button"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg><span class="sb-dot is-none"></span><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></span><span class="pb-spacer"></span><span class="pb-model">Sonnet 5.5 <em>Default</em><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></span><span class="pb-send" data-target="send">↑<div class="pb-send-fill w-76-98">↑</div></span></div></div></div></div></div><div class="kf-layer w-98-134"><div class="kf-main"><div class="kf-crumb-row"><div class="crumb"><span class="sb-dot is-active"></span><span class="crumb-ws">client-plugins</span><span class="crumb-sep">/</span><span class="crumb-title">Add retry to sync job</span></div></div><div class="kf-chat"><div class="kf-bubble">Add retry with backoff to the sync job</div><div class="kf-chat-meta">09:41</div><div class="kf-ctx"><svg aria-hidden="true" class="context-injection-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2.5H3.5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-10a1 1 0 0 0-1-1H11M8 .5v7M5.5 5 8 7.5 10.5 5M5.5 11h5"></path></svg> Context injection · AGENTS.md</div><div class="kf-ctx"><svg aria-hidden="true" class="context-injection-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2.5H3.5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-10a1 1 0 0 0-1-1H11M8 .5v7M5.5 5 8 7.5 10.5 5M5.5 11h5"></path></svg> Context injection · skill-catalog</div><div class="kf-running-line"><span class="kf-spark"></span> Deep diving for 2s ···</div></div><div class="pb"><div class="pb-input"><span class="pb-ph">Message or run a task, / commands, @ files or sessions</span></div><div class="pb-bar"><span class="pb-plus"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span><span class="pb-sel">Full <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></span><span class="pb-sel">Session · Auto <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></span><span class="kf-kbtn is-faded" data-target="kanban-button"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg><span class="sb-dot is-active"></span><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></span><span class="pb-spacer"></span><span class="pb-model">Sonnet 5.5 <em>Default</em><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></span><span class="pb-send is-stop" data-target="send"><i></i></span></div></div></div></div><div class="kf-layer w-134-170"><div class="kf-layer w-134-170"><div class="kf-board-frame"><div class="kf-tabs"><span class="kf-tabs-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg></span><span class="kf-tab is-active">client-plugins <span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span><span class="sb-badge is-review">1</span></span></span><span class="kf-tab">api-gateway <span class="sb-badges"><span class="sb-badge is-review">1</span></span></span><span class="kf-tab">Other Sessions</span></div><div class="kf-actions"><span class="kf-btn is-primary">+ Start task</span><span class="kf-btn">Prepare task</span><div class="kf-search-box"><div class="kf-search-field" data-target="search-input"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path></svg><div class="kf-search-text kf-search-placeholder w-0-394">Search sessions...</div><div class="kf-search-text w-394-460"><span class="kf-search-query">test</span></div></div></div></div><div class="kanban-board"><section class="kanban-lane"><header class="kanban-lane-head"><span class="kanban-lane-title">To Do</span><span class="kanban-lane-count">1</span></header><div class="kanban-lane-body"><article class="kanban-card" data-target="card-manifest"><div class="kanban-card-title">Cache workspace manifest</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-time">1h ago</span><span class="kf-hold">On hold</span></span></div></article></div></section><section class="kanban-lane"><header class="kanban-lane-head"><span class="kanban-lane-title">Active</span><span class="kanban-lane-count">2</span></header><div class="kanban-lane-body"><article class="kanban-card" data-target="card-retry"><div class="kanban-card-title">Add retry with backoff to the sync job</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-running"><span class="kanban-dot running"></span>Running...</span></span></div></article><article class="kanban-card" data-target="card-pool"><div class="kanban-card-title">Refactor pool teardown</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-running"><span class="kanban-dot running"></span>Running...</span></span><span class="kanban-card-links"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"></path><path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"></path></svg>2</span></div></article></div></section><section class="kanban-lane"><header class="kanban-lane-head"><span class="kanban-lane-title">Review</span><span class="kanban-lane-count">2</span></header><div class="kanban-lane-body"><article class="kanban-card is-alert" data-target="card-keys"><div class="kanban-card-title">Rotate signing keys</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-alert-pill"><span class="kanban-dot alert"></span>Permission</span></span></div></article><article class="kanban-card" data-target="card-oauth"><div class="kanban-card-title">Update OAuth scopes</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-time">14m ago</span></span></div></article></div></section><section class="kanban-lane"><header class="kanban-lane-head"><span class="kanban-lane-title">Done</span><span class="kanban-lane-count">1</span></header><div class="kanban-lane-body"><article class="kanban-card" data-target="card-gitpill"><div class="kanban-card-title">Add git status pill</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-time">1d ago</span></span></div></article></div></section></div></div></div></div><div class="kf-layer w-218-322"><div class="kf-layer w-218-322"><div class="kf-board-frame"><div class="kf-tabs"><span class="kf-tabs-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg></span><span class="kf-tab is-active">client-plugins <span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span></span></span><span class="kf-tab">api-gateway <span class="sb-badges"><span class="sb-badge is-review">1</span></span></span><span class="kf-tab">Other Sessions</span></div><div class="kf-actions"><span class="kf-btn is-primary">+ Start task</span><span class="kf-btn">Prepare task</span><div class="kf-search-box"><div class="kf-search-field" data-target="search-input"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path></svg><div class="kf-search-text kf-search-placeholder w-0-394">Search sessions...</div><div class="kf-search-text w-394-460"><span class="kf-search-query">test</span></div></div></div></div><div class="kanban-board"><section class="kanban-lane"><header class="kanban-lane-head"><span class="kanban-lane-title">To Do</span><span class="kanban-lane-count">1</span></header><div class="kanban-lane-body"><article class="kanban-card" data-target="card-manifest"><div class="kanban-card-title">Cache workspace manifest</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-time">1h ago</span><span class="kf-hold">On hold</span></span></div></article></div></section><section class="kanban-lane"><header class="kanban-lane-head"><span class="kanban-lane-title">Active</span><span class="kanban-lane-count">2</span></header><div class="kanban-lane-body"><article class="kanban-card" data-target="card-retry"><div class="kanban-card-title">Add retry with backoff to the sync job</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-running"><span class="kanban-dot running"></span>Running...</span></span></div></article><article class="kanban-card" data-target="card-pool"><div class="kanban-card-title">Refactor pool teardown</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-running"><span class="kanban-dot running"></span>Running...</span></span><span class="kanban-card-links"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"></path><path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"></path></svg>2</span></div></article></div></section><section class="kanban-lane"><header class="kanban-lane-head"><span class="kanban-lane-title">Review</span><span class="kanban-lane-count">1</span></header><div class="kanban-lane-body"><article class="kanban-card is-alert" data-target="card-keys"><div class="kanban-card-title">Rotate signing keys</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-alert-pill"><span class="kanban-dot alert"></span>Permission</span></span></div></article></div></section><section class="kanban-lane"><header class="kanban-lane-head"><span class="kanban-lane-title">Done</span><span class="kanban-lane-count">2</span></header><div class="kanban-lane-body"><article class="kanban-card" data-target="card-oauth"><div class="kanban-card-title">Update OAuth scopes</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-time">14m ago</span></span></div></article><article class="kanban-card" data-target="card-gitpill"><div class="kanban-card-title">Add git status pill</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-time">1d ago</span></span></div></article></div></section></div></div></div></div><div class="kf-layer w-378-460"><div class="kf-layer w-378-412"><div class="kf-board-frame"><div class="kf-tabs"><span class="kf-tabs-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg></span><span class="kf-tab is-active">client-plugins <span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span></span></span><span class="kf-tab">api-gateway <span class="sb-badges"><span class="sb-badge is-review">1</span></span></span><span class="kf-tab">Other Sessions</span></div><div class="kf-actions"><span class="kf-btn is-primary">+ Start task</span><span class="kf-btn">Prepare task</span><div class="kf-search-box"><div class="kf-search-field" data-target="search-input"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path></svg><div class="kf-search-text kf-search-placeholder w-0-394">Search sessions...</div><div class="kf-search-text w-394-460"><span class="kf-search-query">test</span></div></div></div></div><div class="kanban-board"><section class="kanban-lane"><header class="kanban-lane-head"><span class="kanban-lane-title">To Do</span><span class="kanban-lane-count">1</span></header><div class="kanban-lane-body"><article class="kanban-card" data-target="card-manifest"><div class="kanban-card-title">Cache workspace manifest</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-time">1h ago</span><span class="kf-hold">On hold</span></span></div></article></div></section><section class="kanban-lane"><header class="kanban-lane-head"><span class="kanban-lane-title">Active</span><span class="kanban-lane-count">2</span></header><div class="kanban-lane-body"><article class="kanban-card" data-target="card-retry"><div class="kanban-card-title">Add retry with backoff to the sync job</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-running"><span class="kanban-dot running"></span>Running...</span></span></div></article><article class="kanban-card" data-target="card-pool"><div class="kanban-card-title">Refactor pool teardown</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-running"><span class="kanban-dot running"></span>Running...</span></span><span class="kanban-card-links"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"></path><path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"></path></svg>2</span></div></article></div></section><section class="kanban-lane"><header class="kanban-lane-head"><span class="kanban-lane-title">Review</span><span class="kanban-lane-count">1</span></header><div class="kanban-lane-body"><article class="kanban-card is-alert" data-target="card-keys"><div class="kanban-card-title">Rotate signing keys</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-alert-pill"><span class="kanban-dot alert"></span>Permission</span></span></div></article></div></section><section class="kanban-lane"><header class="kanban-lane-head"><span class="kanban-lane-title">Done</span><span class="kanban-lane-count">2</span></header><div class="kanban-lane-body"><article class="kanban-card" data-target="card-oauth"><div class="kanban-card-title">Update OAuth scopes</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-time">14m ago</span></span></div></article><article class="kanban-card" data-target="card-gitpill"><div class="kanban-card-title">Add git status pill</div><div class="kanban-card-footer"><span class="kanban-card-status"><span class="kanban-time">1d ago</span></span></div></article></div></section></div></div></div><div class="kf-layer w-412-460"><div class="kf-board-frame"><div class="kf-tabs"><span class="kf-tabs-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg></span><span class="kf-tab is-active">client-plugins <span class="sb-badges"><span class="sb-badge is-alert">1</span><span class="sb-badge is-active">2</span></span></span><span class="kf-tab">api-gateway <span class="sb-badges"><span class="sb-badge is-review">1</span></span></span><span class="kf-tab">Other Sessions</span></div><div class="kf-actions"><span class="kf-btn is-primary">+ Start task</span><span class="kf-btn">Prepare task</span><div class="kf-search-box"><div class="kf-search-field" data-target="search-input"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path></svg><div class="kf-search-text kf-search-placeholder w-0-394">Search sessions...</div><div class="kf-search-text w-394-460"><span class="kf-search-query">test</span></div></div></div></div><div class="kf-search-results"><div><div class="kf-search-summary"><strong>3 sessions</strong><span>↑↓ navigate · ↵ open</span></div><ul class="kf-search-hits"><li class="is-focused"><div class="kf-search-hit-head"><strong>Refactor pool teardown</strong><span class="kf-search-meta"><span class="sb-dot is-active"></span>Active · 3m</span></div><div class="kf-search-snippet">Added connection teardown <mark>test</mark> cases for idle workers.</div></li><li><div class="kf-search-hit-head"><strong>Update OAuth scopes</strong><span class="kf-search-meta"><span class="sb-dot is-done"></span>Done · 14m</span></div><div class="kf-search-snippet">Updated the token <mark>test</mark>s. All checks pass.</div></li><li><div class="kf-search-hit-head"><strong>Add git status pill</strong><span class="kf-search-meta"><span class="sb-dot is-done"></span>Done · 1d</span></div><div class="kf-search-snippet">Added unit <mark>test</mark> coverage for dirty state.</div></li></ul></div><section class="kf-search-preview" aria-label="Session preview"><div class="kf-search-preview-head"><div><strong>Refactor pool teardown</strong><span class="kf-search-meta"><span class="sb-dot is-active"></span>Active · 3m</span></div><span class="kf-search-open">Open session <kbd>↵</kbd></span></div><div class="kf-search-matches-title"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg> Matching messages (2)</div><div class="kf-search-match"><span class="kf-search-role is-user">You</span><div>Add <mark>test</mark> cases for idle workers during pool teardown.</div></div><div class="kf-search-match"><span class="kf-search-role">Assistant</span><div>Added connection teardown <mark>test</mark> cases for idle workers.</div></div><div class="kf-chat kf-search-chat"><div class="kf-bubble">Add test cases for idle workers during pool teardown.</div><div class="kf-chat-meta">09:38</div><div class="kf-assistant">Added connection teardown test cases for idle workers. I’m checking that each worker closes its connection.</div></div></section></div></div></div></div><div class="kf-layer w-170-218"><div class="kf-main"><div class="kf-crumb-row"><div class="crumb"><span class="sb-dot is-review"></span><span class="crumb-ws">client-plugins</span><span class="crumb-sep">/</span><span class="crumb-title">Update OAuth scopes</span></div><div class="kf-crumb-done w-215-218"><div class="crumb"><span class="sb-dot is-done"></span><span class="crumb-ws">client-plugins</span><span class="crumb-sep">/</span><span class="crumb-title">Update OAuth scopes</span></div></div></div><div class="kf-chat"><div class="kf-bubble">Update the OAuth scopes for the admin API</div><div class="kf-chat-meta">09:12</div><div class="kf-assistant">Added <code>admin:read</code> and <code>admin:write</code> to the scope list and updated the token tests. All checks pass.</div></div><div class="pb"><div class="pb-input"><span class="pb-ph">Message or run a task, / commands, @ files or sessions</span></div><div class="pb-bar"><span class="pb-plus"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span><span class="pb-sel">Full <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></span><span class="pb-sel">Session · Auto <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></span><span class="kf-kbtn" data-target="kanban-button"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg><span class="sb-dot is-review"></span><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg><div class="kf-kbtn-press w-196-215"></div><div class="kf-menu w-196-215"><div class="kf-menu-item is-primary" data-target="mark-done"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 8.5 6 11.7 13.2 4.5"></path></svg>Mark task done</div><div class="kf-menu-item"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"></circle><path d="M6.5 5.5v5M9.5 5.5v5"></path></svg>Put on hold</div><div class="kf-menu-sep"></div><div class="kf-menu-item"><span class="kf-x">✕</span>Close pane</div></div></span><span class="pb-spacer"></span><span class="pb-model">Sonnet 5.5 <em>Default</em><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></span><span class="pb-send" data-target="send">↑</span></div></div></div></div><div class="kf-layer w-322-378"><div class="kf-main"><div class="kf-crumb-row"><div class="crumb"><span class="sb-dot is-done"></span><span class="crumb-ws">client-plugins</span><span class="crumb-sep">/</span><span class="crumb-title">Add git status pill</span></div></div><div class="kf-chat"><div class="kf-bubble">Show the working tree status beside the branch name</div><div class="kf-chat-meta">Yesterday</div><div class="kf-assistant">Added a git status pill beside the branch name. It shows the number of changed files and clears once the working tree is clean.</div></div><div class="pb"><div class="pb-input"><span class="pb-ph">Message or run a task, / commands, @ files or sessions</span></div><div class="pb-bar"><span class="pb-plus"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"></path></svg></span><span class="pb-sel">Full <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></span><span class="pb-sel">Session · Auto <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></span><span class="kf-kbtn" data-target="kanban-button"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M5.5 5.2v5.6M8 5.2v3.6M10.5 5.2v4.6"></path></svg><span class="sb-dot is-done"></span><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></span><span class="pb-spacer"></span><span class="pb-model">Sonnet 5.5 <em>Default</em><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"></path></svg></span><span class="pb-send" data-target="send">↑</span></div></div></div></div></div><div class="ptr-ripple w-27-31" style="left:calc(var(--u) * 36);top:calc(var(--u) * 86.7)"></div><div class="ptr-ripple w-68-72" style="left:calc(var(--u) * 99.8);top:calc(var(--u) * 124.6)"></div><div class="ptr-ripple w-96-100" style="left:calc(var(--u) * 404.8);top:calc(var(--u) * 152.2)"></div><div class="ptr-ripple w-132-136" style="left:calc(var(--u) * 36);top:calc(var(--u) * 124.6)"></div><div class="ptr-ripple w-168-172" style="left:calc(var(--u) * 317.7);top:calc(var(--u) * 135)"></div><div class="ptr-ripple w-193-197" style="left:calc(var(--u) * 271.8);top:calc(var(--u) * 220.2)"></div><div class="ptr-ripple w-213-217" style="left:calc(var(--u) * 292.1);top:calc(var(--u) * 166.4)"></div><div class="ptr-ripple w-236-240" style="left:calc(var(--u) * 22.4);top:calc(var(--u) * 155.6)"></div><div class="ptr-ripple w-320-324" style="left:calc(var(--u) * 399.8);top:calc(var(--u) * 132.5)"></div><div class="ptr-ripple w-376-380" style="left:calc(var(--u) * 36);top:calc(var(--u) * 124.6)"></div><div class="ptr-ripple w-392-396" style="left:calc(var(--u) * 374.9);top:calc(var(--u) * 37.6)"></div><div class="kf-links-menu w-238-304" style="left:calc(var(--u) * 14.399999999999999);top:calc(var(--u) * 163.6)"><div>PR #219 (Pool teardown)</div><div>RFC #212 (Connection lifecycle)</div></div><svg aria-hidden="true" class="ptr-cursor" viewBox="0 0 18 18"><path d="M3.2 2.2 L3.2 14.2 L6.6 11.1 L9.2 16 L11.2 15 L8.6 10.1 L13.4 9.7 Z" fill="#111827" stroke="#ffffff" stroke-width="1.4" stroke-linejoin="round"></path></svg><div class="kf-loop-cover"></div></div></div></div><style>.w-0-30{opacity:0;animation:w-0-30 var(--cycle) linear infinite both}@keyframes w-0-30{0.000%,12.464%{opacity:1}12.484%,100%{opacity:0}}.w-30-98{opacity:0;animation:w-30-98 var(--cycle) linear infinite both}@keyframes w-30-98{0%,12.464%{opacity:0}12.484%,32.939%{opacity:1}32.959%,100%{opacity:0}}.w-98-134{opacity:0;animation:w-98-134 var(--cycle) linear infinite both}@keyframes w-98-134{0%,32.939%{opacity:0}32.959%,41.803%{opacity:1}41.823%,100%{opacity:0}}.w-134-170{opacity:0;animation:w-134-170 var(--cycle) linear infinite both}@keyframes w-134-170{0%,41.803%{opacity:0}41.823%,50.667%{opacity:1}50.687%,100%{opacity:0}}.w-170-218{opacity:0;animation:w-170-218 var(--cycle) linear infinite both}@keyframes w-170-218{0%,50.667%{opacity:0}50.687%,56.659%{opacity:1}56.679%,100%{opacity:0}}.w-218-322{opacity:0;animation:w-218-322 var(--cycle) linear infinite both}@keyframes w-218-322{0%,56.659%{opacity:0}56.679%,78.382%{opacity:1}78.402%,100%{opacity:0}}.w-322-378{opacity:0;animation:w-322-378 var(--cycle) linear infinite both}@keyframes w-322-378{0%,78.382%{opacity:0}78.402%,89.743%{opacity:1}89.763%,100%{opacity:0}}.w-378-412{opacity:0;animation:w-378-412 var(--cycle) linear infinite both}@keyframes w-378-412{0%,89.743%{opacity:0}89.763%,93.987%{opacity:1}94.007%,100%{opacity:0}}.w-412-460{opacity:0;animation:w-412-460 var(--cycle) linear infinite both}@keyframes w-412-460{0%,93.987%{opacity:0}94.007%,100%{opacity:1}}.w-0-98{opacity:0;animation:w-0-98 var(--cycle) linear infinite both}@keyframes w-0-98{0.000%,32.939%{opacity:1}32.959%,100%{opacity:0}}.w-0-70{opacity:0;animation:w-0-70 var(--cycle) linear infinite both}@keyframes w-0-70{0.000%,29.443%{opacity:1}29.463%,100%{opacity:0}}.w-70-98{opacity:0;animation:w-70-98 var(--cycle) linear infinite both}@keyframes w-70-98{0%,29.443%{opacity:0}29.463%,32.939%{opacity:1}32.959%,100%{opacity:0}}.w-76-98{opacity:0;animation:w-76-98 var(--cycle) linear infinite both}@keyframes w-76-98{0%,30.192%{opacity:0}30.212%,32.939%{opacity:1}32.959%,100%{opacity:0}}.w-0-76{opacity:0;animation:w-0-76 var(--cycle) linear infinite both}@keyframes w-0-76{0.000%,30.192%{opacity:1}30.212%,100%{opacity:0}}.w-0-394{opacity:0;animation:w-0-394 var(--cycle) linear infinite both}@keyframes w-0-394{0.000%,91.740%{opacity:1}91.760%,100%{opacity:0}}.w-394-460{opacity:0;animation:w-394-460 var(--cycle) linear infinite both}@keyframes w-394-460{0%,91.740%{opacity:0}91.760%,100%{opacity:1}}.w-378-460{opacity:0;animation:w-378-460 var(--cycle) linear infinite both}@keyframes w-378-460{0%,89.743%{opacity:0}89.763%,100%{opacity:1}}.w-215-218{opacity:0;animation:w-215-218 var(--cycle) linear infinite both}@keyframes w-215-218{0%,56.285%{opacity:0}56.305%,56.659%{opacity:1}56.679%,100%{opacity:0}}.w-196-215{opacity:0;animation:w-196-215 var(--cycle) linear infinite both}@keyframes w-196-215{0%,53.913%{opacity:0}53.933%,56.285%{opacity:1}56.305%,100%{opacity:0}}.w-27-31{opacity:0;animation:w-27-31 var(--cycle) linear infinite both}@keyframes w-27-31{0%,12.090%{opacity:0}12.110%,12.589%{opacity:1}12.609%,100%{opacity:0}}.w-68-72{opacity:0;animation:w-68-72 var(--cycle) linear infinite both}@keyframes w-68-72{0%,29.193%{opacity:0}29.213%,29.693%{opacity:1}29.713%,100%{opacity:0}}.w-96-100{opacity:0;animation:w-96-100 var(--cycle) linear infinite both}@keyframes w-96-100{0%,32.689%{opacity:0}32.709%,33.188%{opacity:1}33.208%,100%{opacity:0}}.w-132-136{opacity:0;animation:w-132-136 var(--cycle) linear infinite both}@keyframes w-132-136{0%,41.553%{opacity:0}41.573%,42.052%{opacity:1}42.072%,100%{opacity:0}}.w-168-172{opacity:0;animation:w-168-172 var(--cycle) linear infinite both}@keyframes w-168-172{0%,50.417%{opacity:0}50.437%,50.916%{opacity:1}50.936%,100%{opacity:0}}.w-193-197{opacity:0;animation:w-193-197 var(--cycle) linear infinite both}@keyframes w-193-197{0%,53.538%{opacity:0}53.558%,54.037%{opacity:1}54.057%,100%{opacity:0}}.w-213-217{opacity:0;animation:w-213-217 var(--cycle) linear infinite both}@keyframes w-213-217{0%,56.035%{opacity:0}56.055%,56.534%{opacity:1}56.554%,100%{opacity:0}}.w-236-240{opacity:0;animation:w-236-240 var(--cycle) linear infinite both}@keyframes w-236-240{0%,63.276%{opacity:0}63.296%,63.775%{opacity:1}63.795%,100%{opacity:0}}.w-320-324{opacity:0;animation:w-320-324 var(--cycle) linear infinite both}@keyframes w-320-324{0%,78.132%{opacity:0}78.152%,78.632%{opacity:1}78.652%,100%{opacity:0}}.w-376-380{opacity:0;animation:w-376-380 var(--cycle) linear infinite both}@keyframes w-376-380{0%,89.493%{opacity:0}89.513%,89.992%{opacity:1}90.012%,100%{opacity:0}}.w-392-396{opacity:0;animation:w-392-396 var(--cycle) linear infinite both}@keyframes w-392-396{0%,91.491%{opacity:0}91.511%,91.990%{opacity:1}92.010%,100%{opacity:0}}.w-238-304{opacity:0;animation:w-238-304 var(--cycle) linear infinite both}@keyframes w-238-304{0%,63.526%{opacity:0}63.546%,71.765%{opacity:1}71.785%,100%{opacity:0}}@keyframes ptr-move{0.000%{left:calc(var(--u)*330);top:calc(var(--u)*150)}4.370%{left:calc(var(--u)*330);top:calc(var(--u)*150)}6.117%{left:calc(var(--u)*330);top:calc(var(--u)*150)}6.866%{left:calc(var(--u)*194.3076923076923);top:calc(var(--u)*120.78461538461539)}11.236%{left:calc(var(--u)*194.3076923076923);top:calc(var(--u)*120.78461538461539)}12.110%{left:calc(var(--u)*36);top:calc(var(--u)*86.7)}12.609%{left:calc(var(--u)*36);top:calc(var(--u)*86.7)}13.483%{left:calc(var(--u)*124.11764705882352);top:calc(var(--u)*116.88235294117646)}21.099%{left:calc(var(--u)*124.11764705882352);top:calc(var(--u)*116.88235294117646)}22.347%{left:calc(var(--u)*250);top:calc(var(--u)*160)}23.596%{left:calc(var(--u)*250);top:calc(var(--u)*160)}27.965%{left:calc(var(--u)*250);top:calc(var(--u)*160)}28.464%{left:calc(var(--u)*250);top:calc(var(--u)*160)}29.213%{left:calc(var(--u)*99.8);top:calc(var(--u)*124.6)}29.713%{left:calc(var(--u)*99.8);top:calc(var(--u)*124.6)}30.961%{left:calc(var(--u)*230);top:calc(var(--u)*110)}32.210%{left:calc(var(--u)*230);top:calc(var(--u)*110)}32.709%{left:calc(var(--u)*404.8);top:calc(var(--u)*152.2)}33.208%{left:calc(var(--u)*404.8);top:calc(var(--u)*152.2)}34.707%{left:calc(var(--u)*404.8);top:calc(var(--u)*152.2)}35.830%{left:calc(var(--u)*238.84);top:calc(var(--u)*139.78)}40.200%{left:calc(var(--u)*238.84);top:calc(var(--u)*139.78)}41.573%{left:calc(var(--u)*36);top:calc(var(--u)*124.6)}42.072%{left:calc(var(--u)*36);top:calc(var(--u)*124.6)}43.820%{left:calc(var(--u)*250);top:calc(var(--u)*150)}44.444%{left:calc(var(--u)*250);top:calc(var(--u)*150)}48.814%{left:calc(var(--u)*250);top:calc(var(--u)*150)}49.438%{left:calc(var(--u)*250);top:calc(var(--u)*150)}50.437%{left:calc(var(--u)*317.7);top:calc(var(--u)*135)}50.936%{left:calc(var(--u)*317.7);top:calc(var(--u)*135)}52.434%{left:calc(var(--u)*200);top:calc(var(--u)*200)}53.558%{left:calc(var(--u)*271.8);top:calc(var(--u)*220.2)}54.057%{left:calc(var(--u)*271.8);top:calc(var(--u)*220.2)}56.055%{left:calc(var(--u)*292.1);top:calc(var(--u)*166.4)}56.554%{left:calc(var(--u)*292.1);top:calc(var(--u)*166.4)}57.928%{left:calc(var(--u)*70);top:calc(var(--u)*140)}58.177%{left:calc(var(--u)*58.1);top:calc(var(--u)*143.9)}62.547%{left:calc(var(--u)*58.1);top:calc(var(--u)*143.9)}63.296%{left:calc(var(--u)*22.4);top:calc(var(--u)*155.6)}63.795%{left:calc(var(--u)*22.4);top:calc(var(--u)*155.6)}66.542%{left:calc(var(--u)*60);top:calc(var(--u)*168)}71.286%{left:calc(var(--u)*60);top:calc(var(--u)*168)}71.910%{left:calc(var(--u)*60);top:calc(var(--u)*168)}72.035%{left:calc(var(--u)*82.65333333333334);top:calc(var(--u)*165.63333333333333)}76.404%{left:calc(var(--u)*82.65333333333334);top:calc(var(--u)*165.63333333333333)}78.152%{left:calc(var(--u)*399.8);top:calc(var(--u)*132.5)}78.652%{left:calc(var(--u)*399.8);top:calc(var(--u)*132.5)}80.150%{left:calc(var(--u)*330);top:calc(var(--u)*150)}83.271%{left:calc(var(--u)*330);top:calc(var(--u)*150)}83.396%{left:calc(var(--u)*310.4);top:calc(var(--u)*148.30666666666667)}87.765%{left:calc(var(--u)*310.4);top:calc(var(--u)*148.30666666666667)}89.513%{left:calc(var(--u)*36);top:calc(var(--u)*124.6)}90.012%{left:calc(var(--u)*36);top:calc(var(--u)*124.6)}91.511%{left:calc(var(--u)*374.9);top:calc(var(--u)*37.6)}92.010%{left:calc(var(--u)*374.9);top:calc(var(--u)*37.6)}94.257%{left:calc(var(--u)*374.9);top:calc(var(--u)*37.6)}96.629%{left:calc(var(--u)*330);top:calc(var(--u)*150)}100.000%{left:calc(var(--u)*330);top:calc(var(--u)*150)}}.ptr-cursor{animation:ptr-move var(--cycle) ease-in-out infinite both}@keyframes hv-0{0%,11.715%{filter:none}11.735%,12.090%{filter:brightness(0.95)}12.110%,12.609%{filter:brightness(0.88)}12.629%,12.984%{filter:brightness(0.95)}13.004%,100%{filter:none}}@keyframes hv-1{0%,28.819%{filter:none}28.839%,29.193%{filter:brightness(0.95)}29.213%,29.713%{filter:brightness(0.88)}29.733%,30.087%{filter:brightness(0.95)}30.107%,100%{filter:none}}@keyframes hv-2{0%,32.315%{filter:none}32.335%,32.689%{filter:brightness(0.95)}32.709%,33.208%{filter:brightness(0.88)}33.228%,33.583%{filter:brightness(0.95)}33.603%,100%{filter:none}}@keyframes hv-3{0%,41.179%{filter:none}41.199%,41.553%{filter:brightness(0.95)}41.573%,42.072%{filter:brightness(0.88)}42.092%,42.447%{filter:brightness(0.95)}42.467%,100%{filter:none}}@keyframes hv-4{0%,50.042%{filter:none}50.062%,50.417%{filter:brightness(0.95)}50.437%,50.936%{filter:brightness(0.88)}50.956%,51.311%{filter:brightness(0.95)}51.331%,100%{filter:none}}@keyframes hv-5{0%,53.164%{filter:none}53.184%,53.538%{filter:brightness(0.95)}53.558%,54.057%{filter:brightness(0.88)}54.077%,54.432%{filter:brightness(0.95)}54.452%,100%{filter:none}}@keyframes hv-6{0%,55.660%{filter:none}55.680%,56.035%{filter:brightness(0.95)}56.055%,56.554%{filter:brightness(0.88)}56.574%,56.929%{filter:brightness(0.95)}56.949%,100%{filter:none}}@keyframes hv-7{0%,62.901%{filter:none}62.921%,63.276%{filter:brightness(0.95)}63.296%,63.795%{filter:brightness(0.88)}63.815%,64.170%{filter:brightness(0.95)}64.190%,100%{filter:none}}@keyframes hv-8{0%,77.758%{filter:none}77.778%,78.132%{filter:brightness(0.95)}78.152%,78.652%{filter:brightness(0.88)}78.672%,79.026%{filter:brightness(0.95)}79.046%,100%{filter:none}}@keyframes hv-9{0%,89.119%{filter:none}89.139%,89.493%{filter:brightness(0.95)}89.513%,90.012%{filter:brightness(0.88)}90.032%,90.387%{filter:brightness(0.95)}90.407%,100%{filter:none}}@keyframes hv-10{0%,91.116%{filter:none}91.136%,91.491%{filter:brightness(0.95)}91.511%,92.010%{filter:brightness(0.88)}92.030%,92.385%{filter:brightness(0.95)}92.405%,100%{filter:none}}[data-target="kanban-entry"]{animation:hv-0 var(--cycle) linear infinite both}[data-target="add-plugins"]{animation:hv-1 var(--cycle) linear infinite both}[data-target="send"]{animation:hv-2 var(--cycle) linear infinite both}[data-target="ws-plugins"]{animation:hv-3 var(--cycle) linear infinite both,hv-9 var(--cycle) linear infinite both}[data-target="card-oauth"]{animation:hv-4 var(--cycle) linear infinite both}[data-target="kanban-button"]{animation:hv-5 var(--cycle) linear infinite both}[data-target="mark-done"]{animation:hv-6 var(--cycle) linear infinite both}[data-target="link-pool"]{animation:hv-7 var(--cycle) linear infinite both}[data-target="card-gitpill"]{animation:hv-8 var(--cycle) linear infinite both}[data-target="search-input"]{animation:hv-10 var(--cycle) linear infinite both}.fo-0{animation:fo-0 var(--cycle) linear infinite both}@keyframes fo-0{0%{opacity:0}0.000%{opacity:0;animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}0.749%{opacity:1}3.620%{opacity:1;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}4.370%,100%{opacity:0}}.fo-0>*{animation:fo-0-c var(--cycle) linear infinite both}@keyframes fo-0-c{0%{opacity:0;transform:translateY(calc(var(--u) * 4))}0.187%{opacity:0;transform:translateY(calc(var(--u) * 4));animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}0.936%{opacity:1;transform:none}3.620%{opacity:1;transform:none;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}4.370%,100%{opacity:0;transform:none}}.fo-1{animation:fo-1 var(--cycle) linear infinite both}@keyframes fo-1{0%{opacity:0}6.866%{opacity:0;animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}7.615%{opacity:1}10.487%{opacity:1;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}11.236%,100%{opacity:0}}.fo-1>*{animation:fo-1-c var(--cycle) linear infinite both}@keyframes fo-1-c{0%{opacity:0;transform:translateY(calc(var(--u) * 4))}7.054%{opacity:0;transform:translateY(calc(var(--u) * 4));animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}7.803%{opacity:1;transform:none}10.487%{opacity:1;transform:none;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}11.236%,100%{opacity:0;transform:none}}.fo-2{animation:fo-2 var(--cycle) linear infinite both}@keyframes fo-2{0%{opacity:0}13.483%{opacity:0;animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}14.232%{opacity:1}20.350%{opacity:1;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}21.099%,100%{opacity:0}}.fo-2>*{animation:fo-2-c var(--cycle) linear infinite both}@keyframes fo-2-c{0%{opacity:0;transform:translateY(calc(var(--u) * 4))}13.670%{opacity:0;transform:translateY(calc(var(--u) * 4));animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}14.419%{opacity:1;transform:none}20.350%{opacity:1;transform:none;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}21.099%,100%{opacity:0;transform:none}}.fo-3{animation:fo-3 var(--cycle) linear infinite both}@keyframes fo-3{0%{opacity:0}23.596%{opacity:0;animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}24.345%{opacity:1}27.216%{opacity:1;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}27.965%,100%{opacity:0}}.fo-3>*{animation:fo-3-c var(--cycle) linear infinite both}@keyframes fo-3-c{0%{opacity:0;transform:translateY(calc(var(--u) * 4))}23.783%{opacity:0;transform:translateY(calc(var(--u) * 4));animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}24.532%{opacity:1;transform:none}27.216%{opacity:1;transform:none;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}27.965%,100%{opacity:0;transform:none}}.fo-4{animation:fo-4 var(--cycle) linear infinite both}@keyframes fo-4{0%{opacity:0}35.830%{opacity:0;animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}36.579%{opacity:1}39.451%{opacity:1;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}40.200%,100%{opacity:0}}.fo-4>*{animation:fo-4-c var(--cycle) linear infinite both}@keyframes fo-4-c{0%{opacity:0;transform:translateY(calc(var(--u) * 4))}36.017%{opacity:0;transform:translateY(calc(var(--u) * 4));animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}36.767%{opacity:1;transform:none}39.451%{opacity:1;transform:none;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}40.200%,100%{opacity:0;transform:none}}.fo-5{animation:fo-5 var(--cycle) linear infinite both}@keyframes fo-5{0%{opacity:0}44.444%{opacity:0;animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}45.194%{opacity:1}48.065%{opacity:1;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}48.814%,100%{opacity:0}}.fo-5>*{animation:fo-5-c var(--cycle) linear infinite both}@keyframes fo-5-c{0%{opacity:0;transform:translateY(calc(var(--u) * 4))}44.632%{opacity:0;transform:translateY(calc(var(--u) * 4));animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}45.381%{opacity:1;transform:none}48.065%{opacity:1;transform:none;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}48.814%,100%{opacity:0;transform:none}}.fo-6{animation:fo-6 var(--cycle) linear infinite both}@keyframes fo-6{0%{opacity:0}58.177%{opacity:0;animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}58.926%{opacity:1}61.798%{opacity:1;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}62.547%,100%{opacity:0}}.fo-6>*{animation:fo-6-c var(--cycle) linear infinite both}@keyframes fo-6-c{0%{opacity:0;transform:translateY(calc(var(--u) * 4))}58.365%{opacity:0;transform:translateY(calc(var(--u) * 4));animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}59.114%{opacity:1;transform:none}61.798%{opacity:1;transform:none;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}62.547%,100%{opacity:0;transform:none}}.fo-7{animation:fo-7 var(--cycle) linear infinite both}@keyframes fo-7{0%{opacity:0}72.035%{opacity:0;animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}72.784%{opacity:1}75.655%{opacity:1;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}76.404%,100%{opacity:0}}.fo-7>*{animation:fo-7-c var(--cycle) linear infinite both}@keyframes fo-7-c{0%{opacity:0;transform:translateY(calc(var(--u) * 4))}72.222%{opacity:0;transform:translateY(calc(var(--u) * 4));animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}72.971%{opacity:1;transform:none}75.655%{opacity:1;transform:none;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}76.404%,100%{opacity:0;transform:none}}.fo-8{animation:fo-8 var(--cycle) linear infinite both}@keyframes fo-8{0%{opacity:0}83.396%{opacity:0;animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}84.145%{opacity:1}87.016%{opacity:1;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}87.765%,100%{opacity:0}}.fo-8>*{animation:fo-8-c var(--cycle) linear infinite both}@keyframes fo-8-c{0%{opacity:0;transform:translateY(calc(var(--u) * 4))}83.583%{opacity:0;transform:translateY(calc(var(--u) * 4));animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}84.332%{opacity:1;transform:none}87.016%{opacity:1;transform:none;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}87.765%,100%{opacity:0;transform:none}}@keyframes pb-type{0%,30.212%{clip-path:inset(0 100% 0 0)}32.959%,100%{clip-path:inset(0 0 0 0)}}@keyframes kf-search-focus{0%,91.760%{width:calc(var(--u)*96);border-color:#cbd5e1}92.010%,100%{width:calc(var(--u)*114);border-color:var(--brand)}}@keyframes kf-search-type{0%,92.010%{clip-path:inset(0 100% 0 0)}94.007%,100%{clip-path:inset(0 0 0 0)}}</style></div><div class="feature-overlay fo-0" aria-hidden="true"><div class="feature-overlay-text">Dozens of sessions. Which ones need you?</div><div class="feature-overlay-pkg">@lukstei/dsh-client-kanban</div></div><div class="feature-overlay fo-1" aria-hidden="true"><div class="feature-overlay-text">Kanban keeps only what needs you</div></div><div class="feature-overlay fo-2 kf-legend-overlay" aria-hidden="true"><div class="feature-overlay-text">Colours show what needs you</div><div class="feature-overlay-legend"><div class="feature-overlay-legend-row"><span class="sb-dot is-alert"></span>Needs your permission</div><div class="feature-overlay-legend-row"><span class="sb-dot is-review"></span>In review, waiting for you</div><div class="feature-overlay-legend-row"><span class="sb-dot is-active"></span>Running</div><div class="feature-overlay-legend-row"><span class="sb-dot is-none"></span>Nothing to do</div></div></div><div class="feature-overlay fo-3" aria-hidden="true"><div class="feature-overlay-text">Start a task from any workspace</div></div><div class="feature-overlay fo-4" aria-hidden="true"><div class="feature-overlay-text">Open the board for the full picture</div></div><div class="feature-overlay fo-5" aria-hidden="true"><div class="feature-overlay-text">Review a session and mark it done</div></div><div class="feature-overlay fo-6" aria-hidden="true"><div class="feature-overlay-text">Agents attach PRs and tickets as links</div></div><div class="feature-overlay fo-7" aria-hidden="true"><div class="feature-overlay-text">Open finished sessions in &quot;Done&quot;</div></div><div class="feature-overlay fo-8" aria-hidden="true"><div class="feature-overlay-text">Find a specific session</div></div></figure><button class="play-overlay" type="button" aria-label="Play demo"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.2L12.4 8L5 12.8Z"></path></svg></button></div></article>
 <script>
 	const frame = document.querySelector(".frame");
 	const btn = document.querySelector(".pause-btn");
 	const icon = btn.querySelector("path");
-	let userPaused = false;
+	const overlay = document.querySelector(".play-overlay");
+	// Autoplaying looping motion is off when the OS asks for reduced motion; a tap still plays it.
+	let userPaused = matchMedia("(prefers-reduced-motion: reduce)").matches;
 	let inView = true;
+
+	if (userPaused) {
+		const cycleMs = parseFloat(getComputedStyle(document.querySelector(".window")).getPropertyValue("--cycle")) * 1000;
+		for (const a of document.getAnimations()) a.currentTime = cycleMs * Number(frame.dataset.poster);
+	}
 
 	const sync = () => {
 		const running = !userPaused && inView && !document.hidden;
 		frame.dataset.running = String(running);
+		overlay.hidden = !userPaused;
 		btn.setAttribute("aria-pressed", String(userPaused));
 		btn.setAttribute("aria-label", userPaused ? "Play demo" : "Pause demo");
 		icon.setAttribute("d", userPaused ? "M5 3.5L12 8L5 12.5Z" : "M5.5 3.5V12.5M10.5 3.5V12.5");
 	};
 
 	btn.addEventListener("click", () => { userPaused = !userPaused; sync(); });
+	overlay.addEventListener("click", () => { userPaused = false; sync(); });
 	document.addEventListener("visibilitychange", sync);
 	new IntersectionObserver(([e]) => { inView = e.isIntersecting; sync(); }, { threshold: 0.01 }).observe(frame);
 	sync();

@@ -126,7 +126,11 @@ export const FullBoard: Story = () => {
 					ok: true,
 					value: { items: [], hasMore: false },
 				})}
-				searchResultLimit={20}
+				searchSessionEvents={async () => ({
+					ok: true,
+					value: { items: [] },
+				})}
+				searchResultLimit={50}
 				renderPreview={() => null}
 				currentSessionId={selectedSessionId}
 				selectPanel={() => {}}

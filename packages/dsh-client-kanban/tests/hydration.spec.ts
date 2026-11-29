@@ -42,7 +42,7 @@ test("background hydration requests projections only for sidebar-relevant sessio
 		register: () => () => {},
 	});
 
-	ctx.provide("uiWorkspace", { openSession: () => {} });
+	ctx.provide("uiWorkspace", { openSession: () => {}, startSession: () => {} });
 	ctx.provide("sidebarRight", { openResource: () => {} });
 
 	const sActive = "s-active" as SessionId;
@@ -82,11 +82,18 @@ test("background hydration requests projections only for sidebar-relevant sessio
 		ok: true as const,
 		value: { items: [], hasMore: false },
 	});
+	const remoteSearchEvents = async () => ({
+		ok: true as const,
+		value: { items: [] },
+	});
 	ctx.provide("remote", {
 		$mount: async () => {
-			ctx.provide("remote.kanban", { search: remoteSearch });
+			ctx.provide("remote.kanban", {
+				search: remoteSearch,
+				searchEvents: remoteSearchEvents,
+			});
 		},
-		kanban: { search: remoteSearch },
+		kanban: { search: remoteSearch, searchEvents: remoteSearchEvents },
 		workspaceFiles: {},
 	});
 	ctx.provide("remote.workspaceFiles", {});

@@ -13,7 +13,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { searchRequestSchema } from "../search.ts";
 import type { KanbanLane, KanbanRecord } from "../types.ts";
 import { KanbanIcon } from "./KanbanIcon.tsx";
-import { KanbanSearchResults } from "./KanbanSearchResults.tsx";
+import {
+	type KanbanSearchEventMatch,
+	KanbanSearchResults,
+	type KanbanSessionMatches,
+} from "./KanbanSearchResults.tsx";
 import { KanbanSection } from "./KanbanSection.tsx";
 import {
 	getStoredKanbanWorkspace,
@@ -21,14 +25,27 @@ import {
 	isSessionEligibleForHydration,
 	isSessionInWorkspace,
 	setStoredKanbanWorkspace,
+	sortKanbanSearchHits,
 } from "./store.ts";
 import { useKanban, useStore } from "./use-kanban.ts";
+
+export interface KanbanSearchApi {
+	readonly searchSessions: TypertRemoteNamespaceMap["kanban"]["search"];
+	readonly searchSessionEvents: TypertRemoteNamespaceMap["kanban"]["searchEvents"];
+}
+
+const EMPTY_SEARCH_STORE: ObservableSnapshot<KanbanSearchApi | undefined> = {
+	getSnapshot: () => undefined,
+	subscribe: () => () => {},
+};
 
 export interface KanbanPaneInjected {
 	readonly sessionsList: ObservableSnapshot<SessionListState>;
 	readonly workspacesList: ObservableSnapshot<WorkspaceSnapshot>;
 	readonly sessionStatus: ObservableSnapshot<SessionStatusSnapshot>;
-	readonly searchSessions: TypertRemoteNamespaceMap["kanban"]["search"];
+	readonly searchSessions?: TypertRemoteNamespaceMap["kanban"]["search"];
+	readonly searchSessionEvents?: TypertRemoteNamespaceMap["kanban"]["searchEvents"];
+	readonly searchStore?: ObservableSnapshot<KanbanSearchApi | undefined>;
 	readonly searchResultLimit: number;
 	readonly currentSessionId?: SessionId;
 	readonly selectPanel: (id: string | null) => void;
@@ -64,7 +81,9 @@ export function KanbanPane({
 	sessionsList,
 	workspacesList,
 	sessionStatus,
-	searchSessions,
+	searchSessions: injectedSearchSessions,
+	searchSessionEvents: injectedSearchSessionEvents,
+	searchStore,
 	searchResultLimit,
 	renderPreview,
 	currentSessionId,
@@ -99,9 +118,22 @@ export function KanbanPane({
 				query: string;
 				scope: string;
 				workspaceId: WorkspaceId | "ungrouped" | undefined;
-				result: Awaited<ReturnType<KanbanPaneInjected["searchSessions"]>>;
+				result: Awaited<ReturnType<KanbanSearchApi["searchSessions"]>>;
 		  }
 	>({ status: "pending" });
+	const [eventSearch, setEventSearch] = useState<{
+		readonly query: string;
+		readonly sessionId: SessionId;
+		readonly items: readonly KanbanSearchEventMatch[];
+		readonly nextCursor?: string;
+		readonly error?: string;
+	} | null>(null);
+	const [loadMoreRequest, setLoadMoreRequest] = useState<{
+		readonly query: string;
+		readonly sessionId: SessionId;
+		readonly cursor: string;
+		readonly baseItems: readonly KanbanSearchEventMatch[];
+	} | null>(null);
 
 	useEffect(() => {
 		if (typeof window === "undefined") return;
@@ -127,6 +159,10 @@ export function KanbanPane({
 		setActiveDragSourceLane(undefined);
 	}, []);
 
+	const liveSearch = useStore(searchStore ?? EMPTY_SEARCH_STORE);
+	const searchSessions = injectedSearchSessions ?? liveSearch?.searchSessions;
+	const searchSessionEvents =
+		injectedSearchSessionEvents ?? liveSearch?.searchSessionEvents;
 	const board = useKanban(sessionsList, workspacesList, sessionStatus);
 	const listSnapshot = useStore(sessionsList);
 
@@ -265,7 +301,7 @@ export function KanbanPane({
 
 	useEffect(() => {
 		setSearchState({ status: "pending" });
-		if (query === "") return;
+		if (query === "" || searchSessions === undefined) return;
 		const controller = new AbortController();
 		const timer = setTimeout(() => {
 			const sessionIds = searchRequestSchema.shape.sessionIds.parse(
@@ -306,11 +342,12 @@ export function KanbanPane({
 				partitioned[lane].map((session) => [session.id, { session, lane }]),
 			),
 		);
-		// edge case: results keep the host's relevance rank, not lane order
-		return searchResult.value.items.flatMap((item) => {
-			const entry = byId.get(item.sessionId);
-			return entry === undefined ? [] : [{ ...entry, snippet: item.snippet }];
-		});
+		return sortKanbanSearchHits(
+			searchResult.value.items.flatMap((item) => {
+				const entry = byId.get(item.sessionId);
+				return entry === undefined ? [] : [{ ...entry, snippet: item.snippet }];
+			}),
+		);
 	}, [searchResult, partitioned]);
 
 	const [focusedId, setFocusedId] = useState<SessionId | undefined>();
@@ -323,6 +360,126 @@ export function KanbanPane({
 		const timer = setTimeout(() => setPreviewId(focusedHitId), 150);
 		return () => clearTimeout(timer);
 	}, [focusedHitId]);
+
+	useEffect(() => {
+		setLoadMoreRequest(null);
+		if (
+			query === "" ||
+			searchSessionEvents === undefined ||
+			previewId === undefined ||
+			previewId !== focusedHitId ||
+			searchResult === undefined ||
+			!searchResult.ok
+		) {
+			return;
+		}
+		const controller = new AbortController();
+		void searchSessionEvents(
+			{ query, sessionId: previewId },
+			controller.signal,
+		).then((result) => {
+			if (controller.signal.aborted) return;
+			if (result.ok) {
+				setEventSearch({
+					query,
+					sessionId: previewId,
+					items: result.value.items,
+					nextCursor: result.value.nextCursor,
+				});
+			} else {
+				setEventSearch({
+					query,
+					sessionId: previewId,
+					items: [],
+					error: result.error.message,
+				});
+			}
+		});
+		return () => {
+			controller.abort();
+		};
+	}, [query, previewId, focusedHitId, searchResult, searchSessionEvents]);
+
+	useEffect(() => {
+		if (
+			loadMoreRequest === null ||
+			searchSessionEvents === undefined ||
+			loadMoreRequest.query !== query ||
+			previewId === undefined ||
+			loadMoreRequest.sessionId !== previewId ||
+			previewId !== focusedHitId
+		) {
+			return;
+		}
+		const { cursor, baseItems } = loadMoreRequest;
+		const controller = new AbortController();
+		void searchSessionEvents(
+			{ query, sessionId: previewId, cursor },
+			controller.signal,
+		).then((result) => {
+			if (controller.signal.aborted) return;
+			setLoadMoreRequest(null);
+			if (result.ok) {
+				const seen = new Set(baseItems.map((item) => item.seq));
+				const appended = result.value.items.filter(
+					(item) => !seen.has(item.seq),
+				);
+				setEventSearch({
+					query,
+					sessionId: previewId,
+					items: [...baseItems, ...appended],
+					nextCursor: result.value.nextCursor,
+				});
+			} else {
+				setEventSearch({
+					query,
+					sessionId: previewId,
+					items: baseItems,
+					nextCursor: cursor,
+					error: result.error.message,
+				});
+			}
+		});
+		return () => {
+			controller.abort();
+		};
+	}, [loadMoreRequest, query, previewId, focusedHitId, searchSessionEvents]);
+
+	const activeEventSearch =
+		eventSearch !== null &&
+		eventSearch.query === query &&
+		eventSearch.sessionId === focusedHitId
+			? eventSearch
+			: undefined;
+
+	const sessionMatches: KanbanSessionMatches | undefined =
+		focusedHitId === undefined
+			? undefined
+			: {
+					loading: activeEventSearch === undefined,
+					loadingMore:
+						loadMoreRequest !== null &&
+						loadMoreRequest.query === query &&
+						loadMoreRequest.sessionId === focusedHitId,
+					items: activeEventSearch?.items ?? [],
+					hasMore: activeEventSearch?.nextCursor !== undefined,
+					error: activeEventSearch?.error,
+					onLoadMore: () => {
+						if (
+							activeEventSearch === undefined ||
+							activeEventSearch.nextCursor === undefined ||
+							loadMoreRequest !== null
+						) {
+							return;
+						}
+						setLoadMoreRequest({
+							query,
+							sessionId: activeEventSearch.sessionId,
+							cursor: activeEventSearch.nextCursor,
+							baseItems: activeEventSearch.items,
+						});
+					},
+				};
 
 	const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
 		if (query === "") return;
@@ -345,8 +502,9 @@ export function KanbanPane({
 		setFocusedId(searchHits[next].session.id);
 	};
 
+	const isSearching = query !== "" && searchSessions !== undefined;
 	let searchMessage = "";
-	if (query !== "") {
+	if (isSearching) {
 		if (searchResult === undefined) {
 			searchMessage = "Searching session contents…";
 		} else if (!searchResult.ok) {
@@ -504,17 +662,34 @@ export function KanbanPane({
 				>
 					Prepare task
 				</button>
-				<div className="dsh-kanban-search-box">
-					<input
-						type="search"
-						className="dsh-kanban-search-input"
-						placeholder="Search sessions..."
-						value={searchQuery}
-						onChange={(e) => setSearchQuery(e.target.value)}
-						onKeyDown={handleSearchKeyDown}
-						aria-label="Search sessions"
-					/>
-				</div>
+				{searchSessions !== undefined && (
+					<div className="dsh-kanban-search-box">
+						<svg
+							className="dsh-kanban-search-icon"
+							width="14"
+							height="14"
+							viewBox="0 0 16 16"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="1.5"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+							aria-hidden="true"
+						>
+							<circle cx="7" cy="7" r="4.5" />
+							<path d="M10.5 10.5L14 14" />
+						</svg>
+						<input
+							type="search"
+							className="dsh-kanban-search-input"
+							placeholder="Search sessions..."
+							value={searchQuery}
+							onChange={(e) => setSearchQuery(e.target.value)}
+							onKeyDown={handleSearchKeyDown}
+							aria-label="Search sessions"
+						/>
+					</div>
+				)}
 			</div>
 
 			{searchMessage && (
@@ -525,20 +700,24 @@ export function KanbanPane({
 
 			<div
 				className="dsh-kanban-scroll"
-				aria-busy={query !== "" && searchResult === undefined}
+				aria-busy={isSearching && searchResult === undefined}
 			>
-				{query !== "" ? (
+				{isSearching ? (
 					<KanbanSearchResults
 						hits={searchHits}
 						query={query}
 						focusedId={focusedHitId}
+						matches={sessionMatches}
 						preview={
 							previewId !== undefined && previewId === focusedHitId
 								? renderPreview(previewId)
 								: null
 						}
+						searching={searchResult === undefined}
+						hasError={searchResult !== undefined && !searchResult.ok}
 						onFocus={setFocusedId}
 						onOpen={selectSession}
+						onClear={() => setSearchQuery("")}
 					/>
 				) : (
 					<div className="dsh-kanban-board">

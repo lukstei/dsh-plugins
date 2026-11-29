@@ -239,6 +239,10 @@ test("both card surfaces use the same collected-link component", () => {
 			ok: true,
 			value: { items: [], hasMore: false },
 		}),
+		searchSessionEvents: async () => ({
+			ok: true,
+			value: { items: [] },
+		}),
 		searchResultLimit: 20,
 		startTask: async () => {},
 		prepareTask: async () => {},

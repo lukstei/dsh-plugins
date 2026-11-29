@@ -169,3 +169,20 @@ describe("in-flight slot close affordance", () => {
 		);
 	});
 });
+
+describe("search preview layout and read-only rules", () => {
+	it("hides the embedded composer seat inside the search preview", () => {
+		expect(rule(".dsh-kanban-preview-body [data-composer-seat]")).toContain(
+			"display: none",
+		);
+	});
+
+	it("uses hairline preview borders and tinted focus without thick left borders", () => {
+		expect(rule(".dsh-kanban-preview")).toContain(
+			"border: 0.5px solid var(--dsw-alias-border-l2, #e2e8f0)",
+		);
+		const focused = rule(".dsh-kanban-result.is-focused");
+		expect(focused).toContain("color-mix");
+		expect(focused).not.toContain("border-left: 3px");
+	});
+});

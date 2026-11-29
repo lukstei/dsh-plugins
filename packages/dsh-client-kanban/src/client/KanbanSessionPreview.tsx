@@ -1,13 +1,20 @@
 import type {
+	FactoryLocalComponentPropsOf,
 	PropsRenderFactories,
 	PropsRuntime,
 } from "@deepseek-ai/dsh-client-ui-slots";
+
+function FixedChatConversationView(
+	props: FactoryLocalComponentPropsOf<"conversation.content", "views">,
+) {
+	return <>{props.renderSlot("conversation.session", { view: "chat" })}</>;
+}
 
 /**
  * Purpose: Occupant of `kanban.preview`: the embedded read-only conversation of the scoped session.
  * Contract:
  * - Inputs: Session-scoped runtime hooks and the factory renderer.
- * - Outputs: The same `conversation.content` body split view shows in its overlays.
+ * - Outputs: The Chat view of `conversation.content` in embedded mode (composer hidden via preview styles).
  * - Throws / Errors: Never throws.
  */
 export function KanbanSessionPreview({
@@ -29,9 +36,13 @@ export function KanbanSessionPreview({
 	const hero = blank && (session.openState === "open" || summaryBlank === true);
 	const settling =
 		blank && session.openState === "loading" && summaryBlank !== true;
-	return renderFactorySlot("conversation.content", {
-		variant: "embedded",
-		phase: settling ? "settling" : hero ? "hero" : "active",
-		hero,
-	});
+	return renderFactorySlot(
+		"conversation.content",
+		{
+			variant: "embedded",
+			phase: settling ? "settling" : hero ? "hero" : "active",
+			hero,
+		},
+		{ slots: { views: FixedChatConversationView } },
+	);
 }

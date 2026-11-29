@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { Context } from "@deepseek-ai/cordis";
+import type { SessionBinding } from "@deepseek-ai/dsh-api-session-controller/client";
+import type {
+	DraftAttachmentId,
+	DraftInitializationOptions,
+	IConversation,
+	InputState,
+	SessionInput,
+} from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type { SessionEvent } from "@deepseek-ai/dsh-session";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { BUILTIN_LIMITS, CONFIG_GLOBAL, resolveLimits } from "../limits.ts";
@@ -37,6 +45,19 @@ interface Harness {
 	readonly replaced: { oldId: SessionId; newId: SessionId }[];
 	/** Raw command lines sent per session. */
 	readonly commands: { id: string; line: string }[];
+	/** Calls to `sourceInput.setDraft` in call order. */
+	readonly setDraftCalls: { id: string; text: string }[];
+	/** Calls to `conversation.input.requestDraftInitialization` in call order. */
+	readonly draftInitializations: {
+		id: string;
+		options: DraftInitializationOptions;
+	}[];
+	/** Composer notices surfaced via `notify`. */
+	readonly notices: { id: string; level: "info" | "error"; text: string }[];
+	readonly setInputState: (
+		id: string,
+		patch: Partial<Pick<InputState, "draft" | "phase" | "attachmentIds">>,
+	) => void;
 	/** Hold or drop client scopes for `ids`, exactly as the object layer does. */
 	readonly retain: (ids: readonly string[]) => void;
 	readonly release: (id: string) => void;
@@ -60,10 +81,33 @@ function setup(
 ): Harness {
 	const replaced: { oldId: SessionId; newId: SessionId }[] = [];
 	const commands: { id: string; line: string }[] = [];
+	const setDraftCalls: { id: string; text: string }[] = [];
+	const draftInitializations: {
+		id: string;
+		options: DraftInitializationOptions;
+	}[] = [];
+	const notices: { id: string; level: "info" | "error"; text: string }[] = [];
 	const listeners = new Map<string, Set<Listener>>();
 	const changes = new Map<string, Change>();
+	const scopes = new Map<string, Context>();
+	const scopeIds = new Map<Context, string>();
+	const bindings = new Map<string, SessionBinding>();
+	const inputStates = new Map<string, InputState>();
 	const listListeners = new Set<Listener>();
 	let ids: string[] = [];
+	const inputForId = (id: string): InputState => {
+		const existing = inputStates.get(id);
+		return existing === undefined
+			? {
+					draft: "",
+					phase: "plain",
+					attachmentIds: [],
+					draftRev: 0,
+					occurrences: [],
+					queue: [],
+				}
+			: existing;
+	};
 
 	const ringInjects: (() => Record<string, unknown>)[] = [];
 	const decorations: Harness["decorations"] = [];
@@ -101,11 +145,108 @@ function setup(
 			return () => {};
 		},
 	});
+	const sync = (): void => {
+		for (const listener of listListeners) listener();
+	};
+	const retain = (next: readonly string[]): void => {
+		const merged = new Set(ids);
+		for (const id of next) merged.add(id);
+		ids = [...merged];
+		for (const id of ids) {
+			if (listeners.has(id)) continue;
+			const set = new Set<Listener>();
+			listeners.set(id, set);
+			changes.set(id, { kind: "replace", entries: [] });
+			const scope = ctx.extend();
+			scopes.set(id, scope);
+			scopeIds.set(scope, id);
+			bindings.set(id, {
+				ctx: scope,
+				eventSource: {
+					getSnapshot: () => ({ change: changes.get(id) }),
+					subscribe: (listener: Listener) => {
+						set.add(listener);
+						return () => {
+							set.delete(listener);
+						};
+					},
+				},
+				// type-safe: test bindings only need ctx and eventSource for watcher + draft init
+			} as unknown as SessionBinding);
+		}
+		sync();
+	};
+	const release = (id: string): void => {
+		const scope = scopes.get(id);
+		if (scope !== undefined) scopeIds.delete(scope);
+		listeners.delete(id);
+		changes.delete(id);
+		scopes.delete(id);
+		bindings.delete(id);
+		ids = ids.filter((candidate) => candidate !== id);
+		sync();
+	};
+
 	ctx.provide("splitView", {
 		replaceSession: (oldId: SessionId, newId: SessionId) => {
 			replaced.push({ oldId, newId });
+			retain([newId]);
+			release(oldId);
 		},
 	});
+	const inputResolver = {
+		for: (actx: Context) => {
+			const id = scopeIds.get(actx);
+			if (id === undefined || scopes.get(id) !== actx) {
+				throw new Error(
+					"conversation.input.for requires a retained Session scope",
+				);
+			}
+			const sessionInput = {
+				state: {
+					getSnapshot: () => inputForId(id),
+				} satisfies Pick<SessionInput["state"], "getSnapshot">,
+				setDraft: (text: string) => {
+					setDraftCalls.push({ id, text });
+					const current = inputForId(id);
+					inputStates.set(id, { ...current, draft: text });
+				},
+				notify: (level: "info" | "error", text: string) => {
+					notices.push({ id, level, text });
+				},
+			} satisfies Pick<SessionInput, "setDraft" | "notify"> & {
+				readonly state: Pick<SessionInput["state"], "getSnapshot">;
+			};
+			// type-safe: test stub implements only the SessionInput surface read by this plugin
+			return sessionInput as unknown as SessionInput;
+		},
+		requestDraftInitialization: (
+			binding: SessionBinding,
+			options: DraftInitializationOptions,
+		) => {
+			const id = scopeIds.get(binding.ctx);
+			if (id === undefined || bindings.get(id) !== binding) {
+				throw new Error(
+					"conversation.input.requestDraftInitialization requires a retained Session binding",
+				);
+			}
+			draftInitializations.push({ id, options });
+			if (options.prompt !== undefined) {
+				const current = inputForId(id);
+				if (current.draft === "" || options.whenDraftExists === "replace") {
+					inputStates.set(id, { ...current, draft: options.prompt });
+				}
+			}
+			return "applied" as const;
+		},
+	} satisfies Pick<
+		IConversation["input"],
+		"for" | "requestDraftInitialization"
+	>;
+	ctx.provide("conversation", {
+		input: inputResolver,
+		// type-safe: test stub provides only `conversation.input` (`for` and `requestDraftInitialization`)
+	} as unknown as IConversation);
 	ctx.provide("sessions", {
 		using: async (
 			id: string,
@@ -132,42 +273,10 @@ function setup(
 				};
 			},
 		},
-		binding: (id: string) => {
-			const set = listeners.get(id);
-			if (set === undefined) return undefined;
-			return {
-				eventSource: {
-					getSnapshot: () => ({ change: changes.get(id) }),
-					subscribe: (listener: Listener) => {
-						set.add(listener);
-						return () => {
-							set.delete(listener);
-						};
-					},
-				},
-			};
-		},
+		scope: (id: string) => scopes.get(id),
+		binding: (id: string) => bindings.get(id),
 	});
 	plugin.apply(ctx);
-
-	const sync = (): void => {
-		for (const listener of listListeners) listener();
-	};
-	const retain = (next: readonly string[]): void => {
-		ids = [...next];
-		for (const id of ids) {
-			if (listeners.has(id)) continue;
-			listeners.set(id, new Set());
-			changes.set(id, { kind: "replace", entries: [] });
-		}
-		sync();
-	};
-	const release = (id: string): void => {
-		listeners.delete(id);
-		changes.delete(id);
-		ids = ids.filter((candidate) => candidate !== id);
-		sync();
-	};
 	const emit = (id: string, event: SessionEvent): void => {
 		const set = listeners.get(id);
 		changes.set(id, {
@@ -178,10 +287,30 @@ function setup(
 		for (const listener of set) listener();
 	};
 
+	const setInputState = (
+		id: string,
+		patch: Partial<Pick<InputState, "draft" | "phase" | "attachmentIds">>,
+	): void => {
+		const current = inputForId(id);
+		inputStates.set(id, {
+			...current,
+			draft: patch.draft === undefined ? current.draft : patch.draft,
+			phase: patch.phase === undefined ? current.phase : patch.phase,
+			attachmentIds:
+				patch.attachmentIds === undefined
+					? current.attachmentIds
+					: patch.attachmentIds,
+		});
+	};
+
 	return {
 		ctx,
 		replaced,
 		commands,
+		setDraftCalls,
+		draftInitializations,
+		notices,
+		setInputState,
 		retain,
 		release,
 		emit,
@@ -428,4 +557,135 @@ test("remote.dshAcp absorbs stream failures without unhandled rejections", async
 		process.off("unhandledRejection", onUnhandled);
 		await harness.ctx.fiber.dispose();
 	}
+});
+
+test("unsent plain draft, mentions, and quotes move from source to launched session", () => {
+	const harness = setup();
+	harness.retain([SOURCE]);
+	const draft =
+		"> quoted line\ncheck @src/index.ts and @[prev](dsh-session:123)";
+	harness.setInputState(SOURCE, { draft });
+
+	harness.emit(SOURCE, launchedEvent(LAUNCHED));
+
+	assert.deepEqual(harness.setDraftCalls, [{ id: SOURCE, text: "" }]);
+	assert.deepEqual(harness.draftInitializations, [
+		{
+			id: LAUNCHED,
+			options: { prompt: draft, whenDraftExists: "keep" },
+		},
+	]);
+	assert.deepEqual(harness.notices, []);
+});
+
+test("whitespace-only drafts are not carried over", () => {
+	const harness = setup();
+	harness.retain([SOURCE]);
+	harness.setInputState(SOURCE, { draft: "   \n\t  " });
+
+	harness.emit(SOURCE, launchedEvent(LAUNCHED));
+
+	assert.deepEqual(harness.setDraftCalls, []);
+	assert.deepEqual(harness.draftInitializations, []);
+	assert.deepEqual(harness.notices, []);
+});
+
+test("unconsumed /handoff command drafts are not carried over", () => {
+	for (const draft of [
+		"/handoff",
+		" /handoff",
+		"/handoff google/gemini-4",
+		"\t/handoff google/gemini-4",
+	]) {
+		const harness = setup();
+		harness.retain([SOURCE]);
+		harness.setInputState(SOURCE, { draft });
+
+		harness.emit(SOURCE, launchedEvent(LAUNCHED));
+
+		assert.deepEqual(harness.setDraftCalls, []);
+		assert.deepEqual(harness.draftInitializations, []);
+		assert.deepEqual(harness.notices, []);
+	}
+});
+
+test("non-plain submit phases are not carried over", () => {
+	for (const phase of [
+		"adjudicating",
+		"claimed",
+		"submitting",
+		"sending",
+	] as const) {
+		const harness = setup();
+		harness.retain([SOURCE]);
+		harness.setInputState(SOURCE, {
+			draft: "in flight text",
+			phase,
+			attachmentIds: ["att-1" as DraftAttachmentId],
+		});
+
+		harness.emit(SOURCE, launchedEvent(LAUNCHED));
+
+		assert.deepEqual(harness.setDraftCalls, []);
+		assert.deepEqual(harness.draftInitializations, []);
+		assert.deepEqual(harness.notices, []);
+	}
+});
+
+test("attachments are not carried over and trigger an info notice on the new session", () => {
+	const harness = setup();
+	harness.retain([SOURCE]);
+	harness.setInputState(SOURCE, {
+		draft: "explain this screenshot",
+		attachmentIds: ["att-1" as DraftAttachmentId],
+	});
+
+	harness.emit(SOURCE, launchedEvent(LAUNCHED));
+
+	assert.deepEqual(harness.setDraftCalls, [{ id: SOURCE, text: "" }]);
+	assert.deepEqual(harness.draftInitializations, [
+		{
+			id: LAUNCHED,
+			options: { prompt: "explain this screenshot", whenDraftExists: "keep" },
+		},
+	]);
+	assert.equal(harness.notices.length, 1);
+	assert.equal(harness.notices[0].id, LAUNCHED);
+	assert.equal(harness.notices[0].level, "info");
+	assert.match(harness.notices[0].text, /not carried over/i);
+});
+
+test("attachment-only drafts still notify on the new session without initializing empty text", () => {
+	const harness = setup();
+	harness.retain([SOURCE]);
+	harness.setInputState(SOURCE, {
+		draft: "",
+		attachmentIds: ["att-1" as DraftAttachmentId],
+	});
+
+	harness.emit(SOURCE, launchedEvent(LAUNCHED));
+
+	assert.deepEqual(harness.setDraftCalls, []);
+	assert.deepEqual(harness.draftInitializations, []);
+	assert.equal(harness.notices.length, 1);
+	assert.equal(harness.notices[0].id, LAUNCHED);
+	assert.equal(harness.notices[0].level, "info");
+});
+
+test("unconsumed /handoff draft with attachments still notifies without carrying /handoff text over", () => {
+	const harness = setup();
+	harness.retain([SOURCE]);
+	harness.setInputState(SOURCE, {
+		draft: " /handoff",
+		attachmentIds: ["att-1" as DraftAttachmentId],
+	});
+
+	harness.emit(SOURCE, launchedEvent(LAUNCHED));
+
+	assert.deepEqual(harness.setDraftCalls, []);
+	assert.deepEqual(harness.draftInitializations, []);
+	assert.equal(harness.notices.length, 1);
+	assert.equal(harness.notices[0].id, LAUNCHED);
+	assert.equal(harness.notices[0].level, "info");
+	assert.match(harness.notices[0].text, /not carried over/i);
 });

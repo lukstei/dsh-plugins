@@ -140,6 +140,10 @@ const renderSidebar = (wide: boolean) => {
 			ok: true,
 			value: { items: [], hasMore: false },
 		}),
+		searchSessionEvents: async () => ({
+			ok: true,
+			value: { items: [] },
+		}),
 		searchResultLimit: 20,
 		startTask: async () => {},
 		prepareTask: async () => {},
@@ -301,6 +305,10 @@ describe("InFlightSidebar closed split members", () => {
 			searchSessions: async () => ({
 				ok: true,
 				value: { items: [], hasMore: false },
+			}),
+			searchSessionEvents: async () => ({
+				ok: true,
+				value: { items: [] },
 			}),
 			searchResultLimit: 20,
 			startTask: async () => {},

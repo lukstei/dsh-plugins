@@ -1,6 +1,9 @@
 import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { WorkspaceId } from "@deepseek-ai/dsh-api-workspace-controller/client";
-import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session/client";
+import type {
+	SessionStatus,
+	SessionStatusSnapshot,
+} from "@deepseek-ai/dsh-client-ui-session/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { describe, expect, it } from "vitest";
 import {
@@ -21,8 +24,10 @@ import {
 	isSessionRelevantToSidebar,
 	isSessionVisibleInKanban,
 	RECENT_REVIEW_WINDOW_MS,
+	resolveKanbanStartSession,
 	setStoredKanbanWorkspace,
 	shouldSeedKanbanDraft,
+	sortKanbanSearchHits,
 	sortWorkspacesByRecency,
 } from "../src/client/store.ts";
 import {
@@ -1557,5 +1562,262 @@ describe("getKanbanSessionTitle", () => {
 			cwd: "/Users/dev/dsh-plugins",
 		};
 		expect(getKanbanSessionTitle(session, "Repo")).toBe("Task active");
+	});
+});
+
+describe("resolveKanbanStartSession", () => {
+	const ws1 = {
+		workspaceId: "ws-1" as WorkspaceId,
+		path: "/ws-1",
+		sessionIds: ["s-blank", "s-active"] as SessionId[],
+		title: "Workspace 1",
+		createdAt: "2026-01-01T00:00:00Z",
+		updatedAt: "2026-01-02T00:00:00Z",
+	};
+	const ws2 = {
+		workspaceId: "ws-2" as WorkspaceId,
+		path: "/ws-2",
+		sessionIds: ["s-recent"] as SessionId[],
+		title: "Workspace 2",
+		createdAt: "2026-01-01T00:00:00Z",
+		updatedAt: "2026-01-03T00:00:00Z",
+	};
+	const sBlank: SessionSummary = {
+		...mockSession("s-blank", false, true, "/ws-1"),
+		updatedAt: 1000,
+		projectionValues: {
+			kanban: { createdAt: 1000, links: [], sessionId: "s-blank" as SessionId },
+		},
+	};
+	const sActive: SessionSummary = {
+		...mockSession("s-active", false, false, "/ws-1"),
+		updatedAt: 2000,
+		projectionValues: {
+			kanban: {
+				createdAt: 2000,
+				links: [],
+				sessionId: "s-active" as SessionId,
+			},
+		},
+	};
+	const sRecent: SessionSummary = {
+		...mockSession("s-recent", false, false, "/ws-2"),
+		updatedAt: 5000,
+	};
+	const sessionsById: Record<SessionId, SessionSummary> = {
+		[sBlank.id]: sBlank,
+		[sActive.id]: sActive,
+		[sRecent.id]: sRecent,
+	};
+
+	it("passes through when sidebar mode is workspaces or explicit arguments are given", () => {
+		expect(
+			resolveKanbanStartSession({
+				sidebarMode: "workspaces",
+				hasArgs: false,
+				activePanelId: null,
+				activeSessionId: sActive.id,
+				sessionsById,
+				workspaces: [ws1, ws2],
+				storedWorkspaceId: null,
+			}),
+		).toEqual({ action: "passthrough" });
+
+		expect(
+			resolveKanbanStartSession({
+				sidebarMode: "kanban",
+				hasArgs: true,
+				activePanelId: "kanban",
+				activeSessionId: sActive.id,
+				sessionsById,
+				workspaces: [ws1, ws2],
+				storedWorkspaceId: null,
+			}),
+		).toEqual({ action: "passthrough" });
+	});
+
+	it("uses stored Kanban workspace when board panel is open, and falls back to current or recent workspace", () => {
+		expect(
+			resolveKanbanStartSession({
+				sidebarMode: "kanban",
+				hasArgs: false,
+				activePanelId: "kanban",
+				activeSessionId: sActive.id,
+				sessionsById,
+				workspaces: [ws1, ws2],
+				storedWorkspaceId: "ws-2",
+			}),
+		).toEqual({ action: "start", workspaceId: "ws-2" });
+
+		expect(
+			resolveKanbanStartSession({
+				sidebarMode: "kanban",
+				hasArgs: false,
+				activePanelId: "kanban",
+				activeSessionId: sActive.id,
+				sessionsById,
+				workspaces: [ws1, ws2],
+				storedWorkspaceId: "ungrouped",
+			}),
+		).toEqual({ action: "start", workspaceId: undefined });
+
+		expect(
+			resolveKanbanStartSession({
+				sidebarMode: "kanban",
+				hasArgs: false,
+				activePanelId: "kanban",
+				activeSessionId: undefined,
+				sessionsById,
+				workspaces: [ws1, ws2],
+				storedWorkspaceId: "missing-ws",
+			}),
+		).toEqual({ action: "start", workspaceId: "ws-2" });
+	});
+
+	it("resolves current session workspace over stored workspace when viewing a session", () => {
+		expect(
+			resolveKanbanStartSession({
+				sidebarMode: "kanban",
+				hasArgs: false,
+				activePanelId: null,
+				activeSessionId: sActive.id,
+				sessionsById,
+				workspaces: [ws1, ws2],
+				storedWorkspaceId: "ws-2",
+			}),
+		).toEqual({ action: "start", workspaceId: "ws-1" });
+	});
+
+	it("skips creation only when currently viewing an unstarted blank Kanban session", () => {
+		expect(
+			resolveKanbanStartSession({
+				sidebarMode: "kanban",
+				hasArgs: false,
+				activePanelId: null,
+				activeSessionId: sBlank.id,
+				sessionsById,
+				workspaces: [ws1, ws2],
+				storedWorkspaceId: null,
+			}),
+		).toEqual({ action: "skip" });
+
+		// Board open: still creates/opens instead of silently skipping
+		expect(
+			resolveKanbanStartSession({
+				sidebarMode: "kanban",
+				hasArgs: false,
+				activePanelId: "kanban",
+				activeSessionId: sBlank.id,
+				sessionsById,
+				workspaces: [ws1, ws2],
+				storedWorkspaceId: null,
+			}),
+		).toEqual({ action: "start", workspaceId: "ws-1" });
+
+		// Running first turn (blank still true): does not skip
+		const runningStatus: SessionStatusSnapshot = new Map<
+			SessionId,
+			SessionStatus
+		>([
+			[
+				sBlank.id,
+				{
+					running: true,
+					completionUnread: false,
+					pendingInteraction: undefined,
+				},
+			],
+		]);
+		expect(
+			resolveKanbanStartSession({
+				sidebarMode: "kanban",
+				hasArgs: false,
+				activePanelId: null,
+				activeSessionId: sBlank.id,
+				sessionsById,
+				workspaces: [ws1, ws2],
+				sessionStatus: runningStatus,
+				storedWorkspaceId: null,
+			}),
+		).toEqual({ action: "start", workspaceId: "ws-1" });
+
+		// Unmanaged blank session (no kanban projection): does not skip
+		const sUnmanaged = mockSession("s-unmanaged", false, true, "/ws-1");
+		expect(
+			resolveKanbanStartSession({
+				sidebarMode: "kanban",
+				hasArgs: false,
+				activePanelId: null,
+				activeSessionId: sUnmanaged.id,
+				sessionsById: { ...sessionsById, [sUnmanaged.id]: sUnmanaged },
+				workspaces: [ws1, ws2],
+				storedWorkspaceId: null,
+			}),
+		).toEqual({ action: "start", workspaceId: "ws-1" });
+
+		// Prepared task with prompt: does not skip
+		const sPrepared: SessionSummary = {
+			...sBlank,
+			id: "s-prepared" as SessionId,
+			projectionValues: {
+				kanban: {
+					createdAt: 1000,
+					links: [],
+					prompt: "Do something",
+					sessionId: "s-prepared" as SessionId,
+				},
+			},
+		};
+		expect(
+			resolveKanbanStartSession({
+				sidebarMode: "kanban",
+				hasArgs: false,
+				activePanelId: null,
+				activeSessionId: sPrepared.id,
+				sessionsById: { ...sessionsById, [sPrepared.id]: sPrepared },
+				workspaces: [ws1, ws2],
+				storedWorkspaceId: null,
+			}),
+		).toEqual({ action: "start", workspaceId: "ws-1" });
+	});
+});
+
+describe("sortKanbanSearchHits", () => {
+	it("sorts hits newest-first by session recency while preserving host order on ties", () => {
+		const older = { ...mockSession("older", false, false), updatedAt: 100 };
+		const newerByActivity: SessionSummary = {
+			...mockSession("newer-activity", false, false),
+			updatedAt: 200,
+			projectionValues: {
+				kanban: {
+					sessionId: "newer-activity" as SessionId,
+					createdAt: 100,
+					links: [],
+					lastActivityAt: 900,
+				},
+			},
+		};
+		const tiedFirst = {
+			...mockSession("tied-first", false, false),
+			updatedAt: 500,
+		};
+		const tiedSecond = {
+			...mockSession("tied-second", false, false),
+			updatedAt: 500,
+		};
+
+		const sorted = sortKanbanSearchHits([
+			{ session: older, snippet: "old" },
+			{ session: tiedFirst, snippet: "first" },
+			{ session: newerByActivity, snippet: "newest" },
+			{ session: tiedSecond, snippet: "second" },
+		]);
+
+		expect(sorted.map((hit) => hit.session.id)).toEqual([
+			"newer-activity",
+			"tied-first",
+			"tied-second",
+			"older",
+		]);
 	});
 });

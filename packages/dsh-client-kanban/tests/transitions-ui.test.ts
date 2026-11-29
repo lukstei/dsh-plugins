@@ -132,6 +132,10 @@ test.each([
 				ok: true,
 				value: { items: [], hasMore: false },
 			}),
+			searchSessionEvents: async () => ({
+				ok: true,
+				value: { items: [] },
+			}),
 			searchResultLimit: 20,
 			selectPanel: () => {},
 			selectSession: () => {},

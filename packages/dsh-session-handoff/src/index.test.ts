@@ -607,7 +607,7 @@ test("handoff launch creates the resumed session beside this one", async (t) => 
 	assert.match(await readFile(file, "utf8"), /^# Handoff — /);
 	assert.equal(harness.followups.length, 1);
 	assert.match(JSON.stringify(harness.followups[0]), /HANDOFF\.md/);
-	assert.match(JSON.stringify(harness.followups[0]), /Goal: /);
+	assert.match(JSON.stringify(harness.followups[0]), /\*\*Goal:\*\* /);
 	assert.equal(harness.kanban.length, 2);
 	assert.deepEqual(JSON.parse(harness.kanban[1].slice("/kanban ".length)), {
 		action: "add-link",
@@ -705,6 +705,22 @@ test("handoff launch fails loud when the created agent cannot be resolved", asyn
 		text: "Handoff failed: session/not-found",
 	});
 	assert.equal(harness.followups.length, 0);
+});
+
+test("handoffInstruction formats Goal, State, and Next as a Markdown list", () => {
+	assert.equal(
+		handoffInstruction(TARGET_ID, "/scratch/HANDOFF.md"),
+		[
+			`The handoff brief for session ${TARGET_ID} is at /scratch/HANDOFF.md.`,
+			"",
+			"Read that file now, then reply with a short Markdown summary in this exact structure and stop:",
+			"- **Goal:** <1-2 sentences>",
+			"- **State:** <1-2 sentences>",
+			"- **Next:** <1-2 sentences; if multiple options exist, list them as indented sub-bullets>",
+			"",
+			"Do not start the work until the user confirms the next action.",
+		].join("\n"),
+	);
 });
 
 test("launchedSessionId only reads the launch marker", () => {

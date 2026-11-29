@@ -12,7 +12,15 @@ import * as faviconPlugin from "../../dsh-client-favicon/src/client/index.tsx";
 
 afterEach(() => vi.unstubAllGlobals());
 
-test("client activation follows split slot declaration lifetimes", async () => {
+let cachedRuntime:
+	| {
+			SlotRegistry: typeof import("@deepseek-ai/dsh-client-ui-renderer/client")["SlotRegistry"];
+			clientPlugin: typeof import("../src/client/index.tsx");
+	  }
+	| undefined;
+
+async function loadClientRuntime() {
+	if (cachedRuntime) return cachedRuntime;
 	let SlotRegistry!: typeof import("@deepseek-ai/dsh-client-ui-renderer/client")["SlotRegistry"];
 	vi.stubGlobal("window", {
 		__ModuleLoader__: {
@@ -43,9 +51,14 @@ test("client activation follows split slot declaration lifetimes", async () => {
 			},
 		},
 	};
-
 	// @ts-expect-error Bundle output has no generated declaration file
 	await import("../dist/client.js");
+	cachedRuntime = { SlotRegistry, clientPlugin };
+	return cachedRuntime;
+}
+
+test("client activation follows split slot declaration lifetimes", async () => {
+	const { SlotRegistry, clientPlugin } = await loadClientRuntime();
 	expect(clientPlugin).toBeDefined();
 
 	const ctx = new Context();
@@ -154,12 +167,19 @@ test("client activation follows split slot declaration lifetimes", async () => {
 		ok: true,
 		value: { items: [], hasMore: false },
 	});
+	const remoteSearchEvents = async () => ({
+		ok: true,
+		value: { items: [] },
+	});
 	ctx.provide("remote", {
 		$mount: async () => {},
-		kanban: { search: remoteSearch },
+		kanban: { search: remoteSearch, searchEvents: remoteSearchEvents },
 		workspaceFiles: {},
 	});
-	ctx.provide("remote.kanban", { search: remoteSearch });
+	ctx.provide("remote.kanban", {
+		search: remoteSearch,
+		searchEvents: remoteSearchEvents,
+	});
 	const splitState = {
 		sessionIds: [] as SessionId[],
 		focusedSessionId: undefined as SessionId | undefined,
@@ -370,6 +390,12 @@ test("client activation follows split slot declaration lifetimes", async () => {
 	// In workspaces mode: sidebar.workspaces is unshadowed so native workspace browser remains 100% intact
 	expect(ctx.slots.entries("sidebar.workspaces")[0]).toBeUndefined();
 
+	// In workspaces mode: uiWorkspace.startSession passes straight through to native
+	startSessionMock.mockClear();
+	ctx.uiWorkspace.startSession();
+	expect(startSessionMock).toHaveBeenCalledTimes(1);
+	expect(splitViewMock.toggleSession).not.toHaveBeenCalled();
+
 	// Switch mode to "kanban": sidebar.workspaces is shadowed with priority -10, and top sidebar icon is hidden
 	ctx.sidebarMode.setMode("kanban");
 	const shadowedWorkspaces = ctx.slots.entries("sidebar.workspaces")[0];
@@ -399,6 +425,52 @@ test("client activation follows split slot declaration lifetimes", async () => {
 	await injected.startTask("ws-1");
 	expect(splitViewMock.toggleSession).toHaveBeenCalledWith("created-session-2");
 	expect(openSessionMock).not.toHaveBeenCalled();
+
+	// 2b. Native startSession in kanban mode: explicit args pass through, no-arg starts a Kanban task
+	startSessionMock.mockClear();
+	splitViewMock.toggleSession.mockClear();
+	ctx.uiWorkspace.startSession("ws-1" as never);
+	expect(startSessionMock).toHaveBeenCalledWith("ws-1", undefined);
+	ctx.uiWorkspace.startSession(undefined, { prompt: "prefill" });
+	expect(startSessionMock).toHaveBeenCalledWith(undefined, {
+		prompt: "prefill",
+	});
+	startSessionMock.mockClear();
+	ctx.uiWorkspace.startSession();
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(startSessionMock).not.toHaveBeenCalled();
+	expect(splitViewMock.toggleSession).toHaveBeenCalledWith("created-session-3");
+
+	// 2c. Blank Kanban session already active in main view: skip duplicate creation
+	activePanelId = null;
+	splitState.sessionIds = [];
+	splitState.focusedSessionId = undefined;
+	const blankKanban: SessionSummary = {
+		id: "blank-kanban" as SessionId,
+		displayTitle: "New Session",
+		running: false,
+		blank: true,
+		updatedAt: 1000,
+		retainedBy: { mainView: 1 },
+		projectionValues: {
+			kanban: {
+				links: [],
+				sessionId: "blank-kanban" as SessionId,
+				createdAt: 1000,
+			},
+		},
+	};
+	visibleSessions = [blankKanban];
+	splitViewMock.openSession.mockClear();
+	splitViewMock.toggleSession.mockClear();
+	ctx.uiWorkspace.startSession();
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(startSessionMock).not.toHaveBeenCalled();
+	expect(splitViewMock.openSession).not.toHaveBeenCalled();
+	expect(splitViewMock.toggleSession).not.toHaveBeenCalled();
+	splitState.sessionIds = [running.id, secondReview.id];
+	activePanelId = "split-view";
+	visibleSessions = [review];
 
 	// 3. markDone removes session from split view if present
 	await injected.markDone(running.id);
@@ -460,7 +532,14 @@ test("client activation follows split slot declaration lifetimes", async () => {
 	ctx.sidebarMode.setMode("workspaces");
 	expect(ctx.slots.entries("sidebar.workspaces")[0]).toBeUndefined();
 	expect(ctx.slots.entries("sidebar.panellist")[0]).toBeDefined();
+	const sidebarMode = ctx.sidebarMode;
 	await fiber.dispose();
+	// Original uiWorkspace.startSession is restored on disposal even if mode was kanban
+	sidebarMode.setMode("kanban");
+	startSessionMock.mockClear();
+	ctx.uiWorkspace.startSession();
+	expect(startSessionMock).toHaveBeenCalledTimes(1);
+	sidebarMode.setMode("workspaces");
 	expect(link.href).toBe(renderFaviconBadgeUri({ review: 0, running: 1 }));
 	expect(sessionListeners.size).toBe(1);
 	await favicon.dispose();
@@ -479,5 +558,120 @@ test("client activation follows split slot declaration lifetimes", async () => {
 	expect(ctx.slots.entries("split.subagent.status")).toHaveLength(1);
 	await reactivated.dispose();
 	removeSplit();
+	await registryFiber.dispose();
+});
+
+test("activates Kanban board and sidebar without remote.kanban and enables search lazily", async () => {
+	const { SlotRegistry, clientPlugin } = await loadClientRuntime();
+
+	const ctx = new Context();
+	const registryFiber = ctx.plugin(SlotRegistry);
+	await registryFiber.await();
+	ctx.slots.register(
+		{
+			name: "root",
+			children: {
+				"sidebar.panellist": { kind: "list", scope: "root" },
+				main: { kind: "keyed", scope: "root" },
+				"conversation.chat.commandview": { kind: "keyed", scope: "session" },
+				"sidebar.workspaces": {
+					kind: "single",
+					scope: "root",
+					inject: {
+						hooks: {
+							sectionScroller: (_standard, { useSectionScroller }) =>
+								useSectionScroller,
+						},
+					} satisfies SidebarSectionInjected,
+				},
+				"conversation.input.left": { kind: "list", scope: "session" },
+			},
+		},
+		(
+			_props: PropsRenderSlots<
+				| "sidebar.panellist"
+				| "main"
+				| "conversation.chat.commandview"
+				| "sidebar.workspaces"
+				| "conversation.input.left"
+			>,
+		) => null,
+	);
+	ctx.provide("uiWorkspace", { openSession: vi.fn(), startSession: vi.fn() });
+	ctx.provide("sessions", {
+		create: vi.fn(),
+		using: vi.fn(),
+		retain: vi.fn(),
+		refreshProjections: async () => {},
+		list: {
+			getSnapshot: () => ({
+				ids: [],
+				byId: {},
+				phase: "settled",
+				projectionsBySession: {},
+			}),
+			subscribe: () => () => {},
+		},
+	});
+	ctx.provide("workspaces", {
+		list: { getSnapshot: () => ({ items: [] }), subscribe: () => () => {} },
+	});
+	ctx.provide("uiSession", {
+		sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} },
+	});
+	ctx.provide("layout", {
+		selectPanel: () => {},
+		panelInfo: {
+			getSnapshot: () => ({ activePanelId: null }),
+			subscribe: () => () => {},
+		},
+	});
+
+	const fiber = ctx.plugin(clientPlugin);
+	await fiber.await();
+	expect(fiber.state).toBe(2);
+
+	const kanbanSlot = ctx.slots
+		.entries("main")
+		.find((slot) => slot.options.key === "kanban");
+	expect(kanbanSlot).toBeDefined();
+	// edge case: slot registry erases injected prop types
+	const injected = (
+		kanbanSlot as unknown as {
+			inject: () => {
+				searchStore?: {
+					getSnapshot: () => { searchSessions: unknown } | undefined;
+					subscribe: (listener: () => void) => () => void;
+				};
+			};
+		}
+	).inject();
+	expect(injected.searchStore?.getSnapshot()).toBeUndefined();
+
+	const onSearchChange = vi.fn();
+	const off = injected.searchStore?.subscribe(onSearchChange);
+	const remoteSearch = vi.fn();
+	const remoteSearchEvents = vi.fn();
+	const kanbanRemote = {
+		search: remoteSearch,
+		searchEvents: remoteSearchEvents,
+	};
+	const remoteMock: {
+		$mount: () => Promise<void>;
+		kanban?: typeof kanbanRemote;
+	} = {
+		$mount: async () => {
+			remoteMock.kanban = kanbanRemote;
+			ctx.provide("remote.kanban", kanbanRemote);
+		},
+	};
+	ctx.provide("remote", remoteMock);
+	await vi.waitFor(() => {
+		expect(injected.searchStore?.getSnapshot()).toBeDefined();
+	});
+	expect(onSearchChange).toHaveBeenCalled();
+	off?.();
+
+	await fiber.dispose();
 	await registryFiber.dispose();
 });

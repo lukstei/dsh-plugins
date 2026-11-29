@@ -1,7 +1,7 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type { ISessions } from "@deepseek-ai/dsh-api-session-controller/client";
 import type {} from "@deepseek-ai/dsh-client-ui-commands/client";
-import type {} from "@deepseek-ai/dsh-client-ui-conversation/client";
+import type { InputState } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type {} from "@deepseek-ai/dsh-client-ui-model-selection/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
@@ -18,7 +18,28 @@ export const inject = [
 	"slots",
 	"commandUi",
 	"modelDirectories",
+	"conversation",
 ];
+
+const ATTACHMENTS_DROPPED_NOTICE =
+	"Attached files or images from the previous session's draft were not carried over.";
+
+interface CarryoverDraft {
+	readonly prompt?: string;
+	readonly droppedAttachments: boolean;
+}
+
+function extractCarryoverDraft(state: InputState): CarryoverDraft | undefined {
+	if (state.phase !== "plain") return undefined;
+	const isHandoffDraft = /^\/handoff(?:\s|$)/u.test(state.draft.trimStart());
+	const hasText = state.draft.trim() !== "" && !isHandoffDraft;
+	const droppedAttachments = state.attachmentIds.length > 0;
+	if (!hasText && !droppedAttachments) return undefined;
+	return {
+		...(hasText ? { prompt: state.draft } : {}),
+		droppedAttachments,
+	};
+}
 
 /**
  * Open every session the Host reports as launched as a pane of its own. A slash
@@ -116,7 +137,32 @@ export function apply(ctx: Context): void {
 				if (entry.type !== "event") continue;
 				const launched = launchedSessionId(entry.event);
 				if (launched === undefined) continue;
+				const sourceScope = sessions.scope(id);
+				let carryover: CarryoverDraft | undefined;
+				if (sourceScope !== undefined) {
+					const sourceInput = ctx.conversation.input.for(sourceScope);
+					carryover = extractCarryoverDraft(sourceInput.state.getSnapshot());
+					if (carryover !== undefined && carryover.prompt !== undefined) {
+						sourceInput.setDraft("");
+					}
+				}
 				ctx.splitView.replaceSession(id, launched);
+				if (carryover !== undefined) {
+					const targetBinding = sessions.binding(launched);
+					if (targetBinding !== undefined) {
+						if (carryover.prompt !== undefined) {
+							ctx.conversation.input.requestDraftInitialization(targetBinding, {
+								prompt: carryover.prompt,
+								whenDraftExists: "keep",
+							});
+						}
+						if (carryover.droppedAttachments) {
+							ctx.conversation.input
+								.for(targetBinding.ctx)
+								.notify("info", ATTACHMENTS_DROPPED_NOTICE);
+						}
+					}
+				}
 				void markDone(id);
 				return;
 			}

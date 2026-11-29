@@ -17,8 +17,8 @@ description: "See only the sessions that need you: running ones and ones waiting
 - Also gives you a board with four lanes: To Do, Active, Review and Done. A session moves lanes by itself when it starts running, stops, or waits for your approval or an answer. The board is optional and is for planning and overview.
 - Lets you drag a stopped card to another lane, put it on hold, mark it done, reopen it, pin it, or remove it from the board.
 - Lets you prepare a task with a prompt now and start it later.
-- Searches the message text of the sessions on the board, with a preview of each hit.
-- Collects links (tickets, pull requests, other sessions) per session, which you open from a link icon on the card.
+- Searches the message text of the sessions on the board, ordered newest-first, with matching message excerpts and a read-only preview for the focused session.
+- Collects links (tickets, pull requests, other sessions) per session, which you open from the link icon on the sidebar row or on the card.
 
 ## How to use
 
@@ -36,6 +36,8 @@ description: "See only the sessions that need you: running ones and ones waiting
 | Where | Gesture | Result |
 |---|---|---|
 | Kanban sidebar header (Kanban title with badges) | click | Opens the board (`Open Kanban`) |
+| Native **New Session** button | click | While Kanban is open: starts a Kanban task in the current (or selected/most recent) workspace, or adds a pane in split view, unless you are already on an empty Kanban session |
+| Workspace | key `Cmd/Ctrl+N` | While Kanban is open: starts a Kanban task in the current (or selected/most recent) workspace, or adds a pane in split view, unless you are already on an empty Kanban session |
 | Kanban sidebar header, `✕` | click | Closes Kanban and returns the sidebar to the workspace list |
 | Header badges | hover | Tooltips: `N requiring attention`, `N in progress`, `N in review` |
 | Workspace group header | click | Opens the board filtered to that workspace |
@@ -86,11 +88,14 @@ The card footer shows a `Permission`, `Question` or `Stopped` pill for sessions 
 
 | Where | Gesture | Result |
 |---|---|---|
-| Search sessions... | type | After a short pause, replaces the board with matching sessions, a snippet each, and a preview |
+| Search sessions... | type | After a short pause, replaces the board with matching sessions ordered newest-first, a snippet each, and a preview with the session's matching messages |
 | Search sessions... | `Down` / `Up` | Moves the focus through results |
 | Search sessions... | `Enter` | Opens the focused session |
 | Search sessions... | `Esc` | Clears the search and shows the board |
 | Result row | double click | Opens the session |
+| Preview pane, `Matching messages` | click | Folds or unfolds the matching messages list above the preview |
+| Preview pane, matching message row | click | Expands or collapses the full matching excerpt |
+| Preview pane, `Show more matches` | click | Loads the next batch of matching messages for that session |
 
 :::
 
@@ -128,6 +133,7 @@ The other options are in the [package README](https://github.com/lukstei/dsh-plu
 ## Good to know
 
 - Only sessions started from Kanban or enabled with `/kanban` appear. Other sessions are not shown.
+- While the Kanban sidebar is open, the native **New Session** button and `Cmd/Ctrl+N` start a Kanban task instead of an unmanaged session (unless you are already viewing an empty Kanban session). Calls that specify a workspace or options keep the native behavior.
 - Done cards disappear from the board seven days after they were marked done unless pinned. The session is not deleted. Sending a message to a session clears its done, hold and review state.
 - Moving a card does not send a prompt, except To Do to Active, which sends the prepared prompt.
 - Model Experience: the agent only gets a `kanban_add_link` tool (in Kanban sessions) to save links. Its schema and a short instruction text add a few hundred characters of context. Nothing else is added.

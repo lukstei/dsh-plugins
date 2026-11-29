@@ -14,6 +14,7 @@ import type {
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { workspaceTitleOf } from "@deepseek-ai/dsh-util-workspace-path";
 import { type KanbanLane, type KanbanRecord, ONE_WEEK_MS } from "../types.ts";
+import type { SidebarViewMode } from "./sidebar-mode.ts";
 
 /**
  * Purpose: Determine whether a session belongs to the Kanban board and has not expired.
@@ -786,4 +787,103 @@ export function setStoredKanbanWorkspace(workspaceId: string): void {
 	} catch {
 		// ignore
 	}
+}
+
+export type KanbanStartSessionDecision =
+	| { readonly action: "passthrough" }
+	| { readonly action: "skip" }
+	| { readonly action: "start"; readonly workspaceId: WorkspaceId | undefined };
+
+export interface ResolveKanbanStartSessionInput {
+	readonly sidebarMode: SidebarViewMode;
+	readonly hasArgs: boolean;
+	readonly activePanelId: string | null;
+	readonly activeSessionId: SessionId | undefined;
+	readonly sessionsById: SessionListState["byId"];
+	readonly workspaces: readonly WorkspaceView[];
+	readonly sessionStatus?: SessionStatusSnapshot;
+	readonly storedWorkspaceId: string | null;
+}
+
+/**
+ * Purpose: Decide how a native uiWorkspace.startSession call should behave when Kanban is active.
+ * Contract:
+ * - Inputs: Sidebar mode, whether explicit arguments were passed, active panel/session, session/workspace maps, and stored Kanban workspace.
+ * - Outputs: "passthrough" for workspaces mode or calls with explicit args; "skip" when already viewing an unstarted blank Kanban session; otherwise "start" with the resolved workspaceId.
+ * - Throws / Errors: Never throws.
+ */
+export function resolveKanbanStartSession(
+	input: ResolveKanbanStartSessionInput,
+): KanbanStartSessionDecision {
+	if (input.sidebarMode !== "kanban" || input.hasArgs) {
+		return { action: "passthrough" };
+	}
+
+	const sessionSummary = input.activeSessionId
+		? input.sessionsById[input.activeSessionId]
+		: undefined;
+	const sessionWorkspaceId = sessionSummary
+		? input.workspaces.find((ws) => isSessionInWorkspace(sessionSummary, ws))
+				?.workspaceId
+		: undefined;
+	const recentWorkspaceId = sortWorkspacesByRecency(
+		input.workspaces,
+		input.sessionsById,
+	)[0]?.workspaceId;
+
+	let targetWorkspaceId: WorkspaceId | undefined;
+	if (input.activePanelId === "kanban") {
+		if (input.storedWorkspaceId === "ungrouped") {
+			targetWorkspaceId = undefined;
+		} else if (
+			input.storedWorkspaceId !== null &&
+			input.workspaces.some((ws) => ws.workspaceId === input.storedWorkspaceId)
+		) {
+			targetWorkspaceId = input.storedWorkspaceId as WorkspaceId;
+		} else {
+			targetWorkspaceId = sessionWorkspaceId ?? recentWorkspaceId;
+		}
+	} else {
+		targetWorkspaceId = sessionWorkspaceId ?? recentWorkspaceId;
+	}
+
+	if (input.activePanelId !== "kanban" && sessionSummary !== undefined) {
+		const record = sessionSummary.projectionValues?.kanban as
+			| KanbanRecord
+			| null
+			| undefined;
+		const isRunning = Boolean(
+			sessionSummary.running ||
+				input.sessionStatus?.get(sessionSummary.id)?.running,
+		);
+		if (
+			sessionSummary.blank &&
+			!isRunning &&
+			record !== null &&
+			record !== undefined &&
+			!record.prompt &&
+			record.heldAt === undefined &&
+			record.reviewAt === undefined &&
+			record.doneAt === undefined
+		) {
+			return { action: "skip" };
+		}
+	}
+
+	return { action: "start", workspaceId: targetWorkspaceId };
+}
+
+/**
+ * Purpose: Sort Kanban search hits newest-first by session recency, preserving input order on ties.
+ * Contract:
+ * - Inputs: Readonly array of search hit entries carrying a SessionSummary.
+ * - Outputs: New array sorted descending by getSessionRecency(hit.session).
+ * - Throws / Errors: Never throws.
+ */
+export function sortKanbanSearchHits<
+	T extends { readonly session: SessionSummary },
+>(hits: readonly T[]): T[] {
+	return [...hits].sort(
+		(a, b) => getSessionRecency(b.session) - getSessionRecency(a.session),
+	);
 }

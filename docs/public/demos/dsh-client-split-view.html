@@ -10,7 +10,7 @@
 	color-scheme: light;
 	--bg-page: #eef2f7;
 	--bg-card: #ffffff;
-	--chrome-bar: #1f2430;
+	--chrome-bar: #f1f3f6;
 	--dsh-bg: #ffffff;
 	--dsh-subtle: #f8fafc;
 	--dsh-bubble: #eaf1ff;
@@ -132,7 +132,6 @@ body {
 
 .window {
 	--u: calc(100cqw / 480);
-	--cycle: 7s;
 	position: absolute;
 	inset: calc(var(--u) * 18) calc(var(--u) * 16) calc(var(--u) * 14);
 	display: flex;
@@ -160,7 +159,7 @@ body {
 	align-items: center;
 	justify-content: space-between;
 	background: var(--chrome-bar);
-	color: #9ca3af;
+	color: #6b7280;
 	font-size: calc(var(--u) * 7.8);
 	flex-shrink: 0;
 }
@@ -196,8 +195,8 @@ body {
 	padding: calc(var(--u) * 2) calc(var(--u) * 10);
 	min-width: calc(var(--u) * 120);
 	border-radius: calc(var(--u) * 4);
-	background: rgba(255, 255, 255, 0.08);
-	color: #cbd5e1;
+	background: rgba(15, 23, 42, 0.06);
+	color: #4b5563;
 	font-size: calc(var(--u) * 7.5);
 }
 
@@ -720,8 +719,8 @@ body {
 	align-items: center;
 	gap: calc(var(--u) * 5);
 	border-radius: calc(var(--u) * 5) calc(var(--u) * 5) 0 0;
-	background: rgba(255, 255, 255, 0.07);
-	color: #9ca3af;
+	background: rgba(15, 23, 42, 0.06);
+	color: #6b7280;
 	font-size: calc(var(--u) * 7);
 	white-space: nowrap;
 }
@@ -796,15 +795,15 @@ body {
 	height: calc(var(--u) * 9);
 }
 
-/* Kanban board */
+/* Kanban board: sizes follow the plugin's desktop CSS (styles.ts), 1px real = 0.457u */
 .kanban-board {
 	flex: 1;
 	min-width: 0;
 	min-height: 0;
-	padding: calc(var(--u) * 8);
+	padding: calc(var(--u) * 5.5) calc(var(--u) * 6.4);
 	display: grid;
 	grid-template-columns: repeat(4, 1fr);
-	gap: calc(var(--u) * 6);
+	gap: calc(var(--u) * 7.3);
 	background: var(--dsh-subtle);
 }
 
@@ -812,28 +811,31 @@ body {
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
-	gap: calc(var(--u) * 5);
+	border: 1px solid #e5e7eb;
+	border-radius: calc(var(--u) * 2.7);
+	background: #f5f6f8;
 }
 
 .kanban-lane-head {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding: 0 calc(var(--u) * 2);
-	font-size: calc(var(--u) * 6.6);
+	padding: calc(var(--u) * 3.7) calc(var(--u) * 5.5);
+	font-size: calc(var(--u) * 5.5);
 	font-weight: 600;
-	letter-spacing: 0.04em;
+	letter-spacing: 0.03em;
 	text-transform: uppercase;
 	color: var(--text-muted);
 }
 
 .kanban-lane-count {
-	min-width: calc(var(--u) * 11);
-	padding: 0 calc(var(--u) * 3.5);
+	padding: calc(var(--u) * 0.5) calc(var(--u) * 2.7);
+	border: 1px solid #cbd5e1;
 	border-radius: 999px;
-	background: #e9edf3;
-	text-align: center;
+	background: #fff;
+	font-size: calc(var(--u) * 5);
 	letter-spacing: 0;
+	color: var(--text-secondary);
 }
 
 .kanban-lane-body {
@@ -841,35 +843,36 @@ body {
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
-	gap: calc(var(--u) * 5);
+	gap: calc(var(--u) * 3.7);
+	padding: calc(var(--u) * 3.7);
 }
 
 .kanban-card {
-	padding: calc(var(--u) * 6) calc(var(--u) * 7);
+	padding: calc(var(--u) * 4.6) calc(var(--u) * 5.5);
 	border: 1px solid #e2e8f0;
-	border-radius: calc(var(--u) * 5);
+	border-radius: calc(var(--u) * 2.7);
 	background: var(--dsh-bg);
-	box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 2.5) rgba(15, 23, 42, 0.06);
+	box-shadow: 0 calc(var(--u) * 0.5) calc(var(--u) * 1.4) rgba(0, 0, 0, 0.05);
 }
 
 .kanban-card.is-alert {
-	border-left: calc(var(--u) * 2.5) solid #ef4444;
+	border-left: calc(var(--u) * 1.4) solid #ef4444;
 }
 
 .kanban-card-title {
-	font-size: calc(var(--u) * 7.6);
+	font-size: calc(var(--u) * 6.4);
 	font-weight: 500;
-	line-height: 1.3;
+	line-height: calc(var(--u) * 9.1);
 	color: var(--text-primary);
 }
 
 .kanban-card-footer {
-	margin-top: calc(var(--u) * 5);
+	margin-top: calc(var(--u) * 1.8);
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: calc(var(--u) * 4);
-	font-size: calc(var(--u) * 6.4);
+	gap: calc(var(--u) * 3.7);
+	font-size: calc(var(--u) * 5);
 	color: var(--text-muted);
 }
 
@@ -877,25 +880,31 @@ body {
 .kanban-alert-pill {
 	display: inline-flex;
 	align-items: center;
-	gap: calc(var(--u) * 3);
-}
-
-.kanban-alert-pill {
-	padding: calc(var(--u) * 1) calc(var(--u) * 4);
-	border-radius: 999px;
-	background: var(--red-bg);
-	color: var(--red);
+	gap: calc(var(--u) * 1.8);
 	font-weight: 600;
 }
 
+.kanban-running {
+	color: #16a34a;
+}
+
+.kanban-alert-pill {
+	padding: calc(var(--u) * 0.5) calc(var(--u) * 2.7);
+	border: 1px solid rgba(239, 68, 68, 0.3);
+	border-radius: calc(var(--u) * 1.8);
+	background: rgba(239, 68, 68, 0.1);
+	color: var(--red);
+	font-size: calc(var(--u) * 4.6);
+}
+
 .kanban-dot {
-	width: calc(var(--u) * 4);
-	height: calc(var(--u) * 4);
+	width: calc(var(--u) * 2.7);
+	height: calc(var(--u) * 2.7);
 	border-radius: 50%;
 }
 
 .kanban-dot.running {
-	background: var(--amber);
+	background: #22c55e;
 }
 
 .kanban-dot.alert {
@@ -910,8 +919,8 @@ body {
 }
 
 .kanban-card-links svg {
-	width: calc(var(--u) * 7);
-	height: calc(var(--u) * 7);
+	width: calc(var(--u) * 5.5);
+	height: calc(var(--u) * 5.5);
 }
 
 /* macOS-style desktop notification banner (top-right of the window) */
@@ -973,20 +982,501 @@ body {
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.pause-btn {
-		display: none;
-	}
-	.frame[data-running] * {
-		animation: none;
-	}
-	.run-active {
-		display: none;
-	}
-	.run-done {
-		position: static;
-		opacity: 1;
-	}
+/* YouTube-style big play button over the frame while the demo is paused by the user or by reduced motion */
+.play-overlay {
+	position: absolute;
+	inset: 0 20px 20px;
+	z-index: 30;
+	display: grid;
+	place-items: center;
+	border: 0;
+	background: rgba(15, 23, 42, 0.08);
+	border-radius: 14px;
+	cursor: pointer;
+}
+
+.play-overlay[hidden] {
+	display: none;
+}
+
+.play-overlay svg {
+	width: 64px;
+	height: 64px;
+	padding: 18px 14px 18px 20px;
+	box-sizing: border-box;
+	border-radius: 999px;
+	background: rgba(15, 23, 42, 0.78);
+	color: #fff;
+	transition: transform 0.15s ease;
+}
+
+.play-overlay:hover svg {
+	transform: scale(1.08);
+}
+
+/* Feature announcement over the whole frame (DemoCard `overlay` slot); scenes keyframe the veil and its content per chapter. Never hidden for reduced motion (see AGENTS.md). */
+.feature-overlay {
+	--u: calc(100cqw / 480);
+	position: absolute;
+	inset: 0;
+	z-index: 20;
+	display: grid;
+	place-content: center;
+	justify-items: center;
+	gap: calc(var(--u) * 10);
+	padding: calc(var(--u) * 24);
+	background: rgba(248, 250, 252, 0.86);
+	backdrop-filter: blur(calc(var(--u) * 5));
+	opacity: 0;
+	pointer-events: none;
+}
+
+.feature-overlay-text {
+	font-size: calc(var(--u) * 20);
+	font-weight: 700;
+	line-height: 1.15;
+	letter-spacing: -0.025em;
+	text-align: center;
+	color: var(--text-primary);
+}
+
+.feature-overlay-pkg {
+	margin-top: calc(var(--u) * 6);
+	font-family: ui-monospace, Menlo, monospace;
+	font-size: calc(var(--u) * 11);
+	font-weight: 500;
+	color: var(--brand);
+}
+
+.feature-overlay-legend {
+	display: grid;
+	gap: calc(var(--u) * 5);
+	padding: calc(var(--u) * 10) calc(var(--u) * 14);
+	border-radius: calc(var(--u) * 6);
+	background: #fff;
+	box-shadow: 0 calc(var(--u) * 2) calc(var(--u) * 10) rgba(15, 23, 42, 0.15);
+}
+
+.feature-overlay-legend-row {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 6);
+	font-size: calc(var(--u) * 8);
+	font-weight: 600;
+	color: var(--text-primary);
+}
+
+.feature-overlay-legend-row .sb-dot {
+	margin: 0;
+}
+
+:root {
+	--sb-green: #22c55e;
+	--sb-amber: #f59e0b;
+	--sb-red: #ef4444;
+}
+
+/* ---------- sidebar ---------- */
+.sb-sidebar {
+	height: 100%;
+	padding: calc(var(--u) * 7) calc(var(--u) * 6);
+	background: #f9fafb;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+/* the native list overflows on purpose: clip it, never squash the rows above */
+.sb-sidebar > * {
+	flex-shrink: 0;
+}
+
+.sb-brand {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 3);
+	height: calc(var(--u) * 12);
+	margin-bottom: calc(var(--u) * 6);
+}
+
+.sb-brand .rail-logo {
+	width: calc(var(--u) * 12);
+	height: calc(var(--u) * 12);
+	color: #111827;
+}
+
+.sb-wordmark {
+	font-size: calc(var(--u) * 8.4);
+	font-weight: 700;
+	letter-spacing: -0.02em;
+}
+
+.sb-tag {
+	padding: 0 calc(var(--u) * 2);
+	background: #111827;
+	color: #fff;
+	font-size: calc(var(--u) * 3.6);
+	font-weight: 700;
+	letter-spacing: 0.04em;
+}
+
+.sb-new {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: calc(var(--u) * 3);
+	height: calc(var(--u) * 17);
+	border: 1px solid var(--dsh-border);
+	border-radius: calc(var(--u) * 4);
+	background: #fff;
+	font-size: calc(var(--u) * 6.6);
+}
+
+.sb-new svg,
+.sb-nav-item svg,
+.sb-group-row svg {
+	width: calc(var(--u) * 7);
+	height: calc(var(--u) * 7);
+	flex-shrink: 0;
+}
+
+.sb-nav {
+	margin-top: calc(var(--u) * 6);
+}
+
+.sb-nav-item {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 3.4);
+	height: calc(var(--u) * 15.5);
+	padding: 0 calc(var(--u) * 3);
+}
+
+.sb-ws-head {
+	margin-top: calc(var(--u) * 8);
+	height: calc(var(--u) * 15.5);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0 calc(var(--u) * 3);
+	color: var(--text-dim);
+}
+
+.sb-ws-head-icons {
+	display: flex;
+	gap: calc(var(--u) * 4);
+	color: var(--text-muted);
+}
+
+.sb-ws-head-icons svg {
+	width: calc(var(--u) * 6.4);
+	height: calc(var(--u) * 6.4);
+}
+
+.sb-group-row {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 3.4);
+	height: calc(var(--u) * 15.5);
+	padding: 0 calc(var(--u) * 3);
+}
+
+.sb-group-row.is-open svg {
+	color: var(--brand);
+}
+
+.sb-group-row svg {
+	color: var(--text-muted);
+}
+
+.sb-group-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sb-row {
+	display: flex;
+	align-items: center;
+	height: calc(var(--u) * 15.5);
+	padding: 0 calc(var(--u) * 3) 0 calc(var(--u) * 13.4);
+	gap: calc(var(--u) * 3);
+	border-radius: calc(var(--u) * 3.5);
+}
+
+.sb-row.is-flat {
+	padding-left: calc(var(--u) * 3);
+	margin-right: calc(var(--u) * 2);
+	gap: 0;
+}
+
+/* dot sits in the icon column (centred under the folder icon), title starts at the nav text x (reference 06) */
+.sb-row.is-flat .sb-dot {
+	margin: 0 calc(var(--u) * 5.1) 0 calc(var(--u) * 2.4);
+}
+
+.sb-row.is-current {
+	background: #eceef1;
+}
+
+.sb-row-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sb-row-age {
+	flex-shrink: 0;
+	font-size: calc(var(--u) * 4.6);
+	color: var(--text-dim);
+}
+
+.sb-more-link {
+	height: calc(var(--u) * 11);
+	padding-left: calc(var(--u) * 13);
+	display: flex;
+	align-items: center;
+	color: var(--text-dim);
+}
+
+.kf-native-list {
+	display: flex;
+	flex-direction: column;
+}
+
+/* Badges (match the plugin: red alerts, green running, orange review) */
+.sb-badges {
+	display: inline-flex;
+	gap: calc(var(--u) * 2.2);
+}
+
+.sb-badge {
+	min-width: calc(var(--u) * 7);
+	height: calc(var(--u) * 7);
+	padding: 0 calc(var(--u) * 2);
+	display: inline-grid;
+	place-items: center;
+	border-radius: 999px;
+	color: #fff;
+	font-size: calc(var(--u) * 4.6);
+	font-weight: 700;
+	line-height: 1;
+}
+
+.sb-badge.is-alert {
+	background: var(--sb-red);
+}
+.sb-badge.is-active {
+	background: #22c55e;
+}
+.sb-badge.is-review {
+	background: var(--sb-amber);
+}
+
+/* Status dots */
+.sb-dot {
+	width: calc(var(--u) * 2.9);
+	height: calc(var(--u) * 2.9);
+	border-radius: 50%;
+	background: #cbd5e1;
+	flex-shrink: 0;
+}
+.sb-dot.is-active {
+	background: var(--sb-green);
+}
+.sb-dot.is-review {
+	background: var(--sb-amber);
+}
+.sb-dot.is-alert {
+	background: var(--sb-red);
+}
+.sb-dot.is-done {
+	background: #94a3b8;
+}
+.sb-dot.is-todo,
+.sb-dot.is-none {
+	background: #cbd5e1;
+}
+
+/* Session links: icon before the row title and its menu (anchored under the row) */
+.sb-row-link {
+	display: grid;
+	width: calc(var(--u) * 6);
+	place-items: center start;
+	color: var(--text-muted);
+	flex-shrink: 0;
+}
+
+.sb-row-link svg {
+	width: calc(var(--u) * 4.8);
+	height: calc(var(--u) * 4.8);
+}
+
+/* Prompt bar: sizes measured from references 04-06 */
+.pb {
+	position: relative;
+	margin: 0 calc(var(--u) * 30) calc(var(--u) * 12);
+	padding: calc(var(--u) * 14.8) calc(var(--u) * 3.2) calc(var(--u) * 3.2);
+	border: 1px solid var(--dsh-border);
+	border-radius: calc(var(--u) * 8);
+	background: #fff;
+	box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 5) rgba(15, 23, 42, 0.05);
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--u) * 18.4);
+}
+
+.pb-input {
+	position: relative;
+	height: calc(var(--u) * 8);
+	margin-left: calc(var(--u) * 9.5);
+	font-size: calc(var(--u) * 6.4);
+	white-space: nowrap;
+}
+
+.pb-ph {
+	position: absolute;
+	left: 0;
+	top: 0;
+	color: var(--text-dim);
+}
+
+.pb-typed {
+	position: absolute;
+	left: 0;
+	top: 0;
+}
+
+.pb-typed-text {
+	display: block;
+	animation: pb-type var(--cycle) steps(38, end) infinite both;
+}
+
+.pb-bar {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 6.5);
+	color: var(--text-muted);
+	font-size: calc(var(--u) * 6);
+	white-space: nowrap;
+}
+
+.pb-plus {
+	width: calc(var(--u) * 14);
+	height: calc(var(--u) * 14);
+	display: grid;
+	place-items: center;
+	flex-shrink: 0;
+	border-radius: 50%;
+	background: #f1f3f5;
+	color: var(--text-primary);
+}
+
+.pb-plus svg,
+.pb-sel svg,
+.pb-model svg {
+	width: calc(var(--u) * 6);
+	height: calc(var(--u) * 6);
+}
+
+.pb-sel,
+.pb-model {
+	display: inline-flex;
+	align-items: center;
+	gap: calc(var(--u) * 1.5);
+	padding: 0 calc(var(--u) * 2.8);
+}
+
+.pb-sel,
+.pb-model {
+	color: var(--text-secondary);
+}
+
+.pb-model em {
+	font-style: normal;
+	color: var(--text-dim);
+}
+
+.pb-spacer {
+	flex: 1;
+}
+
+.pb-send {
+	position: relative;
+	width: calc(var(--u) * 15.6);
+	height: calc(var(--u) * 15.6);
+	display: grid;
+	place-items: center;
+	border-radius: 50%;
+	background: #a9c1fb;
+	color: #fff;
+	font-size: calc(var(--u) * 7.5);
+	font-weight: 700;
+	flex-shrink: 0;
+}
+
+.pb-send.is-stop {
+	background: var(--brand);
+}
+
+.pb-send.is-stop i {
+	width: calc(var(--u) * 4.6);
+	height: calc(var(--u) * 4.6);
+	border-radius: calc(var(--u) * 1);
+	background: #fff;
+}
+
+.pb-send-fill {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	border-radius: 50%;
+	background: var(--brand);
+}
+
+.crumb {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 3.5);
+	white-space: nowrap;
+	font-size: calc(var(--u) * 6.4);
+}
+
+.crumb-ws,
+.crumb-sep {
+	color: var(--text-muted);
+}
+
+.crumb-title {
+	font-weight: 500;
+}
+
+.ptr-cursor {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 20;
+	width: calc(var(--u) * 11);
+	height: calc(var(--u) * 11);
+	margin: calc(var(--u) * -2.2) 0 0 calc(var(--u) * -2.2);
+	filter: drop-shadow(
+		0 calc(var(--u) * 1) calc(var(--u) * 1.5) rgba(0, 0, 0, 0.3)
+	);
+}
+
+.ptr-ripple {
+	position: absolute;
+	z-index: 19;
+	width: calc(var(--u) * 14);
+	height: calc(var(--u) * 14);
+	margin: calc(var(--u) * -7) 0 0 calc(var(--u) * -7);
+	border-radius: 50%;
+	background: rgba(37, 99, 235, 0.22);
+	border: calc(var(--u) * 1) solid rgba(37, 99, 235, 0.55);
 }
 
 /* Compact pane header & composer sizing for 50% split zero-overflow */
@@ -1516,65 +2006,6 @@ body {
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.sv-pane-2,
-	.rail-dot.p1,
-	.rail-dot.p2,
-	.title-dot.p1,
-	.title-dot.p2,
-	.user-bubble.p1,
-	.user-bubble.p2,
-	.run-active.p1,
-	.run-active.p2,
-	.run-done.p1,
-	.run-done.p2,
-	.assistant-copy.p1,
-	.assistant-copy.p2,
-	.sv-file-chip,
-	.sv-file-overlay,
-	.sv-max-btn,
-	.sv-cursor {
-		animation: none;
-	}
-	.sv-pane-2 {
-		width: 50%;
-		opacity: 1;
-		border-left: 1px solid var(--dsh-border);
-	}
-	.sv-file-overlay,
-	.user-bubble.p1,
-	.user-bubble.p2,
-	.assistant-copy.p1,
-	.assistant-copy.p2 {
-		opacity: 1;
-		transform: none;
-	}
-	.run-active.p1,
-	.run-active.p2 {
-		display: none;
-	}
-	.run-done.p1,
-	.run-done.p2 {
-		position: static;
-		opacity: 1;
-	}
-	.sv-cursor {
-		display: none;
-	}
-	.sv-max-btn {
-		background: transparent;
-		border-color: transparent;
-		color: var(--text-muted);
-	}
-	.rail-dot.p1,
-	.rail-dot.p2,
-	.title-dot.p1,
-	.title-dot.p2 {
-		background: #cbd5e1;
-		transform: none;
-	}
-}
-
 html.embed body {
 	min-height: 0;
 	padding: 0;
@@ -1600,6 +2031,9 @@ html.embed .frame {
 	background: transparent;
 	overflow: visible;
 }
+html.embed .play-overlay {
+	inset: 0;
+}
 html.embed .window {
 	box-shadow: 0 2px 12px rgba(15, 23, 42, 0.14);
 }
@@ -1611,23 +2045,32 @@ html.embed .pause-btn {
 </style>
 </head>
 <body>
-<article class="card"><header class="copy"><h1>Run parallel sessions side by side in Split View</h1><p>View multiple coding agents in equal columns, preview files or related sessions inside any pane, and maximize on demand.</p></header><div class="media"><button class="pause-btn" type="button" aria-label="Pause demo" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5V12.5M10.5 3.5V12.5"></path></svg></button><figure class="frame" data-running="true" aria-label="Animated preview of DeepSeek Harness Split View showing two sessions running side by side, opening an in-pane ARCHITECTURE.md Markdown overlay, maximizing Pane 1 to full width, and restoring the 50/50 split."><div class="window" aria-hidden="true" style="--cycle:12s"><div class="browser-bar"><div class="browser-left"><div class="traffic"><span></span><span></span><span></span></div></div></div><div class="app"><aside class="rail"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg><div class="rail-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 5.2v5.6M5.2 8h5.6"></path></svg></div><div class="rail-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg></div><div class="rail-icon active"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M6.2 2.5v11M9.8 2.5v11"></path></svg></div><div class="rail-dots"><span class="rail-dot p1"></span><span class="rail-dot p2"></span><span class="rail-dot"></span></div></aside><div class="panes"><section class="pane sv-pane-1"><header class="pane-header"><div class="pane-title"><span class="title-dot p1"></span><span class="title-ws">client-plugins</span><span class="title-sep">/</span><span class="title-name">Refactor auth middleware</span></div><div class="pane-actions"><span class="sv-max-anchor"><span class="pane-action-btn sv-max-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M9.5 3.5h3v3M6.5 12.5h-3v-3M12.5 3.5L9 7M3.5 12.5L7 9"></path></svg></span><svg aria-hidden="true" class="sv-cursor sv-max-cursor" viewBox="0 0 18 18"><path d="M3.2 2.2 L3.2 14.2 L6.6 11.1 L9.2 16 L11.2 15 L8.6 10.1 L13.4 9.7 Z" fill="#111827" stroke="#ffffff" stroke-width="1.4" stroke-linejoin="round"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 11.5l7-7M7 4.5h4.5V9"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"></path></svg></span></div></header><div class="pane-viewport"><div class="pane-main"><div class="chat-body"><div class="user-bubble p1">Summarize the token flow from ARCHITECTURE.md.</div><div class="run-line"><span class="run-active p1"><span class="spinner"></span>Running tools...</span><span class="run-done p1">Completed in 1s ⌄</span></div><div class="assistant-copy p1">Requests verify JWT signatures at the edge before <code>authMiddleware()</code> attaches the session — see <span class="sv-chip-anchor"><span class="sv-file-chip">ARCHITECTURE.md</span><svg aria-hidden="true" class="sv-cursor sv-chip-cursor" viewBox="0 0 18 18"><path d="M3.2 2.2 L3.2 14.2 L6.6 11.1 L9.2 16 L11.2 15 L8.6 10.1 L13.4 9.7 Z" fill="#111827" stroke="#ffffff" stroke-width="1.4" stroke-linejoin="round"></path></svg></span>.</div></div><div class="review-overlay sv-file-overlay"><div class="review-subhead"><span>ARCHITECTURE.md</span><span>×</span></div><div class="sv-markdown"><h2>Token Flow</h2><p>Requests authenticate once at the edge and pass verified session context downstream:</p><ul><li><code>verifyToken()</code> validates JWT signature and expiry</li><li><code>sessionStore</code> hydrates workspace permissions</li><li><code>authMiddleware()</code> attaches identity to each request</li></ul></div></div></div><div class="composer-dock"><div class="todo-bar"><span><strong>To-dos</strong>  2 completed</span><span>⌄</span></div><div class="composer"><div class="composer-placeholder">Message or run a task, / commands, @ files</div><div class="composer-foot"><span class="composer-left">+  Workspace Write ⌄</span><span class="composer-model">DeepSeek-V4.1-Flash <span class="composer-send">↑</span></span></div></div></div></div></section><section class="pane sv-pane-2"><header class="pane-header"><div class="pane-title"><span class="title-dot p2"></span><span class="title-ws">backend-service</span><span class="title-sep">/</span><span class="title-name">Fix pool leak</span></div><div class="pane-actions"><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M9.5 3.5h3v3M6.5 12.5h-3v-3M12.5 3.5L9 7M3.5 12.5L7 9"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 11.5l7-7M7 4.5h4.5V9"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"></path></svg></span></div></header><div class="pane-viewport"><div class="pane-main"><div class="chat-body"><div class="user-bubble p2">Cancelled queries leak a pooled connection on timeout.</div><div class="run-line"><span class="run-active p2"><span class="spinner"></span>Running tools...</span><span class="run-done p2">Completed in 2s ⌄</span></div><div class="assistant-copy p2">Moved <code>release()</code> into a <code>finally</code> block so cancelled queries return connections.</div></div></div><div class="composer-dock"><div class="todo-bar"><span><strong>To-dos</strong>  2 completed</span><span>⌄</span></div><div class="composer"><div class="composer-placeholder">Message or run a task, / commands, @ files</div><div class="composer-foot"><span class="composer-left">+  Workspace Write ⌄</span><span class="composer-model">DeepSeek-V4.1-Flash <span class="composer-send">↑</span></span></div></div></div></div></section></div></div></div></figure></div></article>
+<article class="card"><header class="copy"><h1>Run parallel sessions side by side in Split View</h1><p>View multiple coding agents in equal columns, preview files or related sessions inside any pane, and maximize on demand.</p></header><div class="media"><button class="pause-btn" type="button" aria-label="Pause demo" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5V12.5M10.5 3.5V12.5"></path></svg></button><figure class="frame" data-running="true" data-poster="0.85" aria-label="Animated preview of DeepSeek Harness Split View showing two sessions running side by side, opening an in-pane ARCHITECTURE.md Markdown overlay, maximizing Pane 1 to full width, and restoring the 50/50 split." style="--cycle:12s"><div class="window" aria-hidden="true"><div class="browser-bar"><div class="browser-left"><div class="traffic"><span></span><span></span><span></span></div></div></div><div class="app"><aside class="rail"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg><div class="rail-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 5.2v5.6M5.2 8h5.6"></path></svg></div><div class="rail-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg></div><div class="rail-icon active"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M6.2 2.5v11M9.8 2.5v11"></path></svg></div><div class="rail-dots"><span class="rail-dot p1"></span><span class="rail-dot p2"></span><span class="rail-dot"></span></div></aside><div class="panes"><section class="pane sv-pane-1"><header class="pane-header"><div class="pane-title"><span class="title-dot p1"></span><span class="title-ws">client-plugins</span><span class="title-sep">/</span><span class="title-name">Refactor auth middleware</span></div><div class="pane-actions"><span class="sv-max-anchor"><span class="pane-action-btn sv-max-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M9.5 3.5h3v3M6.5 12.5h-3v-3M12.5 3.5L9 7M3.5 12.5L7 9"></path></svg></span><svg aria-hidden="true" class="sv-cursor sv-max-cursor" viewBox="0 0 18 18"><path d="M3.2 2.2 L3.2 14.2 L6.6 11.1 L9.2 16 L11.2 15 L8.6 10.1 L13.4 9.7 Z" fill="#111827" stroke="#ffffff" stroke-width="1.4" stroke-linejoin="round"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 11.5l7-7M7 4.5h4.5V9"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"></path></svg></span></div></header><div class="pane-viewport"><div class="pane-main"><div class="chat-body"><div class="user-bubble p1">Summarize the token flow from ARCHITECTURE.md.</div><div class="run-line"><span class="run-active p1"><span class="spinner"></span>Running tools...</span><span class="run-done p1">Completed in 1s ⌄</span></div><div class="assistant-copy p1">Requests verify JWT signatures at the edge before <code>authMiddleware()</code> attaches the session — see <span class="sv-chip-anchor"><span class="sv-file-chip">ARCHITECTURE.md</span><svg aria-hidden="true" class="sv-cursor sv-chip-cursor" viewBox="0 0 18 18"><path d="M3.2 2.2 L3.2 14.2 L6.6 11.1 L9.2 16 L11.2 15 L8.6 10.1 L13.4 9.7 Z" fill="#111827" stroke="#ffffff" stroke-width="1.4" stroke-linejoin="round"></path></svg></span>.</div></div><div class="review-overlay sv-file-overlay"><div class="review-subhead"><span>ARCHITECTURE.md</span><span>×</span></div><div class="sv-markdown"><h2>Token Flow</h2><p>Requests authenticate once at the edge and pass verified session context downstream:</p><ul><li><code>verifyToken()</code> validates JWT signature and expiry</li><li><code>sessionStore</code> hydrates workspace permissions</li><li><code>authMiddleware()</code> attaches identity to each request</li></ul></div></div></div><div class="composer-dock"><div class="todo-bar"><span><strong>To-dos</strong>  2 completed</span><span>⌄</span></div><div class="composer"><div class="composer-placeholder">Message or run a task, / commands, @ files</div><div class="composer-foot"><span class="composer-left">+  Workspace Write ⌄</span><span class="composer-model">DeepSeek-V4.1-Flash <span class="composer-send">↑</span></span></div></div></div></div></section><section class="pane sv-pane-2"><header class="pane-header"><div class="pane-title"><span class="title-dot p2"></span><span class="title-ws">backend-service</span><span class="title-sep">/</span><span class="title-name">Fix pool leak</span></div><div class="pane-actions"><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M9.5 3.5h3v3M6.5 12.5h-3v-3M12.5 3.5L9 7M3.5 12.5L7 9"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 11.5l7-7M7 4.5h4.5V9"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"></path></svg></span></div></header><div class="pane-viewport"><div class="pane-main"><div class="chat-body"><div class="user-bubble p2">Cancelled queries leak a pooled connection on timeout.</div><div class="run-line"><span class="run-active p2"><span class="spinner"></span>Running tools...</span><span class="run-done p2">Completed in 2s ⌄</span></div><div class="assistant-copy p2">Moved <code>release()</code> into a <code>finally</code> block so cancelled queries return connections.</div></div></div><div class="composer-dock"><div class="todo-bar"><span><strong>To-dos</strong>  2 completed</span><span>⌄</span></div><div class="composer"><div class="composer-placeholder">Message or run a task, / commands, @ files</div><div class="composer-foot"><span class="composer-left">+  Workspace Write ⌄</span><span class="composer-model">DeepSeek-V4.1-Flash <span class="composer-send">↑</span></span></div></div></div></div></section></div></div></div></figure><button class="play-overlay" type="button" aria-label="Play demo"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.2L12.4 8L5 12.8Z"></path></svg></button></div></article>
 <script>
 	const frame = document.querySelector(".frame");
 	const btn = document.querySelector(".pause-btn");
 	const icon = btn.querySelector("path");
-	let userPaused = false;
+	const overlay = document.querySelector(".play-overlay");
+	// Autoplaying looping motion is off when the OS asks for reduced motion; a tap still plays it.
+	let userPaused = matchMedia("(prefers-reduced-motion: reduce)").matches;
 	let inView = true;
+
+	if (userPaused) {
+		const cycleMs = parseFloat(getComputedStyle(document.querySelector(".window")).getPropertyValue("--cycle")) * 1000;
+		for (const a of document.getAnimations()) a.currentTime = cycleMs * Number(frame.dataset.poster);
+	}
 
 	const sync = () => {
 		const running = !userPaused && inView && !document.hidden;
 		frame.dataset.running = String(running);
+		overlay.hidden = !userPaused;
 		btn.setAttribute("aria-pressed", String(userPaused));
 		btn.setAttribute("aria-label", userPaused ? "Play demo" : "Pause demo");
 		icon.setAttribute("d", userPaused ? "M5 3.5L12 8L5 12.5Z" : "M5.5 3.5V12.5M10.5 3.5V12.5");
 	};
 
 	btn.addEventListener("click", () => { userPaused = !userPaused; sync(); });
+	overlay.addEventListener("click", () => { userPaused = false; sync(); });
 	document.addEventListener("visibilitychange", sync);
 	new IntersectionObserver(([e]) => { inView = e.isIntersecting; sync(); }, { threshold: 0.01 }).observe(frame);
 	sync();
