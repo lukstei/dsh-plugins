@@ -1,225 +1,110 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { apply, inject, name, serializeEventsToJsonl } from "./index.ts";
+import { Context } from "@deepseek-ai/cordis";
+import { TypertGatewayService } from "@deepseek-ai/dsh-api-gateway";
+import { RemoteAccessService } from "@deepseek-ai/dsh-api-remote-access";
+import { TypertRegistry } from "@deepseek-ai/dsh-typert-registry";
+import { apply } from "../dist/index.js";
 
-test("plugin metadata", () => {
-	assert.equal(name, "debug");
-	assert.deepEqual(inject, ["commands"]);
+const sessionId = "session-abc";
+const events = [
+	{ seq: 0, type: "user/message", time: 1000, data: { content: "private" } },
+	{ seq: 1, type: "turn/start", time: 1001, data: { turn: 1 } },
+];
+const jsonl = `${events.map((event) => JSON.stringify(event)).join("\n")}\n`;
+
+test("the commands settle without publishing transcript contents", async () => {
+	const commands = new Map();
+	apply({
+		plugin() {},
+		commands: {
+			register(definition) {
+				commands.set(definition.name, definition.handler);
+			},
+		},
+	});
+	const invoke = (name) =>
+		commands.get(name)({ agent: { session: { id: sessionId } } });
+	assert.deepEqual(await invoke("copy-transcript"), {
+		kind: "success",
+		text: sessionId,
+	});
+	assert.deepEqual(await invoke("copy-session-id"), {
+		kind: "success",
+		text: sessionId,
+	});
 });
 
-test("serializeEventsToJsonl handles empty and populated lists", () => {
-	assert.equal(serializeEventsToJsonl([]), "");
-
-	const events = [
-		{ seq: 0, type: "turn/start", time: 1000, data: { turn: 1 } },
+test("the transcript remote scopes reads to the caller's authorized session", async (t) => {
+	const ctx = new Context();
+	t.after(() => ctx.fiber.dispose());
+	new TypertRegistry(ctx);
+	const access = new RemoteAccessService(ctx);
+	let allowed = false;
+	let revoke = false;
+	let readCount = 0;
+	let snapshotEvents = events;
+	ctx.provide("sessionQuery", {
+		async readSession(id) {
+			assert.equal(id, sessionId);
+			readCount++;
+			if (revoke) allowed = false;
+			return { events: snapshotEvents };
+		},
+	});
+	apply({
+		plugin(Plugin) {
+			new Plugin(ctx);
+		},
+		commands: { register() {} },
+	});
+	const gateway = new TypertGatewayService(ctx, {});
+	access.registerPolicy("debug-test", {
+		bindings: () =>
+			allowed
+				? [
+						{
+							role: {
+								name: "debug",
+								resource: "session",
+								actions: ["debugTranscript/read"],
+							},
+							resource: { kind: "session", id: sessionId },
+						},
+					]
+				: [],
+	});
+	const call = {
+		namespace: "debugTranscript",
+		method: "read",
+		args: { id: sessionId },
+		peer: {
+			id: "debug-test-peer",
+			ctx,
+			principal: { kind: "debug-test" },
+			signal: new AbortController().signal,
+			interactions: "none",
+			dispose: async () => {},
+		},
+	};
+	await assert.rejects(gateway.invoke(call), { code: "remote-access/denied" });
+	allowed = true;
+	await assert.rejects(
+		gateway.invoke({ ...call, args: { id: "other-session" } }),
 		{
-			seq: 1,
-			type: "user/message",
-			time: 1001,
-			data: { role: "user", content: [] },
+			code: "remote-access/denied",
 		},
-	];
-	const jsonl = serializeEventsToJsonl(events);
-	const lines = jsonl.trim().split("\n");
-	assert.equal(lines.length, 2);
-	assert.deepEqual(JSON.parse(lines[0]), events[0]);
-	assert.deepEqual(JSON.parse(lines[1]), events[1]);
-});
-
-test("apply registers /copy-transcript command and executes successfully", async () => {
-	const registeredDefinitions = [];
-	const mockCtx = {
-		commands: {
-			register(definition) {
-				registeredDefinitions.push(definition);
-			},
-		},
-	};
-
-	let copiedText = "";
-	apply(mockCtx, {
-		copy: async (text) => {
-			copiedText = text;
-		},
-	});
-
-	assert.deepEqual(
-		registeredDefinitions.map((definition) => definition.name),
-		["copy-transcript", "copy-session-id"],
 	);
-	const registeredDefinition = registeredDefinitions.find(
-		(definition) => definition.name === "copy-transcript",
-	);
-	assert.ok(registeredDefinition, "command must be registered");
-
-	const events = [
-		{ seq: 0, type: "turn/start", time: 1000, data: { turn: 1 } },
-	];
-	const mockInvocation = {
-		agent: {
-			session: {
-				snapshotEvents() {
-					return events;
-				},
-			},
-		},
+	assert.equal(readCount, 0);
+	assert.equal(await gateway.invoke(call), jsonl);
+	const largeEvent = {
+		...events[0],
+		data: { content: "x".repeat(2 * 1024 * 1024) },
 	};
-
-	const result = await registeredDefinition.handler(mockInvocation);
-	assert.deepEqual(result, {
-		kind: "success",
-		text: "Copied 1 session events to clipboard",
-	});
-	assert.equal(copiedText, `${JSON.stringify(events[0])}\n`);
-});
-
-test("handler returns error when session has no events", async () => {
-	const registeredDefinitions = [];
-	const mockCtx = {
-		commands: {
-			register(definition) {
-				registeredDefinitions.push(definition);
-			},
-		},
-	};
-
-	let copyCalled = false;
-	apply(mockCtx, {
-		copy: async () => {
-			copyCalled = true;
-		},
-	});
-
-	const registeredDefinition = registeredDefinitions.find(
-		(definition) => definition.name === "copy-transcript",
-	);
-
-	const mockInvocation = {
-		agent: {
-			session: {
-				snapshotEvents() {
-					return [];
-				},
-			},
-		},
-	};
-
-	const result = await registeredDefinition.handler(mockInvocation);
-	assert.deepEqual(result, {
-		kind: "error",
-		text: "Session contains no events to copy",
-	});
-	assert.equal(copyCalled, false);
-});
-
-test("handler returns error when copy operation fails", async () => {
-	const registeredDefinitions = [];
-	const mockCtx = {
-		commands: {
-			register(definition) {
-				registeredDefinitions.push(definition);
-			},
-		},
-	};
-
-	apply(mockCtx, {
-		copy: async () => {
-			throw new Error("clipboard process failure");
-		},
-	});
-
-	const registeredDefinition = registeredDefinitions.find(
-		(definition) => definition.name === "copy-transcript",
-	);
-
-	const mockInvocation = {
-		agent: {
-			session: {
-				snapshotEvents() {
-					return [
-						{ seq: 0, type: "turn/start", time: 1000, data: { turn: 1 } },
-					];
-				},
-			},
-		},
-	};
-
-	const result = await registeredDefinition.handler(mockInvocation);
-	assert.deepEqual(result, {
-		kind: "error",
-		text: "Failed to copy transcript: clipboard process failure",
-	});
-});
-
-test("apply registers /copy-session-id command and copies the session id", async () => {
-	const registeredDefinitions = [];
-	const mockCtx = {
-		commands: {
-			register(definition) {
-				registeredDefinitions.push(definition);
-			},
-		},
-	};
-
-	let copiedText = "";
-	apply(mockCtx, {
-		copy: async (text) => {
-			copiedText = text;
-		},
-	});
-
-	const registeredDefinition = registeredDefinitions.find(
-		(definition) => definition.name === "copy-session-id",
-	);
-	assert.ok(registeredDefinition, "command must be registered");
-
-	const mockInvocation = {
-		agent: {
-			session: {
-				id: "session-abc",
-			},
-		},
-	};
-
-	const result = await registeredDefinition.handler(mockInvocation);
-	assert.deepEqual(result, {
-		kind: "success",
-		text: "Copied session ID to clipboard",
-	});
-	assert.equal(copiedText, "session-abc");
-});
-
-test("copy-session-id returns error when copy operation fails", async () => {
-	const registeredDefinitions = [];
-	const mockCtx = {
-		commands: {
-			register(definition) {
-				registeredDefinitions.push(definition);
-			},
-		},
-	};
-
-	apply(mockCtx, {
-		copy: async () => {
-			throw new Error("clipboard process failure");
-		},
-	});
-
-	const registeredDefinition = registeredDefinitions.find(
-		(definition) => definition.name === "copy-session-id",
-	);
-
-	const mockInvocation = {
-		agent: {
-			session: {
-				id: "session-abc",
-			},
-		},
-	};
-
-	const result = await registeredDefinition.handler(mockInvocation);
-	assert.deepEqual(result, {
-		kind: "error",
-		text: "Failed to copy session ID: clipboard process failure",
-	});
+	snapshotEvents = [largeEvent];
+	assert.equal(await gateway.invoke(call), `${JSON.stringify(largeEvent)}\n`);
+	snapshotEvents = [];
+	assert.equal(await gateway.invoke(call), "");
+	revoke = true;
+	await assert.rejects(gateway.invoke(call), /Session access denied/);
 });

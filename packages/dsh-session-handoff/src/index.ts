@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent, ModelSelection } from "@deepseek-ai/dsh-agent";
@@ -21,6 +21,7 @@ import {
 	handoffInstruction,
 	parentSessionId,
 	renderHandoff,
+	type ScratchListing,
 } from "./handoff.ts";
 import { formatLaunchResult } from "./launch.ts";
 import {
@@ -41,7 +42,6 @@ export const inject = [
 ];
 
 const HANDOFF_FILE = "HANDOFF.md";
-const SHORT_ID_LENGTH = 8;
 const RESUMED_SUFFIX = " (Resumed)";
 
 const tokens = (what: string) =>
@@ -144,9 +144,12 @@ async function handoff(
 
 	try {
 		const snapshot = await ctx.sessionQuery.readSession(targetId);
-		const rendered = renderHandoff(
-			await readChain(ctx, snapshot, invocation.signal),
+		const chain = await readChain(ctx, snapshot, invocation.signal);
+		const scratchFiles = await readScratchFiles(
+			chain,
+			ctx.workingDirectory.get(agent.session),
 		);
+		const rendered = renderHandoff(chain, scratchFiles);
 		if (rendered.turns === 0) {
 			return {
 				kind: "error",
@@ -201,6 +204,56 @@ async function readChain(
 		parent = parentSessionId(ancestor);
 	}
 	return chain;
+}
+
+function isMissingDir(error: unknown): boolean {
+	return (
+		error instanceof Error &&
+		"code" in error &&
+		(error.code === "ENOENT" || error.code === "ENOTDIR")
+	);
+}
+
+async function listTopLevelScratchFiles(dir: string): Promise<string[]> {
+	try {
+		const entries = await readdir(dir, { withFileTypes: true });
+		return entries
+			.filter(
+				(entry) =>
+					entry.isFile() &&
+					!entry.name.startsWith(".") &&
+					entry.name !== HANDOFF_FILE,
+			)
+			.map((entry) => entry.name)
+			.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+	} catch (error: unknown) {
+		if (isMissingDir(error)) return [];
+		throw error;
+	}
+}
+
+/**
+ * List top-level regular files in each session's scratch directory, skipping hidden
+ * files and `HANDOFF.md` so deliverables linked only in chat still carry forward.
+ */
+async function readScratchFiles(
+	chain: readonly SessionLogSnapshot[],
+	currentCwd: string,
+): Promise<Map<string, ScratchListing>> {
+	const bySession = new Map<string, ScratchListing>();
+	for (let i = 0; i < chain.length; i++) {
+		const snap = chain[i];
+		const sessionId = String(snap.session.id);
+		const cwd =
+			i === chain.length - 1 || snap.session.cwd === undefined
+				? currentCwd
+				: snap.session.cwd;
+		const dir = scratchDirectory(cwd, sessionId);
+		if (dir === undefined) continue;
+		const names = await listTopLevelScratchFiles(dir);
+		if (names.length > 0) bySession.set(sessionId, { dir, names });
+	}
+	return bySession;
 }
 
 /**
@@ -276,10 +329,6 @@ function kanbanLinkArgs(snapshot: SessionLogSnapshot): string[] {
 	return all;
 }
 
-function shortId(id: string): string {
-	return id.slice(0, SHORT_ID_LENGTH);
-}
-
 /**
  * Create the resumed session beside this one: same workspace, same preset, the
  * source's model or the given one, the brief in its own scratch directory, and one follow-up turn that
@@ -326,9 +375,7 @@ async function createBeside(
 	const sourceTitle = ctx.sessionTitle.get(source.session);
 	ctx.sessionTitle.rename(
 		agent.session,
-		sourceTitle === undefined
-			? `Handoff ${shortId(targetId)}`
-			: sourceTitle.title,
+		sourceTitle === undefined ? `Handoff ${targetId}` : sourceTitle.title,
 	);
 	if (
 		sourceTitle !== undefined &&

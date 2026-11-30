@@ -31,8 +31,11 @@ interface CarryoverDraft {
 
 function extractCarryoverDraft(state: InputState): CarryoverDraft | undefined {
 	if (state.phase !== "plain") return undefined;
-	const isHandoffDraft = /^\/handoff(?:\s|$)/u.test(state.draft.trimStart());
-	const hasText = state.draft.trim() !== "" && !isHandoffDraft;
+	const trimmed = state.draft.trim();
+	const isHandoffDraft =
+		/^\/handoff(?:\s|$)/u.test(trimmed) ||
+		(trimmed !== "" && "/handoff".startsWith(trimmed.toLowerCase()));
+	const hasText = trimmed !== "" && !isHandoffDraft;
 	const droppedAttachments = state.attachmentIds.length > 0;
 	if (!hasText && !droppedAttachments) return undefined;
 	return {

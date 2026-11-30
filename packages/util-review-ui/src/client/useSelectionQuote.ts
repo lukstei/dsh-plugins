@@ -109,14 +109,17 @@ export function useSelectionQuote({
 					span.min === span.max ? String(span.min) : `${span.min}–${span.max}`;
 			}
 
-			const top = Math.max(0, rect.top - containerRect.top - 32);
-			const left = Math.max(
-				8,
-				Math.min(
-					containerRect.width - 70,
-					rect.left - containerRect.left + rect.width / 2 - 30,
-				),
-			);
+			const top =
+				container.scrollTop + Math.max(0, rect.top - containerRect.top - 32);
+			const left =
+				container.scrollLeft +
+				Math.max(
+					8,
+					Math.min(
+						containerRect.width - 70,
+						rect.left - containerRect.left + rect.width / 2 - 30,
+					),
+				);
 			setFloatingQuote({ text, lines, top, left });
 		};
 

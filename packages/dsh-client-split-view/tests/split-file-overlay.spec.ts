@@ -310,114 +310,124 @@ describe("SplitOverlayContent code file preview", () => {
 		);
 	});
 
-	it("renders floating quote button and dispatches quoteToComposer on click", async () => {
-		mocks.overlayState.set(hostSessionId, {
-			kind: "file",
-			path: "src/index.ts",
-			ownerSessionId: hostSessionId,
-			address: "dsh-resource://file/session/session-host/src/index.ts",
-			title: "index.ts",
-		});
-		mocks.floatingQuote = {
-			text: "export const answer = 42;",
-			lines: "1–2",
-			top: 25,
-			left: 60,
-		};
-
-		const readFile = vi.fn(async () => ({
-			ok: true as const,
-			value: {
-				text: "export const answer = 42;",
-				lines: 1,
-				offset: 1,
-				eof: true,
-			},
-		}));
-
-		const inputActions = {
-			insertText: vi.fn(() => true),
-			insertQuote: vi.fn(() => true),
-			captureInsertion: vi.fn(),
-			persistDraft: vi.fn(),
-		};
-
-		stateIndex = 0;
-		SplitOverlayContent({
-			sessionId: hostSessionId,
-			hostSessionId,
-			useSession: vi.fn((sel) => sel({ blank: false, openState: "open" })),
-			useConversation: vi.fn((sel) => sel({ activeTargets: new Set() })),
-			useSessions: vi.fn((sel) => sel({ byId: {} })),
-			renderFactorySlot: vi.fn(),
-			readFile: readFile as never,
-			readBytes: vi.fn() as never,
-			openNativeResource: vi.fn(),
-			inputActions: inputActions as never,
-		} as never);
-
-		expect(effectCallback).toBeDefined();
-		effectCallback?.();
-		await new Promise((r) => setTimeout(r, 10));
-
-		stateIndex = 0;
-		SplitOverlayContent({
-			sessionId: hostSessionId,
-			hostSessionId,
-			useSession: vi.fn((sel) => sel({ blank: false, openState: "open" })),
-			useConversation: vi.fn((sel) => sel({ activeTargets: new Set() })),
-			useSessions: vi.fn((sel) => sel({ byId: {} })),
-			renderFactorySlot: vi.fn(),
-			readFile: readFile as never,
-			readBytes: vi.fn() as never,
-			openNativeResource: vi.fn(),
-			inputActions: inputActions as never,
-		} as never);
-
-		expect(mocks.useSelectionQuote).toHaveBeenCalledWith(
-			expect.objectContaining({ enabled: true }),
-		);
-
-		const quoteContainer = mocks.jsxCalls.find(
-			([type, props]) =>
-				type === "div" &&
-				(props as { className?: string })?.className ===
-					"dsh-split-floating-quote",
-		);
-		expect(quoteContainer).toBeDefined();
-		const quoteContainerProps = quoteContainer?.[1] as {
-			style?: { top: string; left: string };
-		};
-		expect(quoteContainerProps.style).toEqual({
-			top: "25px",
-			left: "60px",
-		});
-
-		const quoteBtnCall = mocks.jsxCalls.find(
-			([type, props]) =>
-				type === "button" &&
-				(props as { className?: string })?.className ===
-					"dsh-split-floating-quote-btn",
-		);
-		expect(quoteBtnCall).toBeDefined();
-		const quoteBtnProps = quoteBtnCall?.[1] as {
-			onClick?: (e: unknown) => void;
-			onPointerDown?: (e: unknown) => void;
-		};
-
-		const preventDefault = vi.fn();
-		quoteBtnProps.onPointerDown?.({ preventDefault });
-		expect(preventDefault).toHaveBeenCalled();
-
-		quoteBtnProps.onClick?.({ preventDefault });
-		expect(mocks.quoteToComposer).toHaveBeenCalledWith(
-			{
-				text: "export const answer = 42;",
-				path: "src/index.ts",
+	it.each([
+		{
+			path: "index.ts",
+			source: "export const answer = 42;",
+			expectedLines: "1–2",
+		},
+		{ path: "README.md", source: "# Heading", expectedLines: undefined },
+	])(
+		"quotes $path in the host pane",
+		async ({ path, source, expectedLines }) => {
+			mocks.overlayState.set(hostSessionId, {
+				kind: "file",
+				path,
+				ownerSessionId: hostSessionId,
+				address: `dsh-resource://file/session/session-host/${path}`,
+				title: path,
+			});
+			mocks.floatingQuote = {
+				text: "selected text",
 				lines: "1–2",
-			},
-			inputActions,
-		);
-		expect(mocks.clearFloatingQuote).toHaveBeenCalled();
-	});
+				top: 25,
+				left: 60,
+			};
+
+			const readFile = vi.fn(async () => ({
+				ok: true as const,
+				value: {
+					text: source,
+					lines: 1,
+					offset: 1,
+					eof: true,
+				},
+			}));
+
+			const inputActions = {
+				insertText: vi.fn(() => true),
+				insertQuote: vi.fn(() => true),
+				captureInsertion: vi.fn(),
+				persistDraft: vi.fn(),
+			};
+
+			stateIndex = 0;
+			SplitOverlayContent({
+				sessionId: hostSessionId,
+				hostSessionId,
+				useSession: vi.fn((sel) => sel({ blank: false, openState: "open" })),
+				useConversation: vi.fn((sel) => sel({ activeTargets: new Set() })),
+				useSessions: vi.fn((sel) => sel({ byId: {} })),
+				renderFactorySlot: vi.fn(),
+				readFile: readFile as never,
+				readBytes: vi.fn() as never,
+				openNativeResource: vi.fn(),
+				inputActions: inputActions as never,
+			} as never);
+
+			expect(effectCallback).toBeDefined();
+			effectCallback?.();
+			await new Promise((r) => setTimeout(r, 10));
+
+			stateIndex = 0;
+			SplitOverlayContent({
+				sessionId: hostSessionId,
+				hostSessionId,
+				useSession: vi.fn((sel) => sel({ blank: false, openState: "open" })),
+				useConversation: vi.fn((sel) => sel({ activeTargets: new Set() })),
+				useSessions: vi.fn((sel) => sel({ byId: {} })),
+				renderFactorySlot: vi.fn(),
+				readFile: readFile as never,
+				readBytes: vi.fn() as never,
+				openNativeResource: vi.fn(),
+				inputActions: inputActions as never,
+			} as never);
+
+			expect(mocks.useSelectionQuote).toHaveBeenCalledWith(
+				expect.objectContaining({ enabled: true }),
+			);
+
+			const quoteContainer = mocks.jsxCalls.find(
+				([type, props]) =>
+					type === "div" &&
+					(props as { className?: string })?.className ===
+						"dsh-split-floating-quote",
+			);
+			expect(quoteContainer).toBeDefined();
+			const quoteContainerProps = quoteContainer?.[1] as {
+				style?: { top: string; left: string };
+			};
+			expect(quoteContainerProps.style).toEqual({
+				top: "25px",
+				left: "60px",
+			});
+
+			const quoteBtnCall = mocks.jsxCalls.find(
+				([type, props]) =>
+					type === "button" &&
+					(props as { className?: string })?.className ===
+						"dsh-split-floating-quote-btn",
+			);
+			expect(quoteBtnCall).toBeDefined();
+			const quoteBtnProps = quoteBtnCall?.[1] as {
+				onClick?: (e: unknown) => void;
+				onPointerDown?: (e: unknown) => void;
+			};
+
+			const preventDefault = vi.fn();
+			quoteBtnProps.onPointerDown?.({ preventDefault });
+			expect(preventDefault).toHaveBeenCalled();
+
+			quoteBtnProps.onClick?.({ preventDefault });
+			expect(mocks.quoteToComposer).toHaveBeenCalledWith(
+				{
+					text: "selected text",
+					path,
+					lines: expectedLines,
+				},
+				inputActions,
+			);
+			expect(mocks.clearFloatingQuote).toHaveBeenCalled();
+		},
+	);
 });

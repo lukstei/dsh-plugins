@@ -52,7 +52,7 @@ description: View sessions, files, and reviews side by side.
 |---|---|---|
 | Pane with an overlay | key `Esc` | Close the overlay, if that pane is focused |
 | Composer | submit a message | File and review overlays close when you send or queue a message |
-| File overlay, selected text | select | A floating **Quote** button appears |
+| Rendered Markdown or code preview | select text | A floating **Quote** button appears. Click it to add the selection to that pane's draft. |
 
 Markdown files render, images show inline, other files show as code with line numbers.
 

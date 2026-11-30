@@ -590,8 +590,15 @@ test("whitespace-only drafts are not carried over", () => {
 	assert.deepEqual(harness.notices, []);
 });
 
-test("unconsumed /handoff command drafts are not carried over", () => {
+test("unconsumed /handoff command drafts and prefixes are not carried over", () => {
 	for (const draft of [
+		"/",
+		"/h",
+		"/ha",
+		"/han",
+		" /han ",
+		"/Han",
+		"/handof",
 		"/handoff",
 		" /handoff",
 		"/handoff google/gemini-4",
@@ -605,6 +612,25 @@ test("unconsumed /handoff command drafts are not carried over", () => {
 
 		assert.deepEqual(harness.setDraftCalls, []);
 		assert.deepEqual(harness.draftInitializations, []);
+		assert.deepEqual(harness.notices, []);
+	}
+});
+
+test("non-prefix slash drafts and /han with trailing text still carry over", () => {
+	for (const draft of ["/help", "/Users/foo/bar.ts", "/han keep this"]) {
+		const harness = setup();
+		harness.retain([SOURCE]);
+		harness.setInputState(SOURCE, { draft });
+
+		harness.emit(SOURCE, launchedEvent(LAUNCHED));
+
+		assert.deepEqual(harness.setDraftCalls, [{ id: SOURCE, text: "" }]);
+		assert.deepEqual(harness.draftInitializations, [
+			{
+				id: LAUNCHED,
+				options: { prompt: draft, whenDraftExists: "keep" },
+			},
+		]);
 		assert.deepEqual(harness.notices, []);
 	}
 });

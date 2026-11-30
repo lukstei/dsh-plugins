@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.2.2-rc.5.18 - 2026-11-30
+
+- **@lukstei/dsh-client-review-git**
+  - The quote button appears next to the selected text when the file view is scrolled.
+- **@lukstei/dsh-client-split-view**
+  - Quotes from Markdown files no longer include a line range. Code quotes keep it.
+  - The quote button appears next to the selected text when the file pane is scrolled.
+- **@lukstei/dsh-debug**
+  - Breaking: `/copy-transcript` and `/copy-session-id` no longer copy on their own. Each opens a card in the chat with a **Copy transcript** or **Copy session ID** button. Copying works wherever the browser allows clipboard writes, not only on macOS.
+  - Breaking: the programmatic `copy` option is removed.
+  - The transcript is read from the session's event log, not the in-memory snapshot. An empty session shows "Session contains no events to copy" on the card.
+- **@lukstei/dsh-session-handoff**
+  - The brief lists the top-level files in each session's scratch directory under **Scratch files**, so deliverables mentioned only in chat carry forward. Hidden files and `HANDOFF.md` are skipped. This replaces the Artifacts section.
+  - Each turn, message and failure in the brief shows its event sequence number. The brief tells the agent how to read cut-off context with the session event tools.
+  - The last turn and the four before it quote every message you sent, not only the first.
+  - Session ids are shown in full, including in the title of an untitled handoff.
+  - Long tool errors keep both their start and their end.
+  - A partly typed `/handoff` in the composer no longer carries over into the new session's composer.
+
 ## v0.2.2-rc.5.17 - 2026-11-29
 
 - **@lukstei/dsh-client-kanban**

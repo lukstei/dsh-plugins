@@ -19,7 +19,7 @@ Adds two slash commands that copy the current session's transcript or ID to the 
 <a id="end-user-guide"></a>
 ## End user guide
 
-Adds `/copy-transcript` and `/copy-session-id` to copy a session's transcript or id for a bug report. Full guide with demo and controls: <https://lukstei.github.io/dsh-plugins/guide/dsh-debug>
+Use `/copy-transcript` and `/copy-session-id` to copy debug details from the DSH client. See the [end user guide](https://lukstei.github.io/dsh-plugins/guide/dsh-debug).
 
 ```sh
 dsh plugin --profile <web|desktop> add @lukstei/dsh-debug
@@ -27,9 +27,9 @@ dsh plugin --profile <web|desktop> add @lukstei/dsh-debug
 
 First use:
 
-1. Type `/copy-transcript` in the composer and send it.
-2. Paste the result into your report.
-3. Use `/copy-session-id` for the id.
+1. Run `/copy-transcript` in the session you want to report.
+2. Click **Copy transcript** on the command result.
+3. Paste the transcript into your report.
 
 -----
 
@@ -45,40 +45,9 @@ Install with `dsh plugin --profile <profile> add @lukstei/dsh-debug`. The shippe
       config: {}
 ```
 
-Required service: `commands`.
-
-| Field | Default | Meaning |
-|---|---|---|
-| `copy` | `pbcopy` writer | Hidden, programmatic only: `(text: string) => Promise<void>`. Not settable from YAML. |
-
-Commands:
-
-| Command | Result |
-|---|---|
-| `/copy-transcript` | Copies all events of the session's in-memory snapshot as JSON Lines. Success text: `Copied <n> session events to clipboard`. Error `Session contains no events to copy` if empty; the clipboard is left untouched. |
-| `/copy-session-id` | Copies the session id. |
-
-The default clipboard writer spawns `pbcopy` and works on macOS only. Other platforms fail with `Clipboard copy is unsupported on <platform>; expected darwin`, returned as a command error (`Failed to copy ...`). To support Linux, pass a `copy` function when mounting programmatically:
-
-```typescript
-ctx.plugin(debugPlugin, {
-  copy: async (text: string) => {
-    // pipe to wl-copy, xclip, or a test sink
-  },
-});
-```
-
 ### Plugin dependencies
 
-Server-side only. `inject: commands`.
-
-| Plugin / service | Required? | Provided by | Effect without it |
-|---|---|---|---|
-| `commands` | Required | @deepseek-ai/dsh-commands | Plugin stays pending; never applies. No `/copy-transcript` or `/copy-session-id`. |
-
-Non-plugin requirement: default clipboard export spawns `pbcopy` (macOS only; other platforms reject with an error; `config.copy` replaces it).
-
-Used by: nothing.
+The host uses `commands` for slash command registration. The transcript endpoint uses `sessionQuery`, `remoteAccess`, and `typert`. The client uses the gateway and the `conversation.chat.commandview` slot. The plugin has no configuration fields.
 
 -----
 
@@ -88,11 +57,9 @@ Used by: nothing.
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Single file: [`src/index.ts`](src/index.ts). Tests: [`src/index.test.js`](src/index.test.js). Exports `Config`, `serializeEventsToJsonl`, `copyToClipboard`, `apply`.
-
-- `/copy-transcript` reads `invocation.agent.session.snapshotEvents()` (live in-memory events, deprecated upstream API) and serializes one `JSON.stringify(event)` per line, trailing newline.
-- Handlers return `{ kind: "success" | "error", text }`; clipboard failures never throw.
-- `Config.copy` is `Schema.any().hidden()`: no type validation of the supplied function.
+- The [command handlers](src/index.ts) return the originating session ID without opening the transcript. The command card handles an empty result after the transcript read.
+- The [transcript endpoint](src/transcript-host.ts) checks access to the session and calls `sessionQuery.readSession` for its live-preferred event log. It sends JSONL with a trailing newline to the client.
+- The [command card](src/client/index.tsx) keeps the prepared transcript in component state. It uses `copy-to-clipboard` for the browser write and reports the result in the card.
 
 </details>
 
@@ -111,9 +78,7 @@ No model-visible surface. This package adds no tools, prompt text, or context to
 <a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work
 
-- Clipboard support is macOS only unless a custom `copy` is supplied.
-- The transcript is the in-memory snapshot, not the persisted log.
-- Uses the deprecated `snapshotEvents()`; no replacement is wired.
+- Clipboard writes require an interactive client and browser permission. Headless command invocations return their result without a clipboard write.
 
 <a id="dev-note"></a>
 ### Dev Note

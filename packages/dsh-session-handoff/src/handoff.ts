@@ -10,9 +10,8 @@ import type { SessionLogSnapshot } from "@deepseek-ai/dsh-session-query";
 const ASK_HEAD = 500;
 const ASK_TAIL = 300;
 const OUTCOME_LIMIT = 240;
-const FAILURE_LIMIT = 200;
-const PATH_LIMIT = 300;
-const TOOL_NAME_LIMIT = 80;
+const FAILURE_HEAD = 120;
+const FAILURE_TAIL = 80;
 const RECENT_TURNS = 5;
 const RECENT_HEAD = 1200;
 const RECENT_TAIL = 400;
@@ -25,11 +24,7 @@ const LAST_TAIL = 5000;
  */
 const OLDER_TURNS = 30;
 const FAILURE_MAX = 20;
-const ARTIFACT_MAX = 100;
-const SHORT_ID_LENGTH = 8;
-
-/** Tool argument keys that carry a durable file path. */
-const PATH_KEYS = ["path", "file_path", "filePath", "notebook_path"];
+const SCRATCH_FILE_MAX = 100;
 
 /** The first line of every handoff follow-up; names the parent session and its brief. */
 const INSTRUCTION_LINE = /^The handoff brief for session (\S+) is at (.+)\.$/;
@@ -44,16 +39,27 @@ interface TurnArc {
 	readonly sessionId: string;
 	/** Running number across the whole chain; assigned after collection. */
 	index: number;
+	/** Seq of the turn's first and last event in its session log. */
+	readonly firstSeq: number;
+	lastSeq: number;
 	/** Every user message of the turn, in order. */
-	asks: string[];
-	outcome: string;
+	asks: Quote[];
+	/** The last assistant message of the turn; `undefined` until one arrives. */
+	outcome: Quote | undefined;
 	reason: TurnEndReason | undefined;
 	/** The turn only read a parent brief; it carries no work of its own. */
 	isHandoff: boolean;
 }
 
+/** Message text and the seq of its event in the session log. */
+interface Quote {
+	readonly text: string;
+	readonly seq: number;
+}
+
 interface Failure {
 	readonly arc: TurnArc;
+	readonly seq: number;
 	readonly text: string;
 }
 
@@ -82,12 +88,10 @@ export function parentSessionId(
  */
 export function renderHandoff(
 	snapshots: readonly SessionLogSnapshot[],
+	scratchFiles: ReadonlyMap<string, ScratchListing> = new Map(),
 ): RenderedHandoff {
 	const turns: TurnArc[] = [];
 	const failures: Failure[] = [];
-	// A Map keeps insertion order; re-inserting moves a repeated path to its newest use.
-	const artifacts = new Map<string, true>();
-	const briefFiles = new Set<string>();
 	let goal = "";
 	let eventCount = 0;
 
@@ -106,8 +110,10 @@ export function renderHandoff(
 						turn: event.data.turn,
 						sessionId,
 						index: 0,
+						firstSeq: event.seq,
+						lastSeq: event.seq,
 						asks: [],
-						outcome: "",
+						outcome: undefined,
 						reason: undefined,
 						isHandoff: false,
 					};
@@ -127,43 +133,50 @@ export function renderHandoff(
 						: INSTRUCTION_LINE.exec(text.split("\n", 1)[0]);
 					sawUserMessage = true;
 					if (instruction !== null) {
-						briefFiles.add(instruction[2]);
 						if (open !== undefined) open.isHandoff = true;
 						break;
 					}
 					if (goal === "") goal = elide(flatten(text), ASK_HEAD, ASK_TAIL);
-					if (open !== undefined) open.asks.push(text);
+					if (open !== undefined) {
+						open.asks.push({ text, seq: event.seq });
+						open.lastSeq = event.seq;
+					}
 					break;
 				}
 				case "assistant/message": {
 					const arc = byId.get(event.data.turn);
 					if (arc === undefined) break;
 					// The last text-bearing step of a turn is the answer the user saw.
-					arc.outcome = blockText(event.data.message.content);
+					arc.outcome = {
+						text: blockText(event.data.message.content),
+						seq: event.seq,
+					};
+					arc.lastSeq = event.seq;
 					break;
 				}
 				case "turn/end": {
 					const arc = byId.get(event.data.turn);
 					if (arc === undefined) break;
 					arc.reason = event.data.reason;
+					arc.lastSeq = event.seq;
 					break;
 				}
 				case "tool/call": {
-					const arc = byId.get(event.data.turn);
 					callNames.set(event.data.callId, event.data.name);
-					if (arc === undefined || arc.isHandoff) break;
-					collectArtifacts(event.data.arguments, artifacts, briefFiles);
 					break;
 				}
 				case "tool/result": {
 					const arc = byId.get(event.data.turn);
-					if (event.data.message.isError !== true || arc === undefined) break;
+					if (arc === undefined) break;
+					arc.lastSeq = event.seq;
+					if (event.data.message.isError !== true) break;
 					if (arc.isHandoff) break;
 					const callId = event.data.message.toolCallId;
 					const name = callNames.get(callId);
 					failures.push({
 						arc,
-						text: `tool \`${clip(name === undefined ? callId : name, TOOL_NAME_LIMIT)}\`: ${clip(errorReason(event.data.error), FAILURE_LIMIT)}`,
+						seq: event.seq,
+						text: `tool \`${name === undefined ? callId : name}\`: ${elide(flatten(errorReason(event.data.error)), FAILURE_HEAD, FAILURE_TAIL)}`,
 					});
 					break;
 				}
@@ -187,13 +200,15 @@ export function renderHandoff(
 		`- session: \`${id}\``,
 		...(snapshots.length > 1
 			? [
-					`- chain: ${snapshots.map((snapshot) => `\`${shortId(String(snapshot.session.id))}\``).join(" → ")}`,
+					`- chain: ${snapshots.map((snapshot) => `\`${String(snapshot.session.id)}\``).join(" → ")}`,
 				]
 			: []),
 		`- cwd: \`${cwd === undefined ? "unknown" : cwd}\``,
 		`- created: ${new Date(current.session.createdAt).toISOString()}`,
 		`- events: ${eventCount}`,
 		`- turns: ${work.length}`,
+		"",
+		"Cut text (`[N chars omitted]`) and omitted turns, messages or failures are still in the session logs. When the brief lacks context you need, look it up with the session tools if they are available: `session_event_read` (`session_id`, `seq`) reads one event in full, `session_event_search` (`session_id`, `query`, `seq_from`, `seq_to`) searches a seq range. Seqs count per session: always pass the `session_id` from the `### Session` heading above a seq; without it the tools read your own session.",
 		"",
 		"## Goal",
 		"",
@@ -205,26 +220,11 @@ export function renderHandoff(
 		"",
 		"## Failures",
 		"",
-		failures.length === 0
-			? "none"
-			: bounded(
-					failures.map(
-						({ arc, text }) =>
-							`- **T${arc.index}**${arc.sessionId === id ? "" : ` (${shortId(arc.sessionId)})`} ${text}`,
-					),
-					FAILURE_MAX,
-					"older failures",
-				),
+		failures.length === 0 ? "none" : failureList(failures),
 		"",
-		"## Artifacts",
+		"## Scratch files",
 		"",
-		artifacts.size === 0
-			? "none"
-			: bounded(
-					[...artifacts.keys()].map((file) => `- \`${file}\``),
-					ARTIFACT_MAX,
-					"older paths",
-				),
+		scratchSection(snapshots, scratchFiles),
 	];
 
 	return { markdown: `${lines.join("\n")}\n`, turns: work.length };
@@ -243,39 +243,78 @@ export function handoffInstruction(sessionId: string, file: string): string {
 	].join("\n");
 }
 
-/** The last turn in full, RECENT_TURNS before it at length, OLDER_TURNS before those flattened, the rest counted. */
-function turnList(work: readonly TurnArc[]): string {
-	const kept = work.slice(-(RECENT_TURNS + OLDER_TURNS));
-	const dropped = work.length - kept.length;
-	const blocks = kept.map((turn, index) =>
-		turnBlock(
-			turn,
-			index === kept.length - 1
-				? "last"
-				: index >= kept.length - RECENT_TURNS
-					? "recent"
-					: "older",
-		),
-	);
-	if (dropped > 0) blocks.unshift(`… ${dropped} earlier turns omitted`);
-	return blocks.join("\n\n");
+/** Consecutive runs of items that share a session, in order. */
+function sessionRuns<T>(
+	items: readonly T[],
+	sessionOf: (item: T) => string,
+): { sessionId: string; items: T[] }[] {
+	const runs: { sessionId: string; items: T[] }[] = [];
+	for (const item of items) {
+		const sessionId = sessionOf(item);
+		const last = runs.at(-1);
+		if (last !== undefined && last.sessionId === sessionId)
+			last.items.push(item);
+		else runs.push({ sessionId, items: [item] });
+	}
+	return runs;
 }
 
-/** Keeps the newest `max` lines, naming how many older ones were dropped. */
-function bounded(lines: string[], max: number, noun: string): string {
-	const dropped = lines.length - max;
-	if (dropped <= 0) return lines.join("\n");
-	return [`- … ${dropped} ${noun} omitted`, ...lines.slice(-max)].join("\n");
-}
-
-function shortId(id: string): string {
-	return id.slice(0, SHORT_ID_LENGTH);
+/** Seqs count per session, so every seq sits under the heading naming its session. */
+function sessionHeading(sessionId: string, blocks: readonly string[]): string {
+	return [`### Session \`${sessionId}\``, ...blocks].join("\n\n");
 }
 
 /**
- * The last turn quotes every user message and the reply in full, recent turns quote the first
- * ask and the reply at length, older turns are flattened and short. Roles are labelled so an
- * unanswered ask is never mistaken for a reply.
+ * The last turn in full, RECENT_TURNS before it at length, OLDER_TURNS before those
+ * flattened, the rest counted per session with their seq range.
+ */
+function turnList(work: readonly TurnArc[]): string {
+	const firstKept = Math.max(work.length - (RECENT_TURNS + OLDER_TURNS), 0);
+	const tier = (position: number): "last" | "recent" | "older" =>
+		position === work.length - 1
+			? "last"
+			: position >= work.length - RECENT_TURNS
+				? "recent"
+				: "older";
+	return sessionRuns(work, (turn) => turn.sessionId)
+		.map(({ sessionId, items }) => {
+			// `index` is the 1-based position in `work`.
+			const dropped = items.filter((turn) => turn.index - 1 < firstKept);
+			const blocks = items
+				.filter((turn) => turn.index - 1 >= firstKept)
+				.map((turn) => turnBlock(turn, tier(turn.index - 1)));
+			if (dropped.length > 0) {
+				blocks.unshift(
+					`… ${dropped.length} earlier turns omitted (seq ${dropped[0].firstSeq}–${dropped[dropped.length - 1].lastSeq})`,
+				);
+			}
+			return sessionHeading(sessionId, blocks);
+		})
+		.join("\n\n");
+}
+
+/** The newest FAILURE_MAX failures grouped by session, the rest counted. */
+function failureList(failures: readonly Failure[]): string {
+	const kept = failures.slice(-FAILURE_MAX);
+	const dropped = failures.length - kept.length;
+	const groups = sessionRuns(kept, (failure) => failure.arc.sessionId).map(
+		({ sessionId, items }) =>
+			sessionHeading(sessionId, [
+				items
+					.map(
+						({ arc, seq, text }) => `- **T${arc.index}** (seq ${seq}) ${text}`,
+					)
+					.join("\n"),
+			]),
+	);
+	if (dropped > 0) groups.unshift(`- … ${dropped} older failures omitted`);
+	return groups.join("\n\n");
+}
+
+/**
+ * The last turn quotes every user message and the reply in full, recent turns quote every
+ * ask and the reply at length, older turns flatten the first ask and the reply. Roles are
+ * labelled so an unanswered ask is never mistaken for a reply; each label names its seq.
  */
 function turnBlock(turn: TurnArc, tier: "last" | "recent" | "older"): string {
 	const kind = turn.reason === undefined ? "unfinished" : turn.reason.kind;
@@ -283,19 +322,27 @@ function turnBlock(turn: TurnArc, tier: "last" | "recent" | "older"): string {
 		tier === "last"
 			? elide(text, LAST_HEAD, LAST_TAIL)
 			: elide(text, RECENT_HEAD, RECENT_TAIL);
-	const asks = tier === "last" ? turn.asks : turn.asks.slice(0, 1);
-	const user = asks.map((ask) =>
+	// edge case: older turns quote only the first ask, so the rest are counted.
+	const asks = tier === "older" ? turn.asks.slice(0, 1) : turn.asks;
+	const user = asks.map(({ text, seq }) =>
 		tier === "older"
-			? `**User:** ${elide(flatten(ask), ASK_HEAD, ASK_TAIL)}`
-			: `**User:**\n\n${quote(ask)}`,
+			? `**User (seq ${seq}):** ${elide(flatten(text), ASK_HEAD, ASK_TAIL)}`
+			: `**User (seq ${seq}):**\n\n${quote(text)}`,
 	);
+	const skipped = turn.asks.slice(asks.length);
+	if (skipped.length > 0) {
+		user.push(
+			`… ${skipped.length} more user messages omitted (seq ${skipped.map(({ seq }) => seq).join(", ")})`,
+		);
+	}
+	const outcome = turn.outcome;
 	const reply =
-		turn.outcome.trim() === ""
+		outcome === undefined || outcome.text.trim() === ""
 			? "**Assistant:** (no reply)"
 			: tier === "older"
-				? `**Assistant:** ${clip(turn.outcome, OUTCOME_LIMIT)}`
-				: `**Assistant:**\n\n${quote(turn.outcome)}`;
-	return `### T${turn.index} [${kind}]\n\n${[...user, reply].join("\n\n")}`;
+				? `**Assistant (seq ${outcome.seq}):** ${clip(outcome.text, OUTCOME_LIMIT)}`
+				: `**Assistant (seq ${outcome.seq}):**\n\n${quote(outcome.text)}`;
+	return `#### T${turn.index} [${kind}] (seq ${turn.firstSeq}–${turn.lastSeq})\n\n${[...user, reply].join("\n\n")}`;
 }
 
 function blockText(blocks: readonly ContentBlock[]): string {
@@ -336,28 +383,43 @@ function errorReason(
 	return error.reason;
 }
 
-function collectArtifacts(
-	args: string,
-	into: Map<string, true>,
-	briefFiles: ReadonlySet<string>,
-): void {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(args);
-	} catch {
-		// edge case: tool arguments are model-produced JSON; a non-JSON payload names no path
-		return;
+/** One session's scratch directory and the names of its top-level files. */
+export interface ScratchListing {
+	readonly dir: string;
+	readonly names: readonly string[];
+}
+
+/** One group per session with files: its id, its directory once, then the file names. */
+function scratchSection(
+	snapshots: readonly SessionLogSnapshot[],
+	scratchFiles: ReadonlyMap<string, ScratchListing>,
+): string {
+	const groups: { sessionId: string; dir: string; names: string[] }[] = [];
+	for (const snapshot of snapshots) {
+		const sessionId = String(snapshot.session.id);
+		const listing = scratchFiles.get(sessionId);
+		if (listing === undefined || listing.names.length === 0) continue;
+		groups.push({ sessionId, dir: listing.dir, names: [...listing.names] });
 	}
-	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
-		return;
-	// Safe: the guard above admits only non-null, non-array objects.
-	const record = parsed as Record<string, unknown>;
-	for (const key of PATH_KEYS) {
-		const value = record[key];
-		if (typeof value !== "string" || value === "" || briefFiles.has(value))
-			continue;
-		const path = clip(value, PATH_LIMIT);
-		into.delete(path);
-		into.set(path, true);
+	if (groups.length === 0) return "none";
+	// Keep the newest SCRATCH_FILE_MAX names, dropping from the oldest group first.
+	let dropped =
+		groups.reduce((sum, group) => sum + group.names.length, 0) -
+		SCRATCH_FILE_MAX;
+	const omitted = Math.max(dropped, 0);
+	while (dropped > 0) {
+		const first = groups[0];
+		const cut = Math.min(dropped, first.names.length);
+		first.names.splice(0, cut);
+		dropped -= cut;
+		if (first.names.length === 0) groups.shift();
 	}
+	const blocks = groups.map(
+		({ sessionId, dir, names }) =>
+			`### Session \`${sessionId}\`\n\nDirectory: \`${dir}/\`\n\n${names
+				.map((name) => `- \`${name}\``)
+				.join("\n")}`,
+	);
+	if (omitted > 0) blocks.unshift(`- … ${omitted} files omitted`);
+	return blocks.join("\n\n");
 }

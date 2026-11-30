@@ -263,7 +263,7 @@ function SplitFileOverlay({
 			{
 				text: floatingQuote.text,
 				path: overlay.path,
-				lines: floatingQuote.lines,
+				lines: kind === "markdown" ? undefined : floatingQuote.lines,
 			},
 			inputActions,
 		);

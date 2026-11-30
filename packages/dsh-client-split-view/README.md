@@ -67,6 +67,7 @@ Used by: [`dsh-client-kanban`](../dsh-client-kanban/README.md) (optional), [`dsh
 - A header control in `conversation.session.header.utilities` (`split-view-restore`) restores the split from the native view.
 - While a pane is the pointer origin, `uiWorkspace.openSession` opens the target in that pane as a `session` overlay. `sidebarRight.openResource` opens a `file` overlay for file addresses; `uiWorkspace.startSession` creates a session and adds it as a pane. Other cases fall through to the originals. The overrides are restored on dispose.
 - File overlays preview Markdown (rendered), images (png, jpg, gif, webp, avif, bmp, svg) or plain text.
+- Quotes use the file path and selected text and target the host pane's draft. Code previews also include the selected source line range when available.
 
 ### Service: `splitView`
 

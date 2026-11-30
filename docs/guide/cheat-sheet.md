@@ -18,4 +18,4 @@ The most used controls. The full tables are in each plugin's "Controls & gesture
 | Split view overlay | `Esc` | Close the overlay | [split view](/guide/dsh-client-split-view) |
 | Handoff gauge beside send | click | Run `/handoff` on the same model | [handoff](/guide/dsh-session-handoff) |
 | Composer | `/wf <file>` | Run a YAML workflow | [workflow](/guide/dsh-yaml-workflow) |
-| Composer | `/copy-transcript` | Copy the session transcript | [debug](/guide/dsh-debug) |
+| Composer | `/copy-transcript` | Open the session transcript copy card | [debug](/guide/dsh-debug) |

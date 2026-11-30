@@ -132,6 +132,7 @@ body {
 
 .window {
 	--u: calc(100cqw / 480);
+	--session-content-max: calc(var(--u) * 250);
 	position: absolute;
 	inset: calc(var(--u) * 18) calc(var(--u) * 16) calc(var(--u) * 14);
 	display: flex;
@@ -370,6 +371,14 @@ body {
 	overflow: hidden;
 	display: flex;
 	flex-direction: column;
+}
+
+/* Full-width sessions share a readable column. Narrow panes use the available width. */
+.chat-body,
+.composer-dock {
+	width: 100%;
+	max-width: var(--session-content-max);
+	margin-inline: auto;
 }
 
 /* Chat transcript inside a pane */
@@ -1479,6 +1488,15 @@ body {
 	border: calc(var(--u) * 1) solid rgba(37, 99, 235, 0.55);
 }
 
+.app {
+	position: relative;
+}
+
+.app .ptr-cursor {
+	/* Align the SVG path tip with the measured point on its 18-unit view box. */
+	margin: calc(var(--u) * -11 * 2.2 / 18) 0 0 calc(var(--u) * -11 * 3.2 / 18);
+}
+
 /* Single full-width Split View pane; the review overlay opens inside it above the docked composer */
 .rg-left-pane {
 	flex: 1 1 0%;
@@ -1539,11 +1557,14 @@ body {
 .rail-dot.p1,
 .title-dot.p1 {
 	background: var(--amber);
-	animation: rg-p1-dot var(--cycle) linear both infinite;
 }
 
 .rg-run-active {
 	animation: rg-run-active var(--cycle) linear both infinite;
+}
+
+.rg-run-active .spinner {
+	animation: rg-spinner var(--cycle) linear both infinite;
 }
 
 .rg-run-done {
@@ -1557,6 +1578,9 @@ body {
 }
 
 .rg-left-pane .review-link-card {
+	height: calc(var(--u) * 30.5);
+	padding-block: 0;
+	line-height: 1.2;
 	opacity: 0;
 	animation: rg-link-card var(--cycle) ease both infinite;
 }
@@ -1603,6 +1627,7 @@ body {
 }
 
 .rg-draft-text {
+	animation: rg-draft-in var(--cycle) ease both infinite;
 	color: var(--text-primary);
 	font-size: calc(var(--u) * 6.7);
 	font-weight: 400;
@@ -1629,7 +1654,7 @@ body {
 }
 
 .rg-overlay-head {
-	height: calc(var(--u) * 21);
+	height: calc(var(--u) * 17);
 	padding: 0 calc(var(--u) * 7);
 	border-top: none;
 	border-bottom: 1px solid var(--dsh-border);
@@ -1647,18 +1672,10 @@ body {
 
 /* ReviewToolbar: repo + scope vs main + All commits + refresh */
 .rg-toolbar {
-	padding: calc(var(--u) * 3.5) calc(var(--u) * 7);
-	flex-direction: column;
-	align-items: stretch;
-	gap: calc(var(--u) * 2.5);
-	border-bottom: 1px solid var(--dsh-border);
-}
-
-.rg-toolbar-top {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
+	height: calc(var(--u) * 16);
+	padding: 0 calc(var(--u) * 7);
 	gap: calc(var(--u) * 4);
+	border-bottom: 1px solid var(--dsh-border);
 }
 
 .rg-repo-name {
@@ -1682,6 +1699,7 @@ body {
 }
 
 .rg-toolbar-controls {
+	flex: 1;
 	display: flex;
 	align-items: center;
 	gap: calc(var(--u) * 3.5);
@@ -1711,28 +1729,27 @@ body {
 .rg-files {
 	flex: 1;
 	min-height: 0;
-	padding: calc(var(--u) * 4) calc(var(--u) * 6);
+	padding: calc(var(--u) * 1.75) calc(var(--u) * 6);
 	display: flex;
 	flex-direction: column;
-	gap: calc(var(--u) * 3.5);
+	gap: calc(var(--u) * 2.5);
 }
 
 .rg-file-item {
-	border: 1px solid var(--dsh-border);
+	flex-shrink: 0;
+	outline: 1px solid var(--dsh-border);
+	outline-offset: -1px;
 	border-radius: calc(var(--u) * 4.5);
 	background: var(--dsh-bg);
 	overflow: hidden;
 }
 
 .rg-file-row {
-	padding: calc(var(--u) * 4) calc(var(--u) * 5.5);
+	height: calc(var(--u) * 13);
+	padding: 0 calc(var(--u) * 5.5);
 	gap: calc(var(--u) * 3.5);
 	font-size: calc(var(--u) * 6.4);
 	background: var(--dsh-subtle);
-}
-
-.rg-file-row-1 {
-	animation: rg-file-row-highlight var(--cycle) ease both infinite;
 }
 
 .rg-chevron {
@@ -1769,13 +1786,13 @@ body {
 	max-height: 0;
 	opacity: 0;
 	overflow: hidden;
-	border-top: 0 solid var(--dsh-border-soft);
 	animation: rg-diff-expand var(--cycle) cubic-bezier(0.22, 1, 0.36, 1) both
 		infinite;
 }
 
 .rg-diff-bar {
-	padding: calc(var(--u) * 2.5) calc(var(--u) * 5.5);
+	height: calc(var(--u) * 15);
+	padding: 0 calc(var(--u) * 5.5);
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
@@ -1794,14 +1811,8 @@ body {
 	font-weight: 500;
 }
 
-.rg-diff-pill-primary {
-	background: var(--brand-soft);
-	border-color: rgba(37, 99, 235, 0.25);
-	color: var(--brand);
-}
-
 .rg-diff-scroll {
-	padding: calc(var(--u) * 3) 0;
+	padding: calc(var(--u) * 1) 0;
 	font-size: calc(var(--u) * 5.9);
 	line-height: 1.55;
 }
@@ -1827,284 +1838,28 @@ body {
 	background: rgba(37, 99, 235, 0.16);
 	box-shadow: inset calc(var(--u) * 1.8) 0 0 var(--brand);
 	opacity: 0;
-	animation: rg-lines-highlight var(--cycle) ease both infinite;
+	animation: rg-lines-highlight var(--cycle) ease-in-out both infinite;
 }
 
 .rg-quote-pop {
 	position: absolute;
-	top: calc(var(--u) * -10.5);
-	right: calc(var(--u) * 6);
+	top: calc(var(--u) * -12);
+	left: calc(var(--u) * 133);
 	z-index: 3;
+	opacity: 0;
+	animation: rg-quote-btn var(--cycle) ease both infinite;
+}
+
+.rg-quote-button {
 	padding: calc(var(--u) * 1.6) calc(var(--u) * 5.2);
 	border-radius: calc(var(--u) * 3.5);
-	background: #111827;
+	background: var(--brand);
 	color: #ffffff;
 	font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
 	font-size: calc(var(--u) * 6);
 	font-weight: 600;
 	line-height: 1.25;
 	box-shadow: 0 calc(var(--u) * 3) calc(var(--u) * 8) rgba(15, 23, 42, 0.28);
-	opacity: 0;
-	transform: translateY(calc(var(--u) * 2)) scale(0.92);
-	animation: rg-quote-btn var(--cycle) ease both infinite;
-}
-
-/* Timeline keyframes (10.0s loop) */
-@keyframes rg-p1-dot {
-	0%,
-	7.5% {
-		background: var(--amber);
-		transform: scale(1);
-	}
-	9%,
-	95% {
-		background: #cbd5e1;
-		transform: scale(0.94);
-	}
-	98%,
-	100% {
-		background: var(--amber);
-		transform: scale(1);
-	}
-}
-
-@keyframes rg-run-active {
-	0%,
-	7.5% {
-		opacity: 1;
-	}
-	8.5%,
-	95% {
-		opacity: 0;
-	}
-	98%,
-	100% {
-		opacity: 1;
-	}
-}
-
-@keyframes rg-run-done {
-	0%,
-	7.5% {
-		opacity: 0;
-	}
-	8.5%,
-	88% {
-		opacity: 1;
-	}
-	94%,
-	100% {
-		opacity: 0;
-	}
-}
-
-@keyframes rg-reply-in {
-	0%,
-	7.5% {
-		opacity: 0;
-		transform: translateY(calc(var(--u) * 3));
-	}
-	12%,
-	88% {
-		opacity: 1;
-		transform: translateY(0);
-	}
-	94%,
-	100% {
-		opacity: 0;
-	}
-}
-
-@keyframes rg-link-card {
-	0%,
-	7.5% {
-		opacity: 0;
-		transform: translateY(calc(var(--u) * 3)) scale(1);
-		border-color: var(--dsh-border);
-	}
-	12%,
-	16.5% {
-		opacity: 1;
-		transform: translateY(0) scale(1);
-		border-color: var(--dsh-border);
-		box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 3) rgba(15, 23, 42, 0.04);
-	}
-	18.5% {
-		opacity: 1;
-		transform: scale(0.98);
-		border-color: var(--brand);
-		box-shadow: 0 0 0 calc(var(--u) * 1.5) rgba(37, 99, 235, 0.2);
-	}
-	20.5%,
-	88% {
-		opacity: 1;
-		transform: scale(1);
-		border-color: var(--dsh-border);
-		box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 3) rgba(15, 23, 42, 0.04);
-	}
-	94%,
-	100% {
-		opacity: 0;
-	}
-}
-
-@keyframes rg-overlay-open {
-	0%,
-	19.5% {
-		opacity: 0;
-		transform: translateY(calc(var(--u) * 4));
-	}
-	26%,
-	86% {
-		opacity: 1;
-		transform: translateY(0);
-	}
-	94%,
-	100% {
-		opacity: 0;
-		transform: translateY(0);
-	}
-}
-
-@keyframes rg-file-row-highlight {
-	0%,
-	33% {
-		background: var(--dsh-subtle);
-	}
-	35% {
-		background: var(--brand-soft);
-	}
-	38%,
-	100% {
-		background: var(--dsh-subtle);
-	}
-}
-
-@keyframes rg-chevron-open {
-	0%,
-	35% {
-		transform: rotate(0deg);
-	}
-	40%,
-	86% {
-		transform: rotate(90deg);
-	}
-	92%,
-	100% {
-		transform: rotate(0deg);
-	}
-}
-
-@keyframes rg-diff-expand {
-	0%,
-	35.5% {
-		max-height: 0;
-		opacity: 0;
-		border-top-width: 0;
-	}
-	42%,
-	86% {
-		max-height: calc(var(--u) * 115);
-		opacity: 1;
-		border-top-width: 1px;
-	}
-	93%,
-	100% {
-		max-height: 0;
-		opacity: 0;
-		border-top-width: 0;
-	}
-}
-
-@keyframes rg-lines-highlight {
-	0%,
-	55.5% {
-		opacity: 0;
-	}
-	60%,
-	86% {
-		opacity: 1;
-	}
-	92%,
-	100% {
-		opacity: 0;
-	}
-}
-
-@keyframes rg-quote-btn {
-	0%,
-	59.5% {
-		opacity: 0;
-		transform: translateY(calc(var(--u) * 2)) scale(0.92);
-	}
-	61.5%,
-	63% {
-		opacity: 1;
-		transform: translateY(0) scale(1);
-	}
-	64.5% {
-		opacity: 1;
-		transform: translateY(0) scale(0.92);
-		background: var(--brand);
-	}
-	66% {
-		opacity: 1;
-		transform: translateY(0) scale(1);
-		background: var(--brand);
-	}
-	69%,
-	100% {
-		opacity: 0;
-		transform: translateY(calc(var(--u) * -1)) scale(0.96);
-	}
-}
-
-@keyframes rg-idle-out {
-	0%,
-	63.5% {
-		opacity: 1;
-	}
-	66%,
-	86% {
-		opacity: 0;
-	}
-	92%,
-	100% {
-		opacity: 1;
-	}
-}
-
-@keyframes rg-quoted-in {
-	0%,
-	64% {
-		opacity: 0;
-		transform: translateY(calc(var(--u) * 2));
-	}
-	72%,
-	86% {
-		opacity: 1;
-		transform: translateY(0);
-	}
-	92%,
-	100% {
-		opacity: 0;
-		transform: translateY(0);
-	}
-}
-
-@keyframes rg-send-ready {
-	0%,
-	64% {
-		background: #93b4ff;
-	}
-	72%,
-	86% {
-		background: var(--brand);
-	}
-	92%,
-	100% {
-		background: #93b4ff;
-	}
 }
 
 html.embed body {
@@ -2146,7 +1901,7 @@ html.embed .pause-btn {
 </style>
 </head>
 <body>
-<article class="card"><header class="copy"><h1>Review Git &amp; GitButler diffs beside the chat</h1><p>Open a branch review card in a Split View pane, inspect its diff in the in-pane overlay, and quote diff lines straight into your prompt.</p></header><div class="media"><button class="pause-btn" type="button" aria-label="Pause demo" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5V12.5M10.5 3.5V12.5"></path></svg></button><figure class="frame" data-running="true" data-poster="0.85" aria-label="Animated preview of DeepSeek Harness showing a Split View pane where clicking the chat review card opens the review overlay inside the pane, expanding a file diff, selecting lines, and quoting them into the pane composer." style="--cycle:10s"><div class="window" aria-hidden="true"><div class="browser-bar"><div class="browser-left"><div class="traffic"><span></span><span></span><span></span></div></div></div><div class="app"><aside class="rail"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg><div class="rail-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 5.2v5.6M5.2 8h5.6"></path></svg></div><div class="rail-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg></div><div class="rail-icon active"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M6.2 2.5v11M9.8 2.5v11"></path></svg></div><div class="rail-dots"><span class="rail-dot p1"></span><span class="rail-dot"></span><span class="rail-dot"></span></div></aside><div class="panes"><section class="pane rg-left-pane"><header class="pane-header"><div class="pane-title"><span class="title-dot p1"></span><span class="title-ws">client-plugins</span><span class="title-sep">/</span><span class="title-name">Fix token refresh race</span></div><div class="pane-actions"><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="5" cy="4" r="1.5"></circle><circle cx="11" cy="12" r="1.5"></circle><path d="M5 5.5v4a2.5 2.5 0 0 0 2.5 2.5H9.5"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M9.5 3.5h3v3M6.5 12.5h-3v-3M12.5 3.5L9 7M3.5 12.5L7 9"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 11.5l7-7M7 4.5h4.5V9"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"></path></svg></span></div></header><div class="pane-viewport"><div class="pane-main"><div class="chat-body rg-chat-body"><div class="user-bubble rg-user-bubble">Deduplicate concurrent token refresh calls &amp; open review.</div><div class="run-line"><span class="run-active rg-run-active"><span class="spinner"></span>Running tools...</span><span class="run-done rg-run-done">Completed in 1s ⌄</span></div><div class="assistant-copy rg-reply">Updated <code>refreshToken()</code> to share one in-flight promise and added a concurrency test.</div><div class="review-link-card"><div class="review-link-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="5" cy="4" r="1.6"></circle><circle cx="11" cy="12" r="1.6"></circle><circle cx="11" cy="4" r="1.6"></circle><path d="M5 5.6v4.8c0 1 .8 1.6 1.8 1.6H9.4M5 5.6V9c0 .8.6 1.4 1.4 1.4h3"></path></svg></div><div class="review-link-meta"><span class="review-link-branch">fix/auth-token</span><span class="review-link-sub">All commits</span></div></div></div><div class="review-overlay rg-overlay"><div class="rg-overlay-inner"><div class="review-subhead rg-overlay-head"><span>Review fix/auth-token</span><span class="rg-overlay-close">×</span></div><div class="review-bar rg-toolbar"><div class="rg-toolbar-top"><span class="rg-repo-name">client-plugins</span><span class="rg-refresh-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 6.5A5.5 5.5 0 0 0 3.7 4.4M2.8 9.5a5.5 5.5 0 0 0 9.5 2.1"></path><path d="M13.5 3.3v3.2h-3.2M2.5 12.7V9.5h3.2"></path></svg></span></div><div class="rg-toolbar-controls"><span class="rg-pill">fix/auth-token ⌄</span><span class="rg-vs-label">vs main</span><span class="rg-pill rg-pill-right">All commits ⌄</span></div></div><div class="rg-files"><div class="rg-file-item"><div class="file-row rg-file-row rg-file-row-1"><span class="rg-chevron">▸</span><span class="file-status">M</span><span class="file-name">src/auth/refresh.ts</span><span class="rg-file-counts"><span class="file-add">+2</span><span class="file-del">-1</span></span></div><div class="rg-diff-panel"><div class="rg-diff-bar"><span class="rg-diff-pill">Wrap</span><span class="rg-diff-pill rg-diff-pill-primary">Quote diff to chat</span></div><div class="diff-scroll rg-diff-scroll"><div class="diff-row meta"><span class="ln">1</span><span class="sig"></span><span class="code">--- a/src/auth/refresh.ts</span></div><div class="diff-row meta"><span class="ln">2</span><span class="sig"></span><span class="code">+++ b/src/auth/refresh.ts</span></div><div class="diff-row"><span class="ln">3</span><span class="sig"></span><span class="code"><span class="kw">let</span> pending: <span class="ty">Promise</span>&lt;<span class="ty">Token</span>&gt; | <span class="kw">null</span> = <span class="kw">null</span>;</span></div><div class="rg-diff-group"><div class="rg-selection-tint" aria-hidden="true"></div><div class="rg-quote-pop">Quote</div><div class="diff-row del"><span class="ln">4</span><span class="sig">-</span><span class="code"><span class="kw">return</span> <span class="fn">fetchToken</span>();</span></div><div class="diff-row add"><span class="ln">5</span><span class="sig">+</span><span class="code"><span class="kw">return</span> (pending ??= <span class="fn">fetchToken</span>()</span></div><div class="diff-row add"><span class="ln">6</span><span class="sig">+</span><span class="code"> .<span class="fn">finally</span>(() =&gt; { pending = <span class="kw">null</span>; }));</span></div></div></div></div></div><div class="rg-file-item"><div class="file-row rg-file-row"><span class="rg-chevron">▸</span><span class="file-status">A</span><span class="file-name">src/auth/refresh.spec.ts</span><span class="rg-file-counts"><span class="file-add">+9</span><span class="file-del">-0</span></span></div></div></div></div></div></div><div class="composer-dock"><div class="todo-bar"><span><strong>To-dos</strong>  1 completed · 1 in progress</span><span>⌄</span></div><div class="composer"><div class="composer-placeholder rg-composer-box"><span class="rg-placeholder-idle">Message or run a task, / commands, @ files</span><span class="rg-placeholder-quoted"><span class="rg-quote-chip">src/auth/refresh.ts:4–6</span><span class="rg-draft-text">Guard expired cache too</span></span></div><div class="composer-foot"><span class="composer-left">+  Workspace Write ⌄</span><span class="composer-model">DeepSeek-V4.1-Flash<span class="composer-send rg-send-btn">↑</span></span></div></div></div></div></section></div></div></div></figure><button class="play-overlay" type="button" aria-label="Play demo"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.2L12.4 8L5 12.8Z"></path></svg></button></div></article>
+<article class="card"><header class="copy"><h1>Review Git diffs beside the chat</h1><p>Open a branch review card in a Split View pane, inspect its diff in the in-pane overlay, and quote diff lines straight into your prompt.</p></header><div class="media"><button class="pause-btn" type="button" aria-label="Pause demo" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5V12.5M10.5 3.5V12.5"></path></svg></button><figure class="frame" data-running="true" data-poster="0.986413043478261" aria-label="Animated preview of DeepSeek Harness showing a Split View pane where clicking the chat review card opens the review overlay inside the pane, expanding a file diff, selecting lines, and quoting them into the pane composer." style="--cycle:36.8s"><div class="window" aria-hidden="true"><div class="browser-bar"><div class="browser-left"><div class="traffic"><span></span><span></span><span></span></div></div></div><div class="app"><aside class="rail"><svg aria-hidden="true" class="rail-logo" viewBox="0 6 50 38" fill="currentColor"><path d="M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z"></path></svg><div class="rail-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 5.2v5.6M5.2 8h5.6"></path></svg></div><div class="rail-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg></div><div class="rail-icon active"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M6.2 2.5v11M9.8 2.5v11"></path></svg></div><div class="rail-dots"><span class="rail-dot p1"></span><span class="rail-dot"></span><span class="rail-dot"></span></div></aside><div class="panes"><style>.fo-0{animation:fo-0 var(--cycle) linear infinite both}@keyframes fo-0{0%{opacity:0}0.000%{opacity:0;animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}1.630%{opacity:1}9.783%{opacity:1;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}11.413%,100%{opacity:0}}.fo-0>*{animation:fo-0-c var(--cycle) linear infinite both}@keyframes fo-0-c{0%{opacity:0;transform:translateY(calc(var(--u) * 4))}0.408%{opacity:0;transform:translateY(calc(var(--u) * 4));animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}2.038%{opacity:1;transform:none}9.783%{opacity:1;transform:none;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}11.413%,100%{opacity:0;transform:none}}.fo-1{animation:fo-1 var(--cycle) linear infinite both}@keyframes fo-1{0%{opacity:0}25.000%{opacity:0;animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}26.630%{opacity:1}34.783%{opacity:1;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}36.413%,100%{opacity:0}}.fo-1>*{animation:fo-1-c var(--cycle) linear infinite both}@keyframes fo-1-c{0%{opacity:0;transform:translateY(calc(var(--u) * 4))}25.408%{opacity:0;transform:translateY(calc(var(--u) * 4));animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}27.038%{opacity:1;transform:none}34.783%{opacity:1;transform:none;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}36.413%,100%{opacity:0;transform:none}}.fo-2{animation:fo-2 var(--cycle) linear infinite both}@keyframes fo-2{0%{opacity:0}50.000%{opacity:0;animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}51.630%{opacity:1}59.783%{opacity:1;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}61.413%,100%{opacity:0}}.fo-2>*{animation:fo-2-c var(--cycle) linear infinite both}@keyframes fo-2-c{0%{opacity:0;transform:translateY(calc(var(--u) * 4))}50.408%{opacity:0;transform:translateY(calc(var(--u) * 4));animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}52.038%{opacity:1;transform:none}59.783%{opacity:1;transform:none;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}61.413%,100%{opacity:0;transform:none}}.fo-3{animation:fo-3 var(--cycle) linear infinite both}@keyframes fo-3{0%{opacity:0}75.000%{opacity:0;animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}76.630%{opacity:1}84.783%{opacity:1;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}86.413%,100%{opacity:0}}.fo-3>*{animation:fo-3-c var(--cycle) linear infinite both}@keyframes fo-3-c{0%{opacity:0;transform:translateY(calc(var(--u) * 4))}75.408%{opacity:0;transform:translateY(calc(var(--u) * 4));animation-timing-function:cubic-bezier(0.2,0.7,0.3,1)}77.038%{opacity:1;transform:none}84.783%{opacity:1;transform:none;animation-timing-function:cubic-bezier(0.5,0,0.8,0.4)}86.413%,100%{opacity:0;transform:none}}@keyframes ptr-move{0.000%{left:calc(var(--u)*148.7);top:calc(var(--u)*138.9)}11.413%{left:calc(var(--u)*148.7);top:calc(var(--u)*138.9)}25.000%{left:calc(var(--u)*148.7);top:calc(var(--u)*138.9)}36.413%{left:calc(var(--u)*148.7);top:calc(var(--u)*138.9)}38.587%{left:calc(var(--u)*148.7);top:calc(var(--u)*114.9)}40.217%{left:calc(var(--u)*148.7);top:calc(var(--u)*114.9)}50.000%{left:calc(var(--u)*148.7);top:calc(var(--u)*114.9)}61.413%{left:calc(var(--u)*148.7);top:calc(var(--u)*114.9)}63.859%{left:calc(var(--u)*60);top:calc(var(--u)*62.2)}65.489%{left:calc(var(--u)*60);top:calc(var(--u)*62.2)}75.000%{left:calc(var(--u)*60);top:calc(var(--u)*62.2)}86.413%{left:calc(var(--u)*60);top:calc(var(--u)*62.2)}87.500%{left:calc(var(--u)*59.6);top:calc(var(--u)*116.3)}90.489%{left:calc(var(--u)*173.2);top:calc(var(--u)*134.6)}91.304%{left:calc(var(--u)*173.2);top:calc(var(--u)*134.6)}92.391%{left:calc(var(--u)*177.5);top:calc(var(--u)*105.5)}94.022%{left:calc(var(--u)*177.5);top:calc(var(--u)*105.5)}96.739%{left:calc(var(--u)*148.7);top:calc(var(--u)*138.9)}100.000%{left:calc(var(--u)*148.7);top:calc(var(--u)*138.9)}}.ptr-cursor{animation:ptr-move var(--cycle) ease-in-out infinite both}@keyframes hv-0{0%,38.567%{filter:none}38.587%,39.654%{filter:brightness(0.95)}39.674%,40.217%{filter:brightness(0.88)}40.237%,40.217%{filter:brightness(0.95)}40.237%,100%{filter:none}}@keyframes hv-1{0%,63.839%{filter:none}63.859%,64.926%{filter:brightness(0.95)}64.946%,65.489%{filter:brightness(0.88)}65.509%,65.489%{filter:brightness(0.95)}65.509%,100%{filter:none}}@keyframes hv-2{0%,92.371%{filter:none}92.391%,93.458%{filter:brightness(0.95)}93.478%,94.022%{filter:brightness(0.88)}94.042%,94.022%{filter:brightness(0.95)}94.042%,100%{filter:none}}[data-target="rg-card"]{animation:hv-0 var(--cycle) linear infinite both}[data-target="rg-file"]{animation:hv-1 var(--cycle) linear infinite both}[data-target="rg-quote"]{animation:hv-2 var(--cycle) linear infinite both}@keyframes rg-spinner{0.000%{transform:none}11.413%{transform:none}14.674%{transform:rotate(720deg)}100%{transform:rotate(720deg)}}@keyframes rg-run-active{0.000%{opacity:1}14.130%{opacity:1}14.674%{opacity:0}100%{opacity:0}}@keyframes rg-run-done{0.000%{opacity:0}14.130%{opacity:0}14.674%{opacity:1}100%{opacity:1}}@keyframes rg-reply-in{0.000%{opacity:0}14.674%{opacity:0}15.761%{opacity:1}100%{opacity:1}}@keyframes rg-link-card{0.000%{opacity:0}15.761%{opacity:0}16.848%{opacity:1}100%{opacity:1}}@keyframes rg-overlay-open{0.000%{opacity:0}40.217%{opacity:0}41.304%{opacity:1}100%{opacity:1}}@keyframes rg-chevron-open{0.000%{transform:none}65.489%{transform:none}66.576%{transform:rotate(90deg)}100%{transform:rotate(90deg)}}@keyframes rg-diff-expand{0.000%{max-height:0;opacity:0}65.489%{max-height:0;opacity:0}66.576%{max-height:calc(var(--u)*90);opacity:1}100%{max-height:calc(var(--u)*90);opacity:1}}@keyframes rg-lines-highlight{0.000%{opacity:0;clip-path:inset(0 0 100% 0)}87.500%{opacity:1;clip-path:inset(0 0 100% 0)}90.489%{opacity:1;clip-path:inset(0)}94.022%{opacity:1;clip-path:inset(0)}94.565%{opacity:0;clip-path:inset(0)}100%{opacity:0;clip-path:inset(0)}}@keyframes rg-quote-btn{0.000%{opacity:0}90.489%{opacity:0}91.033%{opacity:1}94.022%{opacity:1}94.565%{opacity:0}100%{opacity:0}}@keyframes rg-idle-out{0.000%{opacity:1}94.022%{opacity:1}94.565%{opacity:0}100%{opacity:0}}@keyframes rg-quoted-in{0.000%{opacity:0}94.022%{opacity:0}94.565%{opacity:1}100%{opacity:1}}@keyframes rg-draft-in{0.000%{opacity:0}94.837%{opacity:0}95.924%{opacity:1}100%{opacity:1}}@keyframes rg-send-ready{0.000%{background:#93b4ff}94.022%{background:#93b4ff}94.565%{background:var(--brand)}100%{background:var(--brand)}}</style><svg aria-hidden="true" class="ptr-cursor" viewBox="0 0 18 18"><path d="M3.2 2.2 L3.2 14.2 L6.6 11.1 L9.2 16 L11.2 15 L8.6 10.1 L13.4 9.7 Z" fill="#111827" stroke="#ffffff" stroke-width="1.4" stroke-linejoin="round"></path></svg><section class="pane rg-left-pane"><header class="pane-header"><div class="pane-title"><span class="title-dot p1"></span><span class="title-ws">client-plugins</span><span class="title-sep">/</span><span class="title-name">Fix token refresh race</span></div><div class="pane-actions"><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="5" cy="4" r="1.5"></circle><circle cx="11" cy="12" r="1.5"></circle><path d="M5 5.5v4a2.5 2.5 0 0 0 2.5 2.5H9.5"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M9.5 3.5h3v3M6.5 12.5h-3v-3M12.5 3.5L9 7M3.5 12.5L7 9"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 11.5l7-7M7 4.5h4.5V9"></path></svg></span><span class="pane-action-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"></path></svg></span></div></header><div class="pane-viewport"><div class="pane-main"><div class="chat-body rg-chat-body"><div class="user-bubble rg-user-bubble">Deduplicate concurrent token refresh calls &amp; open review.</div><div class="run-line"><span class="run-active rg-run-active"><span class="spinner"></span>Running tools...</span><span class="run-done rg-run-done">Completed in 1s ⌄</span></div><div class="assistant-copy rg-reply">Updated <code>refreshToken()</code> to share one in-flight promise and added a concurrency test.</div><div data-target="rg-card"><div class="review-link-card"><div class="review-link-icon"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="5" cy="4" r="1.6"></circle><circle cx="11" cy="12" r="1.6"></circle><circle cx="11" cy="4" r="1.6"></circle><path d="M5 5.6v4.8c0 1 .8 1.6 1.8 1.6H9.4M5 5.6V9c0 .8.6 1.4 1.4 1.4h3"></path></svg></div><div class="review-link-meta"><span class="review-link-branch">fix/auth-token</span><span class="review-link-sub">All commits</span></div></div></div></div><div class="review-overlay rg-overlay"><div class="rg-overlay-inner"><div class="review-subhead rg-overlay-head"><span>Review fix/auth-token</span><span class="rg-overlay-close">×</span></div><div class="review-bar rg-toolbar"><span class="rg-repo-name">client-plugins</span><div class="rg-toolbar-controls"><span class="rg-pill">fix/auth-token ⌄</span><span class="rg-vs-label">vs main</span><span class="rg-pill rg-pill-right">All commits ⌄</span></div><span class="rg-refresh-btn"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 6.5A5.5 5.5 0 0 0 3.7 4.4M2.8 9.5a5.5 5.5 0 0 0 9.5 2.1"></path><path d="M13.5 3.3v3.2h-3.2M2.5 12.7V9.5h3.2"></path></svg></span></div><div class="rg-files"><div class="rg-file-item"><div class="file-row rg-file-row rg-file-row-1" data-target="rg-file"><span class="rg-chevron">▸</span><span class="file-status">M</span><span class="file-name">src/auth/refresh.ts</span><span class="rg-file-counts"><span class="file-add">+2</span><span class="file-del">-1</span></span></div><div class="rg-diff-panel"><div class="rg-diff-bar"><span class="rg-diff-pill">Wrap</span></div><div class="diff-scroll rg-diff-scroll"><div class="diff-row meta"><span class="ln">1</span><span class="sig"></span><span class="code">--- a/src/auth/refresh.ts</span></div><div class="diff-row meta"><span class="ln">2</span><span class="sig"></span><span class="code">+++ b/src/auth/refresh.ts</span></div><div class="diff-row"><span class="ln">3</span><span class="sig"></span><span class="code"><span class="kw">let</span> pending: <span class="ty">Promise</span>&lt;<span class="ty">Token</span>&gt; | <span class="kw">null</span> = <span class="kw">null</span>;</span></div><div class="rg-diff-group"><div class="rg-selection-tint" aria-hidden="true"></div><div class="rg-quote-pop"><div class="rg-quote-button" data-target="rg-quote">Quote</div></div><div class="diff-row del"><span class="ln">4</span><span class="sig">-</span><span class="code"><span class="kw" data-target="rg-selection-start">return</span> <span class="fn">fetchToken</span>();</span></div><div class="diff-row add"><span class="ln">5</span><span class="sig">+</span><span class="code"><span class="kw">return</span> (pending ??= <span class="fn">fetchToken</span>()</span></div><div class="diff-row add"><span class="ln">6</span><span class="sig">+</span><span class="code"> .<span class="fn">finally</span>(() =&gt; { pending = <span class="kw">null</span>; <span data-target="rg-selection-end">}));</span></span></div></div></div></div></div><div class="rg-file-item"><div class="file-row rg-file-row"><span class="rg-chevron">▸</span><span class="file-status">A</span><span class="file-name">src/auth/refresh.spec.ts</span><span class="rg-file-counts"><span class="file-add">+9</span><span class="file-del">-0</span></span></div></div></div></div></div></div><div class="composer-dock"><div class="todo-bar"><span><strong>To-dos</strong>  1 completed · 1 in progress</span><span>⌄</span></div><div class="composer"><div class="composer-placeholder rg-composer-box"><span class="rg-placeholder-idle">Message or run a task, / commands, @ files</span><span class="rg-placeholder-quoted"><span class="rg-quote-chip">src/auth/refresh.ts:4–6</span><span class="rg-draft-text">Guard expired cache too.</span></span></div><div class="composer-foot"><span class="composer-left">+  Workspace Write ⌄</span><span class="composer-model">DeepSeek-V4.1-Flash<span class="composer-send rg-send-btn">↑</span></span></div></div></div></div></section></div></div></div><div class="feature-overlay fo-0" aria-hidden="true"><div class="feature-overlay-text">Review Git diffs beside the chat</div><div class="feature-overlay-pkg">@lukstei/dsh-client-review-git</div></div><div class="feature-overlay fo-1" aria-hidden="true"><div class="feature-overlay-text">Open a branch review from chat</div></div><div class="feature-overlay fo-2" aria-hidden="true"><div class="feature-overlay-text">Expand a file to inspect its diff</div></div><div class="feature-overlay fo-3" aria-hidden="true"><div class="feature-overlay-text">Quote selected lines into your prompt</div></div></figure><button class="play-overlay" type="button" aria-label="Play demo"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.2L12.4 8L5 12.8Z"></path></svg></button></div></article>
 <script>
 	const frame = document.querySelector(".frame");
 	const btn = document.querySelector(".pause-btn");

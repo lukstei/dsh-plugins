@@ -103,25 +103,25 @@ Any other argument is an error naming the expected form. A session with no turns
 1. Renders this session's brief.
 2. Creates a session via `sessionController.create()` in the current workspace (falls back to `cwd` when the session has no workspace), same `agentPreset`.
 3. Selects the requested model on the new agent, or replays the source's own selection.
-4. Titles it with the full source title (or `Handoff <first 8 id chars>` when untitled) and renames the source to `<title> (Resumed)` unless it already ends with that. A user title pins it against auto-generated titles. Adds a Kanban link `Resumed from <source id>` (`dsh://sessions/<id>`, opens the source session) to record the origin.
+4. Titles it with the full source title (or `Handoff <source id>` when untitled) and renames the source to `<title> (Resumed)` unless it already ends with that. A user title pins it against auto-generated titles. Adds a Kanban link `Resumed from <source id>` (`dsh://sessions/<id>`, opens the source session) to record the origin.
 5. Runs `/kanban {"action":"init","createdAt":…}` against the new agent so it appears on the Kanban board. No `prompt` is sent, since that would seed the composer draft with the follow-up text.
 6. Copies the source session's kanban links by replaying its `add-link` commands against the new agent.
 7. Writes `HANDOFF.md` into the new session's scratch directory and queues the read-the-brief follow-up.
 8. Returns `Handoff launched: <id>`.
 
-The client opens the pane, moves any unsent composer text (including `@` mentions and quotes) into the new session's composer, and shows an info notice when the source draft held file or image attachments (which stay behind). Without the client bundle the session is created but not opened.
+The client replaces the source session in its current pane, moves any unsent composer text (including `@` mentions and quotes) into the new session's composer, and shows an info notice when the source draft held file or image attachments (which stay behind). Without the client bundle the session is created but not opened.
 
 ### Brief layout
 
 | Section | Contents |
 | --- | --- |
-| Header | session id, `chain` of ancestor ids (when handed off before), cwd, creation time, event and turn counts across the chain |
+| Header | session id, `chain` of ancestor ids (when handed off before), cwd, creation time, event and turn counts across the chain, then one line telling the agent to recover cut or omitted context with `session_event_read` / `session_event_search` when those tools are available, always passing the `session_id` of the `### Session` heading above a seq |
 | `## Goal` | first real user prompt of the oldest ancestor, head 500 + tail 300 chars |
-| `## Turns` | one `### T<n> [end reason]` block per turn, numbered across the chain, handoff turns skipped. each turn labels `**User:**` and `**Assistant:**`; the last turn quotes every user message and the reply in full (capped at 20,000 chars); the 4 before it quote 1200 head + 400 tail chars; the 30 before them flatten to the ask (500/300) and reply (240 chars); every cut is marked `[N chars omitted]`; older ones collapse to `… N earlier turns omitted` |
-| `## Failures` | newest 20 `tool/result` errors: turn, session id when from an ancestor, tool name, reason (200 chars), plus `… N older failures omitted` |
-| `## Artifacts` | deduped paths from tool call arguments (`path`, `file_path`, `filePath`, `notebook_path`) across the chain, newest 100, plus `… N older paths omitted`; the brief files themselves are excluded |
+| `## Turns` | one `` ### Session `<id>` `` heading per session in the chain (seqs count per session log), each holding `#### T<n> [end reason] (seq <first>–<last>)` blocks numbered across the chain, handoff turns skipped. Each turn labels `**User (seq <n>):**` and `**Assistant (seq <n>):**`; the last turn quotes every user message and the reply in full (capped at 20,000 chars); the 4 before it quote every user message and the reply at 1200 head + 400 tail chars; the 30 before them flatten the first ask (500/300, further asks counted as `… N more user messages omitted (seq …)`) and the reply (240 chars); every cut is marked `[N chars omitted]`; older turns collapse per session to `… N earlier turns omitted (seq <first>–<last>)` |
+| `## Failures` | newest 20 `tool/result` errors under the same `### Session` headings: turn, event seq, tool name, reason (120 head + 80 tail chars), plus `… N older failures omitted` |
+| `## Scratch files` | top-level regular files from each session's scratch directory (skipping hidden files and `HANDOFF.md`): one `` ### Session `<id>` `` group per session with files, its `Directory:` once, then a list of bare file names; newest 100 names plus `… N files omitted` |
 
-Every section is bounded by entry count and per-line length (paths 300 chars, tool names 80), so a brief stays near 50k characters however many times a session is handed off.
+Every section is bounded by entry count and quoted text by length; ids, paths, file names and tool names are never cut, so a brief stays near 50k characters however many times a session is handed off.
 
 Empty sections render `none`. Output is deterministic for a given log. `request/header`, `agent/inbox/spliced` and reasoning blocks are excluded.
 
@@ -135,7 +135,7 @@ Empty sections render `none`. Output is deterministic for a given log. `request/
 
 Files:
 
-- [`src/index.ts`](src/index.ts): command registration, model validation, `deliver` (write brief + queue follow-up), `createBeside` (launch).
+- [`src/index.ts`](src/index.ts): command registration, model validation, scratch-directory file listing (`readScratchFiles`), `deliver` (write brief + queue follow-up), `createBeside` (launch).
 - [`src/handoff.ts`](src/handoff.ts): `renderHandoff` and `handoffInstruction`, pure.
 - [`src/launch.ts`](src/launch.ts): `LAUNCH_PREFIX`, `formatLaunchResult`, `launchedSessionId`.
 - [`src/client/index.ts`](src/client/index.ts): client watcher. Tests sit beside each file.
@@ -144,14 +144,13 @@ Details:
 
 - The command declares `input: { hint: "[provider/model]" }`. Without a declared input the client sends the raw line to the model as a prompt and the handler never runs.
 - A slash command has no structured return channel to the client, so the Host encodes the new id in the command result text, which is persisted in the `command/done` event. The client subscribes to every open session's event source and calls `ctx.splitView.replaceSession()` when it sees a successful `command/done` starting with `Handoff launched: `, replacing the pane in-place atomically. It then sends `/kanban {"action":"done"}` to the source session, as the Kanban Done button does. A source never initialised in Kanban ignores the done action.
-- The pane is added through the split store, not `uiWorkspace.openSession()`. The split view patches that method into a read-only overlay without its own composer, so prompts would keep landing in the pane underneath.
+- The split store replaces the session and keeps the pane’s composer available for the fresh session.
 - Before calling `ctx.splitView.replaceSession()`, the client reads and clears any plain-phase, non-`/handoff` draft via `ctx.conversation.input.for(sourceScope)`, then initializes the newly retained session via `ctx.conversation.input.requestDraftInitialization(targetBinding, { prompt, whenDraftExists: "keep" })`. Browser-owned file/image attachments are scoped to the source session and disposed when the pane swaps, so if `attachmentIds` was non-empty the client calls `notify("info", ...)` on the new session instead.
 - The client reacts only to `append` changes. A `replace` replays the whole window on first open and after reconnect gaps and would reopen panes the user closed; the split view restores its panes from local storage.
 - Kanban membership is a session-log fact: the board lists only sessions whose `kanban` projection is initialized, which happens when `/kanban` runs in that session. Hence the explicit `init`.
 - A session created by `cwd` alone is attached to no workspace and stays out of the sidebar tree until the next Host start, so the workspace id is used when available.
 - Turn attribution: `user/message` carries no turn number, so it is attributed to the most recently opened turn.
-- Artifact extraction parses tool arguments as JSON; non-JSON payloads are ignored.
-- Handoff chain: a handed-off session starts with the follow-up "The handoff brief for session <id> is at <file>." `readChain` follows that id back through `sessionQuery.readSession` (cycle-guarded; a deleted parent ends the walk) and `renderHandoff` merges the logs oldest first. The follow-up turn and the read of its brief file add no Goal, Turn or Artifact.
+- Handoff chain: a handed-off session starts with the follow-up "The handoff brief for session <id> is at <file>." `readChain` follows that id back through `sessionQuery.readSession` (cycle-guarded; a deleted parent ends the walk) and `renderHandoff` merges the logs oldest first. The follow-up turn and the read of its brief file add no Goal or Turn.
 - The scratch path comes from `scratchDirectory()`; an unsafe id throws and the command returns an error.
 
 Trust boundary: the session id argument and session log contents are untrusted text; output is markdown written under the scratch directory only.
@@ -217,7 +216,7 @@ Unset fields use the values above. A model's context window still caps the bars 
 <a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work
 
-- Opening the new pane needs the client bundle and the split-view plugin.
+- Replacing the session in the pane needs the client bundle and the split-view plugin.
 - The brief is a heuristic summary of the log; tool outputs, reasoning and request headers are not included.
 - `## Turns` size is unbounded in turn count.
 - Unsent composer text, `@` mentions, and quotes carry over on handoff, while browser-owned file/image attachments cannot cross sessions (the new session shows an info notice).

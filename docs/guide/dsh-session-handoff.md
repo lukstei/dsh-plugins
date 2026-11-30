@@ -19,10 +19,60 @@ description: Continue a long session in a fresh one.
 - Lets you continue on a different model, including across native and ACP models.
 - Renames the old session `<title> (Resumed)`, moves it to Done on the Kanban board and links the two.
 
+### Compaction vs. handoff {#compaction-and-handoff}
+
+DeepSeek Harness includes compaction. This plugin adds handoff. Use compaction to make room in the current session, or hand off when you reach a checkpoint and want to start a new session with a short brief.
+
+<div class="comparison-table">
+
+<table>
+  <thead>
+    <tr>
+      <td></td>
+      <th scope="col">DSH compaction</th>
+      <th scope="col">Session handoff</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th scope="row">When it runs</th>
+      <td>DSH can compact as the session approaches the model's context limit. Run <code>/compact</code> to request it sooner.</td>
+      <td>Run <code>/handoff</code> or click the gauge when you're ready to move.</td>
+    </tr>
+    <tr>
+      <th scope="row">Where you continue</th>
+      <td>In the same session.</td>
+      <td>In a new session on the same model or one you choose. You can move between session types that can't switch in place, such as from a native DSH session to an ACP agent session.</td>
+    </tr>
+    <tr>
+      <th scope="row">What the agent gets</th>
+      <td>A model summarizes older messages, so the details it keeps can vary. Recent messages stay in context as written.</td>
+      <td>The plugin builds the same brief from the same session log without a model call. The new agent starts by reading the brief.</td>
+    </tr>
+    <tr>
+      <th scope="row">Earlier history</th>
+      <td>DSH keeps the original messages in the session log.</td>
+      <td>The original session stays linked. The new agent can look up details omitted from the brief if it has access to the original session log.</td>
+    </tr>
+    <tr>
+      <th scope="row">Timing cues</th>
+      <td>Automatic compaction responds to context pressure.</td>
+      <td>The gauge uses configurable token thresholds and idle time to estimate when the prompt cache may have expired.</td>
+    </tr>
+    <tr>
+      <th scope="row">When to use it</th>
+      <td>You're mid-task and want to keep recent exchanges in context.</td>
+      <td>You've reached a checkpoint, such as finishing a subtask, and can pick up from a shorter brief.</td>
+    </tr>
+  </tbody>
+</table>
+
+</div>
+
 ## How to use
 
 1. Work until the gauge appears beside the send button. Hover it to see the token count.
-2. Wait for the current turn to finish, then click the gauge. A new session opens beside the old one on the same model.
+2. Wait for the current turn to finish, then click the gauge. A new session replaces the old one on the same model.
 3. Or type `/handoff` in the composer and pick a model from the list to continue on another model.
 4. Read the summary (`Goal:`, `State:`, `Next:`) and confirm or correct the next step.
 
@@ -40,7 +90,7 @@ The gauge appears only above the yellow bar. Below it nothing is shown.
 | Where | Gesture | Result |
 |---|---|---|
 | Gauge button beside send | hover | Tooltip: `Context <n>k tokens: ...` with the hint to hand off; says the cache is cold after 5 idle minutes |
-| Gauge button beside send | click | Runs `/handoff` on the same model and opens the new session in a pane next to this one |
+| Gauge button beside send | click | Runs `/handoff` on the same model and replaces the current session in the same pane |
 
 :::
 
@@ -74,7 +124,7 @@ See the [README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-s
 
 ## Good to know
 
-- The brief is a summary of the session log: goal, recent turns, tool failures and touched files. Tool output and reasoning are not included.
+- The brief summarizes the session log (goal, recent turns, tool failures) and lists top-level files from each source session's scratch directory. Tool output and reasoning are not included.
 - Unsent text, `@` references, and quotes in the source composer move to the new session automatically when you hand off. File and image attachments cannot be carried over; if your draft had attachments, the new session notes that they were left behind.
 - After 5 idle minutes the bars drop to 70k and 100k, and they are also capped at 60% and 80% of the model's context window.
 - Handoff works from a session with at least one turn; a session without turns returns an error.

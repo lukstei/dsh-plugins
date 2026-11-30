@@ -97,12 +97,12 @@ These packages work without the Kanban workspace suite. Install any of them with
 | [`@lukstei/dsh-client-review-git`](packages/dsh-client-review-git/README.md)<br>Review git changes next to the chat | • **Required:** `git` on host<br>• **Optional:** `dsh-client-split-view` (pane-header review button + overlay) |
 | [`@lukstei/dsh-client-notify`](packages/dsh-client-notify/README.md)<br>Get desktop alerts and a chime when an agent stops or asks | • **Optional:** `dsh-client-kanban` (includes review count in badge)<br>• **Optional:** `dsh-client-pwa` (installable app for dock/home-screen badge) |
 | [`@lukstei/dsh-client-favicon`](packages/dsh-client-favicon/README.md)<br>Read agent status from a pinned tab | • **Optional:** `dsh-client-kanban` (orange review ticks) |
-| [`@lukstei/dsh-session-handoff`](packages/dsh-session-handoff/README.md)<br>Continue a long session in a fresh one | • **Optional:** `dsh-client-split-view` (handoff ring, model picker UI, side-pane launch; `/handoff` works on host without it) |
+| [`@lukstei/dsh-session-handoff`](packages/dsh-session-handoff/README.md)<br>Continue a long session in a fresh one | • **Optional:** `dsh-client-split-view` (handoff ring, model picker UI, in-place session replacement; `/handoff` works on host without it) |
 | [`@lukstei/dsh-yaml-workflow`](packages/dsh-yaml-workflow/README.md)<br>Rerun a multi-step routine from a YAML file | |
 | [`@lukstei/dsh-schedule-script`](packages/dsh-schedule-script/README.md)<br>Poll something in the background without spending tokens | |
 | [`@lukstei/dsh-scratch-dir`](packages/dsh-scratch-dir/README.md)<br>Give each session a git-ignored folder for notes and scripts | |
 | [`@lukstei/dsh-log`](packages/dsh-log/README.md)<br>Write DSH logs to stdout or files per logger | |
-| [`@lukstei/dsh-debug`](packages/dsh-debug/README.md)<br>Copy a session transcript or id for a bug report | • **Required:** macOS (`pbcopy`) by default |
+| [`@lukstei/dsh-debug`](packages/dsh-debug/README.md)<br>Copy a session transcript or id for a bug report | • **Required:** DSH client with clipboard access |
 | [`@lukstei/dsh-client-pwa`](packages/dsh-client-pwa/README.md)<br>Install DSH as a PWA or sign in via a reverse proxy | • **Required (proxy login only):** authenticating HTTPS reverse proxy |
 
 Plugin names link to the technical README (config fields, service contracts). Each README starts with an "End user guide" section that links to the matching [user guide](https://lukstei.github.io/dsh-plugins/) entry.

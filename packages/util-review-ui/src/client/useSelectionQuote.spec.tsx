@@ -150,13 +150,19 @@ describe("useSelectionQuote", () => {
 		);
 	}
 
-	it("updates floating quote when valid selection exists inside container", async () => {
+	it("positions a valid selection quote inside a scrolled container", async () => {
 		const root = createRoot(host);
 		await act(async () => {
 			root.render(<HookTestComponent enabled={true} />);
 		});
 
-		const line = host.querySelector(".line");
+		const container = host.querySelector<HTMLElement>(
+			'[data-testid="container"]',
+		);
+		assert(container);
+		container.scrollTop = 240;
+		container.scrollLeft = 80;
+		const line = container.querySelector(".line");
 		assert(line?.firstChild);
 
 		const sel = window.getSelection();
@@ -177,6 +183,8 @@ describe("useSelectionQuote", () => {
 		const parsed = JSON.parse(stateEl.textContent ?? "{}");
 		expect(parsed.text).toBe("some sample");
 		expect(parsed.lines).toBe("1");
+		expect(parsed.top).toBe(240);
+		expect(parsed.left).toBe(88);
 	});
 
 	it("clears floating quote on selection collapse or clear", async () => {
