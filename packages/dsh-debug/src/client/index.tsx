@@ -1,16 +1,179 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-api-gateway/client";
 import type { CommandRowProps } from "@deepseek-ai/dsh-client-ui-chat/client";
+import {
+	Button,
+	DisclosureRow,
+	IconApiOutlineRegular,
+	IconCheckOutlineRegular,
+	IconCopyOutlineRegular,
+	TextShimmer,
+} from "@deepseek-ai/dsh-client-ui-primitives";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type {} from "@deepseek-ai/dsh-client-ui-session/client";
 import type { TypertRemoteNamespaceMap } from "@deepseek-ai/dsh-typert-protocol";
 import copy from "copy-to-clipboard";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { transcriptRemote } from "../transcript-remote.ts";
 
 export const inject = ["remote", "slots", "uiSession"] as const;
 
 type ReadTranscript = TypertRemoteNamespaceMap["debugTranscript"]["read"];
+
+const COMMAND_ICON = <IconApiOutlineRegular size={14} />;
+const NOOP = () => {};
+
+const DEBUG_COMMAND_CSS = `
+.dsh-debug-command {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	min-width: 0;
+}
+
+.dsh-debug-leading {
+	flex-shrink: 0;
+}
+
+.dsh-debug-title {
+	font-weight: 400;
+}
+
+.dsh-debug-separator {
+	flex: none;
+	width: 2px;
+	height: 2px;
+	margin: 0 8px;
+	border-radius: 1px;
+	background: var(--dsw-alias-label-caption);
+}
+
+.dsh-debug-summary {
+	min-width: 0;
+	overflow: hidden;
+	flex: 1 1 auto;
+	font-size: var(--dsh-content-font-size-secondary, 13px);
+	line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dsh-debug-summary[data-error="true"] {
+	color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-debug-accessory {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	flex: 0 1 auto;
+	min-width: 0;
+	flex-wrap: wrap;
+}
+
+.dsh-debug-command .dsh-debug-action {
+	height: calc(24px + var(--dsh-content-font-delta, 0px));
+	padding: 0 8px;
+	font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
+	line-height: 1;
+	color: var(--dsw-alias-label-secondary);
+	white-space: nowrap;
+	transition: background-color 100ms ease, color 100ms ease;
+}
+
+.dsh-debug-command .dsh-debug-action:hover:not(:disabled) {
+	color: var(--dsw-alias-label-primary);
+}
+
+.dsh-debug-command .dsh-debug-action:focus-visible {
+	outline: 1.5px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+	outline-offset: 2px;
+}
+
+.dsh-debug-command .dsh-debug-action[data-copied="true"] svg {
+	color: var(--dsw-alias-state-success-primary);
+}
+
+.dsh-debug-status {
+	font-size: var(--dsh-content-font-size-secondary, 13px);
+	line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+	color: var(--dsw-alias-label-tertiary);
+}
+
+.dsh-debug-status:empty {
+	display: none;
+}
+
+.dsh-debug-status[data-copied="true"] {
+	color: var(--dsw-alias-label-secondary);
+}
+
+.dsh-debug-status[data-error="true"] {
+	color: var(--dsw-alias-state-error-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.dsh-debug-command .dsh-debug-action {
+		transition: none;
+	}
+}
+`;
+
+function CommandRow({
+	name,
+	summary,
+	running = false,
+	error = false,
+	statusRole = false,
+	accessory,
+}: {
+	name: string;
+	summary?: string;
+	running?: boolean;
+	error?: boolean;
+	statusRole?: boolean;
+	accessory?: ReactNode;
+}) {
+	return (
+		<div
+			className="dsh-debug-command"
+			data-state={running ? "running" : error ? "error" : "ok"}
+		>
+			<style href="dsh-debug" precedence="default">
+				{DEBUG_COMMAND_CSS}
+			</style>
+			<DisclosureRow
+				leadingClassName="dsh-debug-leading"
+				titleClassName="dsh-debug-title"
+				icon={COMMAND_ICON}
+				title={name}
+				running={running}
+				open={false}
+				expandable={false}
+				onToggle={NOOP}
+				collapsedContent={
+					summary === undefined ? undefined : (
+						<>
+							<span
+								className="dsh-debug-separator"
+								data-shimmer-decoration
+								aria-hidden
+							/>
+							<span
+								className="dsh-debug-summary"
+								data-error={error ? "true" : undefined}
+								role={statusRole ? "status" : undefined}
+							>
+								<TextShimmer>{summary}</TextShimmer>
+							</span>
+						</>
+					)
+				}
+				headerAccessory={accessory}
+			/>
+		</div>
+	);
+}
 
 function CopyButton({
 	text,
@@ -38,15 +201,34 @@ function CopyButton({
 	}
 
 	return (
-		<>
-			<button type="button" disabled={status === "copying"} onClick={copyText}>
+		<span className="dsh-debug-accessory">
+			<Button
+				variant="outline"
+				size="sm"
+				className="dsh-debug-action"
+				data-copied={status === "copied" ? "true" : undefined}
+				disabled={status === "copying"}
+				icon={
+					status === "copied" ? (
+						<IconCheckOutlineRegular size={13} />
+					) : (
+						<IconCopyOutlineRegular size={13} />
+					)
+				}
+				onClick={copyText}
+			>
 				{label}
-			</button>{" "}
-			<span role="status">
+			</Button>
+			<span
+				role="status"
+				className="dsh-debug-status"
+				data-copied={status === "copied" ? "true" : undefined}
+				data-error={status === "failed" ? "true" : undefined}
+			>
 				{status === "copied" && "Copied to clipboard"}
 				{status === "failed" && "Clipboard copy failed. Try again."}
 			</span>
-		</>
+		</span>
 	);
 }
 
@@ -55,11 +237,13 @@ type Preparation =
 	| { kind: "ready"; text: string };
 
 function TranscriptCopy({
+	name,
 	read,
 	sessionId,
 	prepareImmediately,
 	accessSignal,
 }: {
+	name: string;
 	read: ReadTranscript;
 	sessionId: string;
 	prepareImmediately: boolean;
@@ -90,42 +274,72 @@ function TranscriptCopy({
 
 	if (preparation.kind === "ready") {
 		return (
-			<CopyButton
-				text={preparation.text}
-				label="Copy transcript"
-				accessSignal={accessSignal}
+			<CommandRow
+				name={name}
+				accessory={
+					<CopyButton
+						text={preparation.text}
+						label="Copy transcript"
+						accessSignal={accessSignal}
+					/>
+				}
 			/>
 		);
 	}
-	if (preparation.kind === "loading")
-		return <span role="status">Preparing transcript…</span>;
-	if (preparation.kind === "empty")
-		return <span role="status">Session contains no events to copy</span>;
+	if (preparation.kind === "loading") {
+		return (
+			<CommandRow
+				name={name}
+				summary="Preparing transcript…"
+				running
+				statusRole
+			/>
+		);
+	}
+	if (preparation.kind === "empty") {
+		return (
+			<CommandRow
+				name={name}
+				summary="Session contains no events to copy"
+				statusRole
+			/>
+		);
+	}
 
+	const failed = preparation.kind === "failed";
 	return (
-		<>
-			{preparation.kind === "failed" && (
-				<span role="status">Could not prepare transcript. </span>
-			)}
-			<button
-				type="button"
-				onClick={() => {
-					setPreparation({ kind: "loading" });
-					setAttempt((count) => count + 1);
-				}}
-			>
-				Prepare transcript
-			</button>
-		</>
+		<CommandRow
+			name={name}
+			summary={failed ? "Could not prepare transcript." : undefined}
+			error={failed}
+			statusRole={failed}
+			accessory={
+				<span className="dsh-debug-accessory">
+					<Button
+						variant="outline"
+						size="sm"
+						className="dsh-debug-action"
+						onClick={() => {
+							setPreparation({ kind: "loading" });
+							setAttempt((count) => count + 1);
+						}}
+					>
+						Prepare transcript
+					</Button>
+				</span>
+			}
+		/>
 	);
 }
 
 function TranscriptCard({
+	name,
 	read,
 	sessionId,
 	prepareImmediately,
 	uiSession,
 }: {
+	name: string;
 	read: ReadTranscript;
 	sessionId: CommandRowProps["sessionId"];
 	prepareImmediately: boolean;
@@ -149,11 +363,18 @@ function TranscriptCard({
 	}, [sessionId, uiSession]);
 
 	if (grant === undefined) {
-		return <span role="status">Transcript access unavailable</span>;
+		return (
+			<CommandRow
+				name={name}
+				summary="Transcript access unavailable"
+				statusRole
+			/>
+		);
 	}
 	return (
 		<TranscriptCopy
 			key={grant.sequence}
+			name={name}
 			read={read}
 			sessionId={sessionId}
 			prepareImmediately={prepareImmediately}
@@ -173,30 +394,48 @@ function CommandCard({
 	uiSession: Context["uiSession"];
 }) {
 	const latest = useChat((chat) => chat.legacy.nodes.at(-1)?.seq === node.seq);
+	const name = node.name ?? "command";
 
-	return (
-		<div>
-			<span>/{node.name} </span>
-			{node.outcome === null ? (
-				<span role="status">Running…</span>
-			) : node.outcome.kind === "error" || node.outcome.text !== sessionId ? (
-				<span role="status">
-					{node.outcome.kind === "error"
+	if (node.outcome === null) {
+		return <CommandRow name={name} summary="Running…" running statusRole />;
+	}
+	if (node.outcome.kind === "error" || node.outcome.text !== sessionId) {
+		return (
+			<CommandRow
+				name={name}
+				summary={
+					node.outcome.kind === "error"
 						? node.outcome.text
-						: "Copy is unavailable for this command result"}
-				</span>
-			) : node.name === "copy-session-id" ? (
-				<CopyButton key={sessionId} text={sessionId} label="Copy session ID" />
-			) : (
-				<TranscriptCard
-					key={sessionId}
-					read={read}
-					sessionId={sessionId}
-					prepareImmediately={latest}
-					uiSession={uiSession}
-				/>
-			)}
-		</div>
+						: "Copy is unavailable for this command result"
+				}
+				error
+				statusRole
+			/>
+		);
+	}
+	if (node.name === "copy-session-id") {
+		return (
+			<CommandRow
+				name={name}
+				accessory={
+					<CopyButton
+						key={sessionId}
+						text={sessionId}
+						label="Copy session ID"
+					/>
+				}
+			/>
+		);
+	}
+	return (
+		<TranscriptCard
+			key={sessionId}
+			name={name}
+			read={read}
+			sessionId={sessionId}
+			prepareImmediately={latest}
+			uiSession={uiSession}
+		/>
 	);
 }
 

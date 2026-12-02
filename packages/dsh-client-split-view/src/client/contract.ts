@@ -37,6 +37,7 @@ export type SplitOverlay =
 			readonly path: string;
 			readonly title: string;
 			readonly fullPath?: string;
+			readonly line?: number;
 			/** Complete text of a text/markdown file; set only once every page has loaded. */
 			readonly contents?: string;
 	  };

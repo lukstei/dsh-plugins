@@ -111,14 +111,18 @@ The card footer shows a `Permission`, `Question` or `Stopped` pill for sessions 
 
 ## Settings you might change
 
-The agent link tool is on by default. To turn it off or change the guidance given to the agent, override `kanban` in your profile `cordis.patch.yml`:
+The agent link tool is on by default. To turn it off or change the guidance given to the agent, override `kanban` in your profile `cordis.patch.yml`. The values below are the defaults; edit `instructions` as a starting point:
 
 ```yaml
 - id: kanban
   config:
     linkTool:
       enabled: true
-      instructions: 'Collect task tickets and pull requests. Use concise labels.'
+      instructions: >-
+        Collect important links relevant to the session. Keep link labels concise and unambiguous.
+        Give links directly related to the task negative priorities; give supporting context links zero or positive priorities.
+        For context links, briefly explain their relevance in the label.
+        Examples: "Task PR: lukstei/dsh-plugins #32", "Task Ticket: EXAMPLE-2", "EXAMPLE-333: Acceptance criteria".
 ```
 
 The other options are in the [package README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-client-kanban#readme).
@@ -137,6 +141,10 @@ The other options are in the [package README](https://github.com/lukstei/dsh-plu
 - Done cards disappear from the board seven days after they were marked done unless pinned. The session is not deleted. Sending a message to a session clears its done, hold and review state.
 - Moving a card does not send a prompt, except To Do to Active, which sends the prepared prompt.
 - Model Experience: the agent only gets a `kanban_add_link` tool (in Kanban sessions) to save links. Its schema and a short instruction text add a few hundred characters of context. Nothing else is added.
+
+## AGENTS.md addition
+
+None needed. The guidance for `kanban_add_link` is part of the tool description; change it with `linkTool.instructions` (see [Settings you might change](#settings-you-might-change)) instead of adding lines to `AGENTS.md`.
 
 ## Install
 

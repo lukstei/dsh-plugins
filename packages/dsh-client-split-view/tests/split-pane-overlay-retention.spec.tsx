@@ -14,7 +14,27 @@ import { splitStore } from "../src/client/split-store.ts";
 
 vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	Button: "Button",
-	CodeBlock: "CodeBlock",
+	CodeBlock: ({
+		code,
+		contentRef,
+	}: {
+		code: string;
+		contentRef?:
+			| { current: HTMLDivElement | null }
+			| ((el: HTMLDivElement | null) => void);
+	}) => (
+		<div ref={contentRef as never} data-code-block-content>
+			<pre>
+				<code>
+					{code.split("\n").map((line) => (
+						<span key={line} className="line">
+							{line}
+						</span>
+					))}
+				</code>
+			</pre>
+		</div>
+	),
 	IconCheckOutlineRegular: "IconCheckOutlineRegular",
 	IconChevronDownOutlineRegular: "IconChevronDownOutlineRegular",
 	IconCloseOutlineRegular: "IconCloseOutlineRegular",
@@ -24,6 +44,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	IconFullscreenOutlineRegular: "IconFullscreenOutlineRegular",
 	IconRightUpOutlineRegular: "IconRightUpOutlineRegular",
 	languageForPath: () => undefined,
+	MarkdownDelegateProvider: ({ children }: { children?: unknown }) => children,
 	MarkdownText: "MarkdownText",
 	Menu: "Menu",
 	StateDot: "StateDot",
@@ -50,7 +71,7 @@ describe("SplitOverlayContent conditional rendering", () => {
 		container = document.createElement("div");
 		document.body.appendChild(container);
 		root = createRoot(container);
-		splitStore.closeOverlay(hostSessionId);
+		splitStore.clearOverlay(hostSessionId);
 	});
 
 	afterEach(() => {
@@ -58,7 +79,7 @@ describe("SplitOverlayContent conditional rendering", () => {
 			root.unmount();
 		});
 		container.remove();
-		splitStore.closeOverlay(hostSessionId);
+		splitStore.clearOverlay(hostSessionId);
 	});
 
 	it("conditionally mounts overlay when open and unmounts when closed", async () => {
@@ -343,5 +364,179 @@ describe("SplitOverlayContent conditional rendering", () => {
 				},
 			}),
 		);
+	});
+
+	it("auto-pages readFile until overlay.line is loaded and scrolls that line into view", async () => {
+		const scrollIntoViewMock = vi.fn();
+		Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+		const readFile = vi
+			.fn()
+			.mockResolvedValueOnce({
+				ok: true as const,
+				value: { text: "line1\nline2", lines: 2, offset: 1, eof: false },
+			})
+			.mockResolvedValueOnce({
+				ok: true as const,
+				value: { text: "line3\nline4\nline5", lines: 3, offset: 3, eof: true },
+			});
+
+		const props = {
+			sessionId: hostSessionId,
+			hostSessionId,
+			useSession: vi.fn((sel) => sel(createMockSession())),
+			useConversation: vi.fn((sel) => sel({ activeTargets: new Set() })),
+			useSessions: vi.fn((sel) => sel({ byId: {} })),
+			renderFactorySlot: vi.fn(() => null),
+			readFile,
+			readBytes: vi.fn(),
+			openNativeResource: vi.fn(),
+		} as unknown as Parameters<typeof SplitOverlayContent>[0];
+
+		await act(async () => {
+			splitStore.openFileOverlay(hostSessionId, {
+				address: "dsh-resource://file/session/session-1/app.py",
+				ownerSessionId: hostSessionId,
+				path: "app.py",
+				title: "app.py",
+				line: 4,
+			});
+			root.render(<SplitOverlayContent {...props} />);
+		});
+		await act(async () => {
+			await Promise.resolve();
+		});
+
+		expect(readFile).toHaveBeenCalledTimes(2);
+		expect(readFile.mock.calls[0]?.[2]).toBe(1);
+		expect(readFile.mock.calls[1]?.[2]).toBe(3);
+		expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: "center" });
+		const scrolledEl = scrollIntoViewMock.mock.instances[0] as HTMLElement;
+		expect(scrolledEl.textContent).toBe("line4");
+	});
+
+	it("scrolls to an updated line on the same file without re-fetching page 1", async () => {
+		const scrollIntoViewMock = vi.fn();
+		Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+		const readFile = vi.fn(async () => ({
+			ok: true as const,
+			value: { text: "a\nb\nc\nd", lines: 4, offset: 1, eof: true },
+		}));
+
+		const props = {
+			sessionId: hostSessionId,
+			hostSessionId,
+			useSession: vi.fn((sel) => sel(createMockSession())),
+			useConversation: vi.fn((sel) => sel({ activeTargets: new Set() })),
+			useSessions: vi.fn((sel) => sel({ byId: {} })),
+			renderFactorySlot: vi.fn(() => null),
+			readFile,
+			readBytes: vi.fn(),
+			openNativeResource: vi.fn(),
+		} as unknown as Parameters<typeof SplitOverlayContent>[0];
+
+		await act(async () => {
+			splitStore.openFileOverlay(hostSessionId, {
+				address: "dsh-resource://file/session/session-1/same.ts",
+				ownerSessionId: hostSessionId,
+				path: "same.ts",
+				title: "same.ts",
+				line: 2,
+			});
+			root.render(<SplitOverlayContent {...props} />);
+		});
+		await act(async () => {
+			await Promise.resolve();
+		});
+		expect(
+			(scrollIntoViewMock.mock.instances[0] as HTMLElement).textContent,
+		).toBe("b");
+
+		scrollIntoViewMock.mockClear();
+		await act(async () => {
+			splitStore.openFileOverlay(
+				hostSessionId,
+				{
+					address: "dsh-resource://file/session/session-1/same.ts",
+					ownerSessionId: hostSessionId,
+					path: "same.ts",
+					title: "same.ts",
+					line: 4,
+				},
+				{ push: true },
+			);
+		});
+		await act(async () => {
+			await Promise.resolve();
+		});
+		expect(readFile).toHaveBeenCalledTimes(1);
+		expect(
+			(scrollIntoViewMock.mock.instances[0] as HTMLElement).textContent,
+		).toBe("d");
+	});
+
+	it("scrolls to the target line when switching directly from another loaded code file", async () => {
+		const scrollIntoViewMock = vi.fn();
+		Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+		const readFile = vi
+			.fn()
+			.mockResolvedValueOnce({
+				ok: true as const,
+				value: { text: "foo1\nfoo2\nfoo3", lines: 3, offset: 1, eof: true },
+			})
+			.mockResolvedValueOnce({
+				ok: true as const,
+				value: { text: "bar1\nbar2\nbar3", lines: 3, offset: 1, eof: true },
+			});
+
+		const props = {
+			sessionId: hostSessionId,
+			hostSessionId,
+			useSession: vi.fn((sel) => sel(createMockSession())),
+			useConversation: vi.fn((sel) => sel({ activeTargets: new Set() })),
+			useSessions: vi.fn((sel) => sel({ byId: {} })),
+			renderFactorySlot: vi.fn(() => null),
+			readFile,
+			readBytes: vi.fn(),
+			openNativeResource: vi.fn(),
+		} as unknown as Parameters<typeof SplitOverlayContent>[0];
+
+		await act(async () => {
+			splitStore.openFileOverlay(hostSessionId, {
+				address: "dsh-resource://file/session/session-1/foo.ts",
+				ownerSessionId: hostSessionId,
+				path: "foo.ts",
+				title: "foo.ts",
+			});
+			root.render(<SplitOverlayContent {...props} />);
+		});
+		await act(async () => {
+			await Promise.resolve();
+		});
+		expect(scrollIntoViewMock).not.toHaveBeenCalled();
+
+		await act(async () => {
+			splitStore.openFileOverlay(
+				hostSessionId,
+				{
+					address: "dsh-resource://file/session/session-1/bar.ts",
+					ownerSessionId: hostSessionId,
+					path: "bar.ts",
+					title: "bar.ts",
+					line: 2,
+				},
+				{ push: true },
+			);
+		});
+		await act(async () => {
+			await Promise.resolve();
+		});
+
+		expect(readFile).toHaveBeenCalledTimes(2);
+		expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+		const scrolledEl = scrollIntoViewMock.mock.instances[0] as HTMLElement;
+		expect(scrolledEl.textContent).toBe("bar2");
 	});
 });

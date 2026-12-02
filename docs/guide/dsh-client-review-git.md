@@ -78,6 +78,14 @@ None needed; defaults work. See the [package README](https://github.com/lukstei/
 - Binary files, non-UTF-8 files, and unresolved conflicts show a notice instead of a diff.
 - Model Experience: adds the `git_review_present` tool and one short result line per call.
 
+## AGENTS.md addition
+
+Agents rarely call `git_review_present` unless told to. To get review cards instead of branch names in the reply, add this line to your project `AGENTS.md` or the global `~/.dsh/AGENTS.md`:
+
+```md
+- After creating or changing commits, present them with `git_review_present` instead of writing branch and commit names in the reply.
+```
+
 ## Install
 
 ```sh

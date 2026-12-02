@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
 	codeBlockProps: null as unknown,
 	markdownTextProps: null as unknown,
+	markdownDelegateProps: null as unknown,
+	openFileOverlay: vi.fn(),
 	jsxCalls: [] as Array<[unknown, unknown]>,
 	overlayState: new Map<string, unknown>(),
 	floatingQuote: null as unknown,
@@ -52,6 +54,9 @@ vi.mock("react/jsx-dev-runtime", () => ({
 		if (type === "MarkdownText") {
 			mocks.markdownTextProps = props;
 		}
+		if (type === "MarkdownDelegateProvider") {
+			mocks.markdownDelegateProps = props;
+		}
 		if (typeof type === "function") {
 			return (type as (p: unknown) => unknown)(props);
 		}
@@ -76,6 +81,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 		if (path.endsWith(".py")) return "python";
 		return undefined;
 	}),
+	MarkdownDelegateProvider: "MarkdownDelegateProvider",
 	MarkdownText: "MarkdownText",
 	Menu: "Menu",
 	StateDot: "StateDot",
@@ -89,6 +95,7 @@ vi.mock("../src/client/split-store.ts", () => ({
 		getSnapshot: () => ({
 			overlays: mocks.overlayState,
 		}),
+		openFileOverlay: (...args: unknown[]) => mocks.openFileOverlay(...args),
 		updateFileOverlayFullPath: vi.fn(),
 		updateFileOverlayContents: vi.fn(),
 	},
@@ -108,7 +115,10 @@ vi.mock("@lukstei/util-review-ui/client/quote.ts", () => ({
 	quoteToComposer: (...args: unknown[]) => mocks.quoteToComposer(...args),
 }));
 
-import { SplitOverlayContent } from "../src/client/SplitPane.tsx";
+import {
+	resolveOverlayFilePath,
+	SplitOverlayContent,
+} from "../src/client/SplitPane.tsx";
 
 describe("SplitOverlayContent code file preview", () => {
 	const hostSessionId = "session-host" as SessionId;
@@ -117,6 +127,8 @@ describe("SplitOverlayContent code file preview", () => {
 		mocks.jsxCalls = [];
 		mocks.codeBlockProps = null;
 		mocks.markdownTextProps = null;
+		mocks.markdownDelegateProps = null;
+		mocks.openFileOverlay.mockClear();
 		mocks.floatingQuote = null;
 		mocks.clearFloatingQuote.mockClear();
 		mocks.quoteToComposer.mockClear();
@@ -430,4 +442,111 @@ describe("SplitOverlayContent code file preview", () => {
 			expect(mocks.clearFloatingQuote).toHaveBeenCalled();
 		},
 	);
+
+	it("resolves absolute and relative Markdown file links cleanly", () => {
+		expect(
+			resolveOverlayFilePath(
+				"/Users/dev/docs/plan.md",
+				"/Users/dev/src/app.py",
+			),
+		).toBe("/Users/dev/src/app.py");
+		expect(
+			resolveOverlayFilePath("/Users/dev/docs/plan.md", "./notes.md"),
+		).toBe("/Users/dev/docs/notes.md");
+		expect(
+			resolveOverlayFilePath("/Users/dev/docs/plan.md", "../src/app.py"),
+		).toBe("/Users/dev/src/app.py");
+		expect(resolveOverlayFilePath("docs/nested/plan.md", "../sibling.md")).toBe(
+			"docs/sibling.md",
+		);
+		expect(resolveOverlayFilePath("plan.md", "../outside.md")).toBe(
+			"../outside.md",
+		);
+		expect(
+			resolveOverlayFilePath("C:\\repo\\docs\\plan.md", "..\\src\\app.ts"),
+		).toBe("C:/repo/src/app.ts");
+	});
+
+	it("provides MarkdownDelegateProvider.openFile that pushes absolute and relative links with line numbers", async () => {
+		mocks.overlayState.set(hostSessionId, {
+			kind: "file",
+			path: "docs/plan.md",
+			fullPath: "/repo/docs/plan.md",
+			ownerSessionId: hostSessionId,
+			address: "dsh-resource://file/session/session-host/docs/plan.md",
+			title: "plan.md",
+		});
+
+		const readFile = vi.fn(async () => ({
+			ok: true as const,
+			value: {
+				text: "[app](/repo/src/app.py#L19)",
+				lines: 1,
+				offset: 1,
+				eof: true,
+			},
+		}));
+
+		stateIndex = 0;
+		SplitOverlayContent({
+			sessionId: hostSessionId,
+			hostSessionId,
+			useSession: vi.fn((sel) => sel({ blank: false, openState: "open" })),
+			useConversation: vi.fn((sel) => sel({ activeTargets: new Set() })),
+			useSessions: vi.fn((sel) => sel({ byId: {} })),
+			renderFactorySlot: vi.fn(),
+			readFile: readFile as never,
+			readBytes: vi.fn() as never,
+			openNativeResource: vi.fn(),
+		} as never);
+
+		effectCallback?.();
+		await new Promise((r) => setTimeout(r, 10));
+
+		stateIndex = 0;
+		SplitOverlayContent({
+			sessionId: hostSessionId,
+			hostSessionId,
+			useSession: vi.fn((sel) => sel({ blank: false, openState: "open" })),
+			useConversation: vi.fn((sel) => sel({ activeTargets: new Set() })),
+			useSessions: vi.fn((sel) => sel({ byId: {} })),
+			renderFactorySlot: vi.fn(),
+			readFile: readFile as never,
+			readBytes: vi.fn() as never,
+			openNativeResource: vi.fn(),
+		} as never);
+
+		const delegateProps = mocks.markdownDelegateProps as {
+			openFile?: (path: string, options?: { line?: number }) => void;
+		};
+		expect(typeof delegateProps?.openFile).toBe("function");
+
+		delegateProps.openFile?.("/repo/src/app.py", { line: 19 });
+		expect(mocks.openFileOverlay).toHaveBeenLastCalledWith(
+			hostSessionId,
+			{
+				address: "dsh-resource://file/session/session-host//repo/src/app.py",
+				ownerSessionId: hostSessionId,
+				path: "/repo/src/app.py",
+				title: "app.py",
+				fullPath: "/repo/src/app.py",
+				line: 19,
+			},
+			{ push: true },
+		);
+
+		delegateProps.openFile?.("../README.md", { line: 8 });
+		expect(mocks.openFileOverlay).toHaveBeenLastCalledWith(
+			hostSessionId,
+			{
+				address: "dsh-resource://file/session/session-host//repo/README.md",
+				ownerSessionId: hostSessionId,
+				path: "/repo/README.md",
+				title: "README.md",
+				fullPath: "/repo/README.md",
+				line: 8,
+			},
+			{ push: true },
+		);
+	});
 });

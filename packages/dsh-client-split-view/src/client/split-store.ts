@@ -45,6 +45,7 @@ interface PersistedSplitState {
 	maximizedSessionId?: string;
 	suspended: boolean;
 	overlays: PersistedOverlay[];
+	overlayHistory?: PersistedOverlay[];
 }
 
 function isJsonObject(value: unknown): value is Record<string, unknown> {
@@ -84,6 +85,7 @@ export class SplitStore implements ISplitView {
 	private suspended = false;
 	private fallbackPanelId: string | null = null;
 	private overlays = new Map<SessionId, SplitOverlay>();
+	private overlayHistory = new Map<SessionId, SplitOverlay[]>();
 	private pointerOrigin: SessionId | undefined;
 	private readonly references = new Map<SessionId, SessionReference>();
 	private readonly listeners = new Set<() => void>();
@@ -135,28 +137,12 @@ export class SplitStore implements ISplitView {
 			if (this.sessionIds.length >= 1) {
 				const overlays: PersistedOverlay[] = [];
 				for (const [hostId, overlay] of this.overlays) {
-					if (overlay.kind === "slot") {
-						overlays.push({ hostId, ...overlay });
-					} else if (overlay.kind === "file") {
-						overlays.push({
-							hostId,
-							kind: "file",
-							file: {
-								address: overlay.address,
-								ownerSessionId: overlay.ownerSessionId,
-								path: overlay.path,
-								title: overlay.title,
-							},
-						});
-					} else if (overlay.kind === "session") {
-						overlays.push({
-							hostId,
-							kind: "session",
-							session: {
-								target: overlay.target,
-								title: overlay.title,
-							},
-						});
+					overlays.push(this.serializeOverlay(hostId, overlay));
+				}
+				const overlayHistory: PersistedOverlay[] = [];
+				for (const [hostId, stack] of this.overlayHistory) {
+					for (const overlay of stack) {
+						overlayHistory.push(this.serializeOverlay(hostId, overlay));
 					}
 				}
 				const state: PersistedSplitState = {
@@ -166,6 +152,7 @@ export class SplitStore implements ISplitView {
 					maximizedSessionId: this.maximizedSessionId,
 					suspended: this.suspended,
 					overlays,
+					...(overlayHistory.length > 0 ? { overlayHistory } : undefined),
 				};
 				localStorage.setItem(SPLIT_VIEW_STORAGE_KEY, JSON.stringify(state));
 			} else if (!this.suspended) {
@@ -201,9 +188,7 @@ export class SplitStore implements ISplitView {
 				ref.release();
 			}
 			this.references.clear();
-			for (const hostId of [...this.overlays.keys()]) {
-				this.releaseOverlay(hostId);
-			}
+			this.releaseAllOverlays();
 
 			const focusedId =
 				typeof data.focusedSessionId === "string" &&
@@ -228,47 +213,41 @@ export class SplitStore implements ISplitView {
 			this.suspended = Boolean(data.suspended);
 
 			if (Array.isArray(data.overlays)) {
-				for (const overlay of data.overlays) {
-					if (
-						!overlay ||
-						typeof overlay.hostId !== "string" ||
-						!targetIds.includes(overlay.hostId as SessionId)
-					) {
-						continue;
+				for (const entry of data.overlays) {
+					const restored = this.restoreOverlay(
+						entry,
+						targetIds,
+						existingIds,
+						sessions,
+					);
+					if (restored !== undefined) {
+						this.overlays.set(restored.hostId, restored.overlay);
 					}
-					const hostId = overlay.hostId as SessionId;
-					if (overlay.kind === "slot") {
-						if (
-							typeof overlay.slotName !== "string" ||
-							typeof overlay.title !== "string" ||
-							!isJsonObject(overlay.props)
-						)
-							continue;
-						const { hostId: _hostId, ...state } = overlay;
-						this.overlays.set(hostId, state);
-					} else if (overlay.kind === "file") {
-						this.overlays.set(hostId, {
-							kind: "file",
-							address: overlay.file.address,
-							ownerSessionId: overlay.file.ownerSessionId,
-							path: overlay.file.path,
-							title: overlay.file.title,
-						});
-					} else if (overlay.kind === "session") {
-						const target = overlay.session.target;
-						const targetId =
-							typeof target === "string" ? target : target.childSessionId;
-						if (existingIds.has(targetId)) {
-							const reference = sessions.retain(target, {
-								source: "splitView",
-							});
-							this.overlays.set(hostId, {
-								kind: "session",
-								target,
-								title: overlay.session.title,
-								reference,
-							});
-						}
+				}
+			}
+			if (Array.isArray(data.overlayHistory)) {
+				for (const entry of data.overlayHistory) {
+					const restored = this.restoreOverlay(
+						entry,
+						targetIds,
+						existingIds,
+						sessions,
+					);
+					if (restored !== undefined) {
+						const stack = this.overlayHistory.get(restored.hostId) ?? [];
+						stack.push(restored.overlay);
+						this.overlayHistory.set(restored.hostId, stack);
+					}
+				}
+			}
+			for (const [hostId, stack] of this.overlayHistory) {
+				if (!this.overlays.has(hostId)) {
+					const top = stack.pop();
+					if (top !== undefined) {
+						this.overlays.set(hostId, top);
+					}
+					if (stack.length === 0) {
+						this.overlayHistory.delete(hostId);
 					}
 				}
 			}
@@ -391,9 +370,7 @@ export class SplitStore implements ISplitView {
 				ref.release();
 			}
 			this.references.clear();
-			for (const hostId of [...this.overlays.keys()]) {
-				this.releaseOverlay(hostId);
-			}
+			this.releaseAllOverlays();
 
 			this.retain(targetId, effectiveSessions);
 			this.sessionIds = [targetId];
@@ -415,7 +392,7 @@ export class SplitStore implements ISplitView {
 	removeSession = (targetId: SessionId): void => {
 		if (!this.sessionIds.includes(targetId)) return;
 		this.release(targetId);
-		this.closeOverlay(targetId);
+		this.releaseOverlay(targetId);
 		this.sessionIds = this.sessionIds.filter((id) => id !== targetId);
 		if (this.hoveredSessionId === targetId) {
 			this.hoveredSessionId = undefined;
@@ -569,7 +546,119 @@ export class SplitStore implements ISplitView {
 		this.emit();
 	};
 
-	/** Layer one addressed file over one pane. */
+	private serializeOverlay = (
+		hostId: SessionId,
+		overlay: SplitOverlay,
+	): PersistedOverlay => {
+		if (overlay.kind === "slot") return { hostId, ...overlay };
+		if (overlay.kind === "file") {
+			return {
+				hostId,
+				kind: "file",
+				file: {
+					address: overlay.address,
+					ownerSessionId: overlay.ownerSessionId,
+					path: overlay.path,
+					title: overlay.title,
+					...(overlay.fullPath !== undefined
+						? { fullPath: overlay.fullPath }
+						: undefined),
+					...(overlay.line !== undefined ? { line: overlay.line } : undefined),
+				},
+			};
+		}
+		return {
+			hostId,
+			kind: "session",
+			session: {
+				target: overlay.target,
+				title: overlay.title,
+			},
+		};
+	};
+
+	private restoreOverlay = (
+		overlay: PersistedOverlay,
+		targetIds: readonly SessionId[],
+		existingIds: ReadonlySet<string>,
+		sessions: ISessions,
+	): { hostId: SessionId; overlay: SplitOverlay } | undefined => {
+		if (
+			!overlay ||
+			typeof overlay.hostId !== "string" ||
+			!targetIds.includes(overlay.hostId as SessionId)
+		) {
+			return undefined;
+		}
+		const hostId = overlay.hostId as SessionId;
+		if (overlay.kind === "slot") {
+			if (
+				typeof overlay.slotName !== "string" ||
+				typeof overlay.title !== "string" ||
+				!isJsonObject(overlay.props)
+			) {
+				return undefined;
+			}
+			const { hostId: _hostId, ...state } = overlay;
+			return { hostId, overlay: state };
+		}
+		if (overlay.kind === "file") {
+			const file = overlay.file;
+			if (
+				!file ||
+				typeof file.address !== "string" ||
+				typeof file.ownerSessionId !== "string" ||
+				typeof file.path !== "string" ||
+				typeof file.title !== "string"
+			) {
+				return undefined;
+			}
+			const line =
+				typeof file.line === "number" &&
+				Number.isSafeInteger(file.line) &&
+				file.line >= 1
+					? file.line
+					: undefined;
+			return {
+				hostId,
+				overlay: {
+					kind: "file",
+					address: file.address,
+					ownerSessionId: file.ownerSessionId,
+					path: file.path,
+					title: file.title,
+					...(typeof file.fullPath === "string"
+						? { fullPath: file.fullPath }
+						: undefined),
+					...(line !== undefined ? { line } : undefined),
+				},
+			};
+		}
+		if (overlay.kind === "session") {
+			if (!overlay.session || typeof overlay.session.title !== "string") {
+				return undefined;
+			}
+			const target = overlay.session.target;
+			const targetId =
+				typeof target === "string" ? target : target?.childSessionId;
+			if (typeof targetId !== "string" || !existingIds.has(targetId)) {
+				return undefined;
+			}
+			const reference = sessions.retain(target, { source: "splitView" });
+			return {
+				hostId,
+				overlay: {
+					kind: "session",
+					target,
+					title: overlay.session.title,
+					reference,
+				},
+			};
+		}
+		return undefined;
+	};
+
+	/** Layer one addressed file over one pane, optionally pushing the active overlay onto the stack. */
 	openFileOverlay = (
 		hostId: SessionId,
 		file: {
@@ -578,9 +667,20 @@ export class SplitStore implements ISplitView {
 			path: string;
 			title: string;
 			fullPath?: string;
+			line?: number;
 		},
+		options?: { push?: boolean },
 	): void => {
-		this.releaseOverlay(hostId);
+		if (options?.push === true) {
+			const current = this.overlays.get(hostId);
+			if (current !== undefined) {
+				const stack = this.overlayHistory.get(hostId) ?? [];
+				stack.push(current);
+				this.overlayHistory.set(hostId, stack);
+			}
+		} else {
+			this.releaseOverlay(hostId);
+		}
 		this.overlays.set(hostId, { kind: "file", ...file });
 		this.emit();
 	};
@@ -626,7 +726,31 @@ export class SplitStore implements ISplitView {
 	};
 
 	closeOverlay = (hostId: SessionId): void => {
-		if (!this.overlays.has(hostId)) return;
+		const current = this.overlays.get(hostId);
+		if (current === undefined) return;
+		if (current.kind === "session") {
+			current.reference.release();
+		}
+		const stack = this.overlayHistory.get(hostId);
+		if (stack !== undefined && stack.length > 0) {
+			const previous = stack.pop();
+			if (stack.length === 0) {
+				this.overlayHistory.delete(hostId);
+			}
+			if (previous !== undefined) {
+				this.overlays.set(hostId, previous);
+			} else {
+				this.overlays.delete(hostId);
+			}
+		} else {
+			this.overlays.delete(hostId);
+		}
+		this.emit();
+	};
+
+	/** Clear the active overlay and its entire stacked history for a pane. */
+	clearOverlay = (hostId: SessionId): void => {
+		if (!this.overlays.has(hostId) && !this.overlayHistory.has(hostId)) return;
 		this.releaseOverlay(hostId);
 		this.emit();
 	};
@@ -715,17 +839,32 @@ export class SplitStore implements ISplitView {
 		if (overlay !== undefined && overlay.kind === "session") {
 			overlay.reference.release();
 		}
+		const stack = this.overlayHistory.get(hostId);
+		if (stack !== undefined) {
+			for (const stacked of stack) {
+				if (stacked.kind === "session") {
+					stacked.reference.release();
+				}
+			}
+			this.overlayHistory.delete(hostId);
+		}
 	};
 
 	/** In-memory teardown releasing references without deleting persisted state. */
+	private releaseAllOverlays = (): void => {
+		for (const hostId of [
+			...new Set([...this.overlays.keys(), ...this.overlayHistory.keys()]),
+		]) {
+			this.releaseOverlay(hostId);
+		}
+	};
+
 	dispose = (): void => {
 		for (const ref of this.references.values()) {
 			ref.release();
 		}
 		this.references.clear();
-		for (const hostId of [...this.overlays.keys()]) {
-			this.releaseOverlay(hostId);
-		}
+		this.releaseAllOverlays();
 		this.sessionIds = [];
 		this.focusedSessionId = undefined;
 		this.maximizedSessionId = undefined;

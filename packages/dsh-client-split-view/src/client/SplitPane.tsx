@@ -27,6 +27,7 @@ import {
 	IconFullscreenOutlineRegular,
 	IconRightUpOutlineRegular,
 	languageForPath,
+	MarkdownDelegateProvider,
 	MarkdownText,
 	Menu,
 	PathLabel,
@@ -44,6 +45,12 @@ import type {
 	RemoteResult,
 } from "@deepseek-ai/dsh-typert-protocol";
 import {
+	isAbsoluteWorkspacePath,
+	pathPartsOf,
+	sessionFileAddress,
+	workspaceTitleOf,
+} from "@deepseek-ai/dsh-util-workspace-path";
+import {
 	createContext,
 	useContext,
 	useEffect,
@@ -59,6 +66,45 @@ import "./contract.ts";
 import { quoteToComposer } from "@lukstei/util-review-ui/client/quote.ts";
 import { useSelectionQuote } from "@lukstei/util-review-ui/client/useSelectionQuote.ts";
 import { type SplitOverlay, splitStore } from "./split-store.ts";
+
+/** Resolve a Markdown file link against the active overlay document's directory. */
+export function resolveOverlayFilePath(
+	baseDocumentPath: string,
+	targetPath: string,
+): string {
+	if (isAbsoluteWorkspacePath(targetPath)) return targetPath;
+	const raw = `${pathPartsOf(baseDocumentPath).directory}${targetPath}`.replace(
+		/\\/g,
+		"/",
+	);
+	let prefix = "";
+	let rest = raw;
+	const uncMatch = /^(\/\/[^/]+\/[^/]+)(?:\/(.*))?$/.exec(raw);
+	if (uncMatch !== null) {
+		prefix = `${uncMatch[1]}/`;
+		rest = uncMatch[2] ?? "";
+	} else if (/^[A-Za-z]:\//.test(raw)) {
+		prefix = raw.slice(0, 3);
+		rest = raw.slice(3);
+	} else if (raw.startsWith("/")) {
+		prefix = "/";
+		rest = raw.slice(1);
+	}
+	const resolved: string[] = [];
+	for (const segment of rest.split("/")) {
+		if (segment === "" || segment === ".") continue;
+		if (segment === "..") {
+			if (resolved.length > 0 && resolved[resolved.length - 1] !== "..") {
+				resolved.pop();
+			} else if (prefix === "") {
+				resolved.push("..");
+			}
+			continue;
+		}
+		resolved.push(segment);
+	}
+	return `${prefix}${resolved.join("/")}`;
+}
 
 /** English chrome for Markdown rendered inside a split pane. */
 const MARKDOWN_LABELS: MarkdownLabels = {
@@ -170,8 +216,18 @@ function useSplitPhase(
 }
 
 type FilePageState =
-	| { status: "markdown"; text: string; nextOffset: number | undefined }
-	| { status: "text"; text: string; nextOffset: number | undefined };
+	| {
+			status: "markdown";
+			address: string;
+			text: string;
+			nextOffset: number | undefined;
+	  }
+	| {
+			status: "text";
+			address: string;
+			text: string;
+			nextOffset: number | undefined;
+	  };
 
 type FileViewState =
 	| { status: "loading" }
@@ -236,6 +292,9 @@ function SplitFileOverlay({
 	const controllerRef = useRef<AbortController | null>(null);
 	const objectUrlRef = useRef<string | undefined>(undefined);
 	const containerRef = useRef<HTMLDivElement>(null);
+	const codeContentRef = useRef<HTMLDivElement>(null);
+	const scrolledTargetRef = useRef<string | undefined>(undefined);
+	const loadMoreRef = useRef<() => Promise<void>>(async () => {});
 	const { floatingQuote, clearFloatingQuote } = useSelectionQuote({
 		containerRef,
 		enabled: inputActions !== undefined,
@@ -243,6 +302,7 @@ function SplitFileOverlay({
 
 	const fullText =
 		(state.status === "markdown" || state.status === "text") &&
+		state.address === overlay.address &&
 		state.nextOffset === undefined
 			? state.text
 			: undefined;
@@ -255,6 +315,66 @@ function SplitFileOverlay({
 			);
 		}
 	}, [fullText, hostSessionId, overlay]);
+
+	const baseDocumentPath = overlay.fullPath ?? overlay.path;
+	const handleOpenMarkdownFile = useMemo(
+		() => (targetPath: string, options?: { line?: number }) => {
+			const resolvedPath = resolveOverlayFilePath(baseDocumentPath, targetPath);
+			const line =
+				options?.line !== undefined &&
+				Number.isSafeInteger(options.line) &&
+				options.line >= 1
+					? options.line
+					: undefined;
+			splitStore.openFileOverlay(
+				hostSessionId,
+				{
+					address: sessionFileAddress(overlay.ownerSessionId, resolvedPath),
+					ownerSessionId: overlay.ownerSessionId,
+					path: resolvedPath,
+					title: workspaceTitleOf(resolvedPath) || "File",
+					fullPath: isAbsoluteWorkspacePath(resolvedPath)
+						? resolvedPath
+						: undefined,
+					...(line !== undefined ? { line } : undefined),
+				},
+				{ push: true },
+			);
+		},
+		[hostSessionId, overlay.ownerSessionId, baseDocumentPath],
+	);
+
+	const targetKey =
+		overlay.line !== undefined
+			? `${overlay.address}:${overlay.line}`
+			: undefined;
+	useEffect(() => {
+		if (targetKey === undefined) {
+			scrolledTargetRef.current = undefined;
+			return;
+		}
+		if (
+			state.status !== "text" ||
+			state.address !== overlay.address ||
+			overlay.line === undefined
+		) {
+			return;
+		}
+		if (state.nextOffset !== undefined && overlay.line >= state.nextOffset) {
+			if (!loadingMore) {
+				void loadMoreRef.current();
+			}
+			return;
+		}
+		if (scrolledTargetRef.current === targetKey) return;
+		const row = codeContentRef.current
+			?.querySelectorAll("pre .line")
+			.item(overlay.line - 1);
+		if (row !== null && row !== undefined) {
+			row.scrollIntoView({ block: "center" });
+			scrolledTargetRef.current = targetKey;
+		}
+	}, [targetKey, overlay.address, overlay.line, state, loadingMore]);
 
 	const handleQuote = (e: React.SyntheticEvent) => {
 		e.preventDefault();
@@ -317,6 +437,7 @@ function SplitFileOverlay({
 			}
 			setState({
 				status: kind,
+				address: overlay.address,
 				text: page.value.text,
 				nextOffset:
 					page.value.eof || page.value.lines === 0
@@ -385,6 +506,7 @@ function SplitFileOverlay({
 				: previous,
 		);
 	};
+	loadMoreRef.current = loadMore;
 
 	if (state.status === "loading") {
 		return <p className="dsh-split-file-note">Loading…</p>;
@@ -439,7 +561,9 @@ function SplitFileOverlay({
 			)}
 			{state.status === "markdown" ? (
 				<div className="dsh-split-file-markdown">
-					<MarkdownText text={state.text} labels={MARKDOWN_LABELS} />
+					<MarkdownDelegateProvider openFile={handleOpenMarkdownFile}>
+						<MarkdownText text={state.text} labels={MARKDOWN_LABELS} />
+					</MarkdownDelegateProvider>
 				</div>
 			) : (
 				<div className="dsh-split-file-code">
@@ -448,6 +572,7 @@ function SplitFileOverlay({
 						lang={languageForPath(path)}
 						lineNumbers
 						streaming={truncated}
+						contentRef={codeContentRef}
 						copyLabel={MARKDOWN_LABELS.code.copyLabel}
 						copiedLabel={MARKDOWN_LABELS.code.copiedLabel}
 						toolbarLabels={MARKDOWN_LABELS.code.toolbarLabels}
@@ -648,7 +773,7 @@ export function SplitPaneContent({
 			(isSubmitting || pendingIncreased || becameRunning) &&
 			isReviewOverlay
 		) {
-			splitStore.closeOverlay(sessionId);
+			splitStore.clearOverlay(sessionId);
 		}
 		prevPhaseRef.current = inputPhase;
 		prevPendingRef.current = pendingCount;

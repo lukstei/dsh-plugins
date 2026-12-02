@@ -42,6 +42,7 @@ export const inject = [
 ];
 
 const HANDOFF_FILE = "HANDOFF.md";
+const RESUMED_PRIORITY_BASE = -1000;
 const RESUMED_SUFFIX = " (Resumed)";
 
 const tokens = (what: string) =>
@@ -329,6 +330,30 @@ function kanbanLinkArgs(snapshot: SessionLogSnapshot): string[] {
 	return all;
 }
 
+function formatHandoffTime(date: Date): string {
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/**
+ * Priority for the new "Resumed from" link: one below every inherited one, so the
+ * direct parent sorts first, then its parent, and so on.
+ * @param links - Copied add-link args of the source session.
+ * @returns the lowest inherited resumed-link priority minus one, or the base.
+ */
+function nextResumedPriority(links: string[]): number {
+	let lowest = RESUMED_PRIORITY_BASE + 1;
+	for (const args of links) {
+		const link = JSON.parse(args) as { label: string; priority: number };
+		if (
+			link.label.startsWith("Resumed from session ") &&
+			link.priority < lowest
+		)
+			lowest = link.priority;
+	}
+	return lowest - 1;
+}
+
 /**
  * Create the resumed session beside this one: same workspace, same preset, the
  * source's model or the given one, the brief in its own scratch directory, and one follow-up turn that
@@ -398,15 +423,16 @@ async function createBeside(
 
 	// Replaying the source's add-link commands in order reproduces its link set,
 	// since the kanban fold dedupes by url.
-	for (const args of kanbanLinkArgs(snapshot)) {
+	const links = kanbanLinkArgs(snapshot);
+	for (const args of links) {
 		await ctx.commands.execute(agent, `/kanban ${args}`, [], signal);
 	}
 
 	const sourceLink = {
 		action: "add-link",
-		label: `Resumed from ${targetId}`,
+		label: `Resumed from session ${targetId.replace(/^session-/, "").slice(0, 8)} (Handoff at ${formatHandoffTime(new Date())})`,
 		url: `dsh://sessions/${targetId}`,
-		priority: 0,
+		priority: nextResumedPriority(links),
 	};
 	await ctx.commands.execute(
 		agent,

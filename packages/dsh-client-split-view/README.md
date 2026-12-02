@@ -66,7 +66,7 @@ Used by: [`dsh-client-kanban`](../dsh-client-kanban/README.md) (optional), [`dsh
 - State (open sessions, focus, overlays) is stored in `localStorage` under `dsh-client-split-view:state:v1` and restored once the session list is `ready`.
 - A header control in `conversation.session.header.utilities` (`split-view-restore`) restores the split from the native view.
 - While a pane is the pointer origin, `uiWorkspace.openSession` opens the target in that pane as a `session` overlay. `sidebarRight.openResource` opens a `file` overlay for file addresses; `uiWorkspace.startSession` creates a session and adds it as a pane. Other cases fall through to the originals. The overrides are restored on dispose.
-- File overlays preview Markdown (rendered), images (png, jpg, gif, webp, avif, bmp, svg) or plain text.
+- File overlays preview Markdown (rendered), images (png, jpg, gif, webp, avif, bmp, svg) or plain text. Clicking a local file link inside a Markdown overlay or a `session` overlay pushes onto that pane's overlay stack, resolving relative paths against the open document's directory and auto-paging/scrolling code previews to `#L...` or `:line` targets. Closing with **×** or `Esc` pops back one level; submitting a prompt clears the file/review overlay stack.
 - Quotes use the file path and selected text and target the host pane's draft. Code previews also include the selected source line range when available.
 
 ### Service: `splitView`
@@ -116,7 +116,7 @@ CSS classes use `dsh-split-*`; pane roots carry `data-split-pane`.
 
 Each pane holds a `SessionReference` (source `splitView`) released on removal. The main view registers with key `split-view`; the registration precedes hydration because a re-applied fiber can restore a ready list synchronously. A pointer or focus interaction outside every pane (menus and dialogs excepted) clears the pointer origin.
 
-Persisted: `localStorage` only. File overlays store address, owner session, path and title; loaded `contents` are not stored. Session overlays store target and title.
+Persisted: `localStorage` only. File overlays store address, owner session, path, title, and optional `fullPath` / `line`; loaded `contents` are not stored. Session overlays store target and title. Stacked entries persist under `overlayHistory` when present.
 
 Tests: [tests/](tests/) (store, layout, overlays, header, hydration, styles).
 

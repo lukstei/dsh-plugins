@@ -205,14 +205,35 @@ export function apply(ctx: ClientContext): void {
 						parsed.scope === "absolute" ||
 						parsed.path.startsWith("/") ||
 						/^[A-Za-z]:[\\/]/.test(parsed.path);
-					splitStore.openFileOverlay(hostId, {
-						address,
-						ownerSessionId:
-							parsed.scope === "session" ? SessionId(parsed.sessionId) : hostId,
-						path: parsed.path,
-						title: workspaceTitleOf(parsed.path) || "File",
-						fullPath: isAbsolute ? parsed.path : undefined,
-					});
+					const rawParams: unknown = options?.params;
+					const rawLine =
+						typeof rawParams === "object" &&
+						rawParams !== null &&
+						"line" in rawParams
+							? rawParams.line
+							: undefined;
+					const line =
+						typeof rawLine === "number" &&
+						Number.isSafeInteger(rawLine) &&
+						rawLine >= 1
+							? rawLine
+							: undefined;
+					const push = splitStore.getOverlay(hostId)?.kind === "session";
+					splitStore.openFileOverlay(
+						hostId,
+						{
+							address,
+							ownerSessionId:
+								parsed.scope === "session"
+									? SessionId(parsed.sessionId)
+									: hostId,
+							path: parsed.path,
+							title: workspaceTitleOf(parsed.path) || "File",
+							fullPath: isAbsolute ? parsed.path : undefined,
+							...(line !== undefined ? { line } : undefined),
+						},
+						push ? { push: true } : undefined,
+					);
 					return;
 				}
 			}

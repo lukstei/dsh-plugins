@@ -37,6 +37,14 @@ None needed; defaults work.
 - The `.gitignore` is created once; an existing one is left alone.
 - Model Experience: adds one system prompt sentence with the folder path, about 20 tokens. It contains the session id, so that part of the prompt differs per session.
 
+## AGENTS.md addition
+
+The plugin only tells the agent where the folder is, not what belongs there. To keep scratch files out of your repository, add this line to your project `AGENTS.md` or the global `~/.dsh/AGENTS.md`:
+
+```md
+- Write temporary scripts, test data, plans, research notes and reviews to the session scratch directory, never into the repository.
+```
+
 ## Install
 
 ```sh

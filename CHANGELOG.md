@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.2.2-rc.5.19 - 2026-12-02
+
+- **@lukstei/dsh-client-review-git**
+  - Quotes added to the composer start on a new line when there is text before them.
+- **@lukstei/dsh-client-split-view**
+  - Clicking a local file link inside a Markdown file or a session overlay opens that file on top of it. **×** or `Esc` goes back one level. Relative links resolve against the open document's folder.
+  - Links with a line (`#L...` or `:line`) scroll a code preview to that line.
+  - Sending a message closes the file and review overlays on that pane, including stacked ones. Session overlays stay open.
+  - Quotes added to the composer start on a new line when there is text before them.
+- **@lukstei/dsh-debug**
+  - The `/copy-transcript` and `/copy-session-id` cards match the chat's command rows: command name, status line and copy button.
+- **@lukstei/dsh-session-handoff**
+  - The Kanban link back to the source session reads `Resumed from session <first 8 characters of the id> (Handoff at <date and time>)`.
+  - Over several handoffs, the direct parent is listed first, then its parent, and so on.
+- **General**
+  - The Git review and scratch directory guide pages say which line to add to `AGENTS.md`.
+
 ## v0.2.2-rc.5.18 - 2026-11-30
 
 - **@lukstei/dsh-client-review-git**

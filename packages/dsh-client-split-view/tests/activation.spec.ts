@@ -244,6 +244,28 @@ test("split-view client activation and split navigation test", async () => {
 		"created-session-1",
 	);
 
+	// sidebarRight.openResource forwards params.line and pushes onto session overlays
+	const runtimeStore = ctx.splitView as typeof splitStore;
+	runtimeStore.setPointerOrigin(sessionA.id);
+	runtimeStore.openSessionOverlay(sessionA.id, sessionB.id, "Subagent");
+	ctx.sidebarRight.openResource(
+		"dsh-resource://file/session/session-b/src/app.py",
+		{ params: { line: 19 } as never },
+	);
+	expect(ctx.splitView.getSnapshot().overlays.get(sessionA.id)).toMatchObject({
+		kind: "file",
+		ownerSessionId: sessionB.id,
+		path: "src/app.py",
+		line: 19,
+	});
+	ctx.splitView.closeOverlay(sessionA.id);
+	expect(ctx.splitView.getSnapshot().overlays.get(sessionA.id)).toMatchObject({
+		kind: "session",
+		title: "Subagent",
+	});
+	ctx.splitView.closeOverlay(sessionA.id);
+	runtimeStore.clearPointerOrigin();
+
 	// Toggle session from a non-null panel (e.g. kanban) does not pair stale mainView session
 	ctx.splitView.resetToSingle();
 	activePanelId = "kanban";

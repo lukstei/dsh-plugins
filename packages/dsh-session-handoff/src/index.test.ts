@@ -26,7 +26,7 @@ import {
 import * as plugin from "./index.ts";
 import { formatLaunchResult, launchedSessionId } from "./launch.ts";
 
-const CURRENT_ID = "11111111-2222-3333-4444-555555555555";
+const CURRENT_ID = "session-11111111-2222-3333-4444-555555555555";
 const TARGET_ID = "06542298-c989-417d-9ed4-fa5877768140";
 const LAUNCHED_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const WORKSPACE_ID =
@@ -629,12 +629,22 @@ test("handoff launch creates the resumed session beside this one", async (t) => 
 	assert.match(JSON.stringify(harness.followups[0]), /HANDOFF\.md/);
 	assert.match(JSON.stringify(harness.followups[0]), /\*\*Goal:\*\* /);
 	assert.equal(harness.kanban.length, 2);
-	assert.deepEqual(JSON.parse(harness.kanban[1].slice("/kanban ".length)), {
-		action: "add-link",
-		label: `Resumed from ${CURRENT_ID}`,
-		url: `dsh://sessions/${CURRENT_ID}`,
-		priority: 0,
-	});
+	const resumed = JSON.parse(harness.kanban[1].slice("/kanban ".length)) as {
+		label: string;
+	};
+	assert.match(
+		resumed.label,
+		/^Resumed from session 11111111 \(Handoff at \d{4}-\d\d-\d\d \d\d:\d\d\)$/,
+	);
+	assert.deepEqual(
+		{ ...resumed, label: "" },
+		{
+			action: "add-link",
+			label: "",
+			url: `dsh://sessions/${CURRENT_ID}`,
+			priority: -1000,
+		},
+	);
 	const init = JSON.parse(harness.kanban[0].slice("/kanban ".length)) as {
 		action: string;
 		createdAt: unknown;

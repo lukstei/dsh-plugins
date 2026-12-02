@@ -103,7 +103,7 @@ Any other argument is an error naming the expected form. A session with no turns
 1. Renders this session's brief.
 2. Creates a session via `sessionController.create()` in the current workspace (falls back to `cwd` when the session has no workspace), same `agentPreset`.
 3. Selects the requested model on the new agent, or replays the source's own selection.
-4. Titles it with the full source title (or `Handoff <source id>` when untitled) and renames the source to `<title> (Resumed)` unless it already ends with that. A user title pins it against auto-generated titles. Adds a Kanban link `Resumed from <source id>` (`dsh://sessions/<id>`, opens the source session) to record the origin.
+4. Titles it with the full source title (or `Handoff <source id>` when untitled) and renames the source to `<title> (Resumed)` unless it already ends with that. A user title pins it against auto-generated titles. Adds a Kanban link `Resumed from session <first 8 id chars after the `session-` prefix> (Handoff at <YYYY-MM-DD HH:mm>)` (`dsh://sessions/<id>`, opens the source session) to record the origin. Its priority is `-1000`, or one below the lowest inherited `Resumed from session` link, so over several handoffs the parent is listed first, then its parent, and so on.
 5. Runs `/kanban {"action":"init","createdAt":…}` against the new agent so it appears on the Kanban board. No `prompt` is sent, since that would seed the composer draft with the follow-up text.
 6. Copies the source session's kanban links by replaying its `add-link` commands against the new agent.
 7. Writes `HANDOFF.md` into the new session's scratch directory and queues the read-the-brief follow-up.

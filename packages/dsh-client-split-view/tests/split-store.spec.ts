@@ -355,6 +355,132 @@ describe("SplitStore", () => {
 		expect(overlay?.kind === "file" && overlay.contents).toBe("# Report");
 	});
 
+	it("pushes file overlays onto a stack when push: true and pops back on closeOverlay", () => {
+		splitStore.openSession(sid("s1"));
+		splitStore.openFileOverlay(sid("s1"), {
+			address: "dsh-resource://file/session/s1/plan.md",
+			ownerSessionId: sid("s1"),
+			path: "plan.md",
+			title: "plan.md",
+		});
+		splitStore.openFileOverlay(
+			sid("s1"),
+			{
+				address: "dsh-resource://file/session/s1/a.py",
+				ownerSessionId: sid("s1"),
+				path: "a.py",
+				title: "a.py",
+				line: 19,
+			},
+			{ push: true },
+		);
+		splitStore.openFileOverlay(
+			sid("s1"),
+			{
+				address: "dsh-resource://file/session/s1/b.py",
+				ownerSessionId: sid("s1"),
+				path: "b.py",
+				title: "b.py",
+				line: 42,
+			},
+			{ push: true },
+		);
+
+		expect(splitStore.getOverlay(sid("s1"))).toMatchObject({
+			kind: "file",
+			path: "b.py",
+			line: 42,
+		});
+
+		splitStore.closeOverlay(sid("s1"));
+		expect(splitStore.getOverlay(sid("s1"))).toMatchObject({
+			kind: "file",
+			path: "a.py",
+			line: 19,
+		});
+
+		splitStore.closeOverlay(sid("s1"));
+		expect(splitStore.getOverlay(sid("s1"))).toMatchObject({
+			kind: "file",
+			path: "plan.md",
+		});
+
+		splitStore.closeOverlay(sid("s1"));
+		expect(splitStore.getOverlay(sid("s1"))).toBeUndefined();
+	});
+
+	it("preserves stacked session references across push/pop and releases them on clearOverlay or replacement", () => {
+		splitStore.openSession(sid("s1"));
+		splitStore.openSessionOverlay(
+			sid("s1"),
+			sid("child-a"),
+			"Child A",
+			sessions,
+		);
+		splitStore.openFileOverlay(
+			sid("s1"),
+			{
+				address: "dsh-resource://file/session/child-a/out.py",
+				ownerSessionId: sid("child-a"),
+				path: "out.py",
+				title: "out.py",
+				line: 7,
+			},
+			{ push: true },
+		);
+		expect(retained.get(sid("child-a"))?.release).not.toHaveBeenCalled();
+
+		// Popping file reveals child-a session overlay again
+		splitStore.closeOverlay(sid("s1"));
+		expect(splitStore.getOverlay(sid("s1"))).toMatchObject({
+			kind: "session",
+			title: "Child A",
+		});
+		expect(retained.get(sid("child-a"))?.release).not.toHaveBeenCalled();
+
+		// Push two files on top of child-a, then clearOverlay releases all stacked session refs
+		splitStore.openFileOverlay(
+			sid("s1"),
+			{
+				address: "dsh-resource://file/session/s1/f1.ts",
+				ownerSessionId: sid("s1"),
+				path: "f1.ts",
+				title: "f1.ts",
+			},
+			{ push: true },
+		);
+		splitStore.clearOverlay(sid("s1"));
+		expect(splitStore.getOverlay(sid("s1"))).toBeUndefined();
+		expect(retained.get(sid("child-a"))?.release).toHaveBeenCalledOnce();
+
+		// Replacing without push also clears the stack and releases stacked session refs
+		splitStore.openSessionOverlay(
+			sid("s1"),
+			sid("child-b"),
+			"Child B",
+			sessions,
+		);
+		splitStore.openFileOverlay(
+			sid("s1"),
+			{
+				address: "dsh-resource://file/session/s1/f2.ts",
+				ownerSessionId: sid("s1"),
+				path: "f2.ts",
+				title: "f2.ts",
+			},
+			{ push: true },
+		);
+		splitStore.openFileOverlay(sid("s1"), {
+			address: "dsh-resource://file/session/s1/f3.ts",
+			ownerSessionId: sid("s1"),
+			path: "f3.ts",
+			title: "f3.ts",
+		});
+		expect(retained.get(sid("child-b"))?.release).toHaveBeenCalledOnce();
+		splitStore.closeOverlay(sid("s1"));
+		expect(splitStore.getOverlay(sid("s1"))).toBeUndefined();
+	});
+
 	it("clears overlays and suspension on reset", () => {
 		splitStore.toggleSession(sid("s2"));
 		splitStore.openSessionOverlay(sid("s1"), sid("child"), "Child", sessions);
@@ -394,6 +520,40 @@ describe("SplitStore", () => {
 		expect(splitStore.getPointerOrigin()).toBe(sid("s1"));
 		splitStore.clearPointerOrigin();
 		expect(splitStore.getPointerOrigin()).toBeUndefined();
+	});
+
+	it("releases the entire overlay stack when removing a pane while another pane remains open", () => {
+		const storage = new Map<string, string>();
+		vi.stubGlobal("localStorage", {
+			getItem: (k: string) => storage.get(k) ?? null,
+			setItem: (k: string, v: string) => storage.set(k, v),
+			removeItem: (k: string) => storage.delete(k),
+		});
+		try {
+			splitStore.toggleSession(sid("s2"));
+			splitStore.openSessionOverlay(sid("s2"), sid("child"), "Child", sessions);
+			splitStore.openFileOverlay(
+				sid("s2"),
+				{
+					address: "dsh-resource://file/session/s2/plan.md",
+					ownerSessionId: sid("s2"),
+					path: "plan.md",
+					title: "plan.md",
+				},
+				{ push: true },
+			);
+
+			splitStore.removeSession(sid("s2"));
+
+			expect(splitStore.getOverlay(sid("s2"))).toBeUndefined();
+			expect(retained.get(sid("child"))?.release).toHaveBeenCalledOnce();
+			const raw = localStorage.getItem(SPLIT_VIEW_STORAGE_KEY);
+			const parsed = JSON.parse(raw ?? "{}");
+			expect(parsed.overlays).toEqual([]);
+			expect(parsed.overlayHistory).toBeUndefined();
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it("closes a removed pane's overlay and releases its reference", () => {
@@ -683,6 +843,145 @@ describe("SplitStore", () => {
 				expect(splitStore.getOverlay(sid("s1"))).toBeUndefined();
 			},
 		);
+
+		it("persists and hydrates stacked overlayHistory and file line numbers", () => {
+			const snap = sessions.list.getSnapshot() as unknown as {
+				ids: SessionId[];
+				byId: Record<string, unknown>;
+			};
+			snap.ids = [sid("s1"), sid("s2")];
+			splitStore.openSession(sid("s1"));
+			splitStore.toggleSession(sid("s2"));
+			splitStore.openFileOverlay(sid("s1"), {
+				address: "dsh-resource://file/session/s1/plan.md",
+				ownerSessionId: sid("s1"),
+				path: "plan.md",
+				title: "plan.md",
+				fullPath: "/repo/plan.md",
+			});
+			splitStore.openFileOverlay(
+				sid("s1"),
+				{
+					address: "dsh-resource://file/session/s1/app.py",
+					ownerSessionId: sid("s1"),
+					path: "/repo/app.py",
+					title: "app.py",
+					fullPath: "/repo/app.py",
+					line: 19,
+				},
+				{ push: true },
+			);
+
+			splitStore.dispose();
+			splitStore.hydrate(sessions);
+
+			expect(splitStore.getOverlay(sid("s1"))).toEqual({
+				kind: "file",
+				address: "dsh-resource://file/session/s1/app.py",
+				ownerSessionId: sid("s1"),
+				path: "/repo/app.py",
+				title: "app.py",
+				fullPath: "/repo/app.py",
+				line: 19,
+			});
+
+			splitStore.closeOverlay(sid("s1"));
+			expect(splitStore.getOverlay(sid("s1"))).toEqual({
+				kind: "file",
+				address: "dsh-resource://file/session/s1/plan.md",
+				ownerSessionId: sid("s1"),
+				path: "plan.md",
+				title: "plan.md",
+				fullPath: "/repo/plan.md",
+			});
+
+			splitStore.closeOverlay(sid("s1"));
+			expect(splitStore.getOverlay(sid("s1"))).toBeUndefined();
+		});
+
+		it("promotes the top stacked overlay when the active overlay cannot be restored and releases stacks on openSession reset", () => {
+			const snap = sessions.list.getSnapshot() as unknown as {
+				ids: SessionId[];
+			};
+			snap.ids = [sid("s1"), sid("s2"), sid("kept-child")];
+			localStorage.setItem(
+				SPLIT_VIEW_STORAGE_KEY,
+				JSON.stringify({
+					version: 1,
+					sessionIds: ["s1"],
+					suspended: false,
+					overlays: [
+						{
+							hostId: "s1",
+							kind: "session",
+							session: { target: "missing-child", title: "Gone" },
+						},
+					],
+					overlayHistory: [
+						{
+							hostId: "s1",
+							kind: "session",
+							session: { target: "kept-child", title: "Kept" },
+						},
+					],
+				}),
+			);
+
+			splitStore.hydrate(sessions);
+			expect(splitStore.getOverlay(sid("s1"))).toMatchObject({
+				kind: "session",
+				title: "Kept",
+			});
+			expect(retained.get(sid("kept-child"))?.release).not.toHaveBeenCalled();
+
+			// Pushing a file overlay and then resetting via openSession releases kept-child too
+			splitStore.openFileOverlay(
+				sid("s1"),
+				{
+					address: "dsh-resource://file/session/s1/note.md",
+					ownerSessionId: sid("s1"),
+					path: "note.md",
+					title: "note.md",
+				},
+				{ push: true },
+			);
+			splitStore.openSession(sid("s2"));
+			expect(retained.get(sid("kept-child"))?.release).toHaveBeenCalledOnce();
+		});
+
+		it("ignores invalid persisted line numbers when hydrating file overlays", () => {
+			const snap = sessions.list.getSnapshot() as unknown as {
+				ids: SessionId[];
+			};
+			snap.ids = [sid("s1")];
+			localStorage.setItem(
+				SPLIT_VIEW_STORAGE_KEY,
+				JSON.stringify({
+					version: 1,
+					sessionIds: ["s1"],
+					suspended: false,
+					overlays: [
+						{
+							hostId: "s1",
+							kind: "file",
+							file: {
+								address: "dsh-resource://file/session/s1/a.ts",
+								ownerSessionId: "s1",
+								path: "a.ts",
+								title: "a.ts",
+								line: 0,
+							},
+						},
+					],
+				}),
+			);
+			splitStore.hydrate(sessions);
+			const overlay = splitStore.getOverlay(sid("s1"));
+			expect(overlay?.kind).toBe("file");
+			if (overlay?.kind === "file") {
+				expect(overlay.line).toBeUndefined();
+			}
+		});
 
 		it("hydrates valid split state from localStorage and selects panel", () => {
 			// Populate mock sessions.list with s1, s2, child

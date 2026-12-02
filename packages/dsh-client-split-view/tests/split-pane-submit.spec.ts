@@ -228,4 +228,34 @@ describe("SplitPane auto-close on prompt submission", () => {
 
 		expect(splitStore.getOverlay(sessionId)).toBeUndefined();
 	});
+
+	it("clears the entire stacked overlay history on prompt submission", () => {
+		splitStore.openFileOverlay(sessionId, {
+			address: "dsh-resource://file/session/session-1/plan.md",
+			ownerSessionId: sessionId,
+			path: "plan.md",
+			title: "plan.md",
+		});
+		splitStore.openFileOverlay(
+			sessionId,
+			{
+				address: "dsh-resource://file/session/session-1/apps.py",
+				ownerSessionId: sessionId,
+				path: "apps.py",
+				title: "apps.py",
+				line: 19,
+			},
+			{ push: true },
+		);
+
+		renderPane();
+		expect(splitStore.getOverlay(sessionId)?.kind).toBe("file");
+
+		ui.inputState.phase = "sending";
+		renderPane();
+
+		expect(splitStore.getOverlay(sessionId)).toBeUndefined();
+		splitStore.closeOverlay(sessionId);
+		expect(splitStore.getOverlay(sessionId)).toBeUndefined();
+	});
 });

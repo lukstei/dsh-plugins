@@ -25,9 +25,10 @@ description: View sessions, files, and reviews side by side.
 1. Add a session to the split from the Kanban sidebar (needs [Kanban](/guide/dsh-client-kanban)), or start a new session while the split is open. The sessions show as columns.
 2. Click inside a pane to focus it. The focused pane has the highlighted header.
 3. Click a file link or a related-session link inside a pane. It opens as an overlay in that pane, with a tab row above it.
-4. Close the overlay with the **x** in its tab row, or press `Esc` while that pane is focused.
-5. Double click a pane header to maximize it. Double click again to restore the columns.
-6. Click **Close pane** in the header to remove a session from the split. Closing the last pane returns you to the normal view.
+4. Click file links inside a Markdown preview or subagent overlay to stack them on top; code previews jump to `#L...` line references.
+5. Close an overlay with the **x** in its tab row (or press `Esc` while focused) to pop back through stacked overlays.
+6. Double click a pane header to maximize it. Double click again to restore the columns.
+7. Click **Close pane** in the header to remove a session from the split. Closing the last pane returns you to the normal view.
 
 ## Controls & gestures
 
@@ -50,7 +51,7 @@ description: View sessions, files, and reviews side by side.
 
 | Where | Gesture | Result |
 |---|---|---|
-| Pane with an overlay | key `Esc` | Close the overlay, if that pane is focused |
+| Pane with an overlay | key `Esc` | Pop back through stacked overlays, or close the overlay, if that pane is focused |
 | Composer | submit a message | File and review overlays close when you send or queue a message |
 | Rendered Markdown or code preview | select text | A floating **Quote** button appears. Click it to add the selection to that pane's draft. |
 

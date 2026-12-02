@@ -1,10 +1,14 @@
 import { writeClipboard } from "@deepseek-ai/dsh-client-ui-primitives";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { formatQuoteContent, quoteToComposer } from "./quote.ts";
 
 vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	writeClipboard: vi.fn().mockResolvedValue(true),
 }));
+
+beforeEach(() => {
+	vi.clearAllMocks();
+});
 
 describe("formatQuoteContent", () => {
 	it("includes explicit lines and path in header and chip text", () => {
@@ -47,27 +51,67 @@ describe("formatQuoteContent", () => {
 });
 
 describe("quoteToComposer", () => {
-	it("inserts formatted quote containing path and lines via insertQuote", () => {
+	it("inserts formatted quote containing path and lines via insertQuote at start", () => {
 		const insertQuote = vi.fn().mockReturnValue(true);
+		const insertText = vi.fn();
 		const persistDraft = vi.fn();
 		const inputActions = {
 			insertQuote,
 			persistDraft,
-			insertText: vi.fn(),
-			captureInsertion: vi.fn(),
+			insertText,
+			captureInsertion: vi
+				.fn()
+				.mockReturnValue({ start: 0, end: 0, draftRev: 0 }),
 		};
 
 		quoteToComposer(
 			{
 				path: "packages/app/index.ts",
 				lines: "42",
-				text: "console.log('hello');",
+				text: 'console.log("hello");',
 			},
 			inputActions,
 		);
 
+		expect(insertText).not.toHaveBeenCalled();
 		expect(insertQuote).toHaveBeenCalledWith(
-			"**packages/app/index.ts:42**\nconsole.log('hello');",
+			'**packages/app/index.ts:42**\nconsole.log("hello");',
+		);
+		expect(persistDraft).toHaveBeenCalledTimes(1);
+	});
+
+	it("prepends a newline before insertQuote when span.end > 0", () => {
+		const insertText = vi.fn().mockReturnValue(true);
+		const insertQuote = vi.fn().mockReturnValue(true);
+		const persistDraft = vi.fn();
+		const inputActions = {
+			insertQuote,
+			insertText,
+			captureInsertion: vi
+				.fn()
+				.mockReturnValue({ start: 2, end: 5, draftRev: 3 }),
+			persistDraft,
+		};
+
+		quoteToComposer(
+			{
+				path: "packages/app/index.ts",
+				lines: "42",
+				text: 'console.log("hello");',
+			},
+			inputActions,
+		);
+
+		expect(insertText).toHaveBeenCalledWith("\n", {
+			start: 5,
+			end: 5,
+			draftRev: 3,
+		});
+		expect(insertText.mock.invocationCallOrder[0]).toBeLessThan(
+			insertQuote.mock.invocationCallOrder[0],
+		);
+		expect(insertQuote).toHaveBeenCalledWith(
+			'**packages/app/index.ts:42**\nconsole.log("hello");',
 		);
 		expect(persistDraft).toHaveBeenCalledTimes(1);
 	});
@@ -76,7 +120,9 @@ describe("quoteToComposer", () => {
 		const insertQuote = vi.fn().mockReturnValue(false);
 		const insertText = vi.fn().mockReturnValue(true);
 		const persistDraft = vi.fn();
-		const captureInsertion = vi.fn().mockReturnValue({ start: 0, end: 0 });
+		const captureInsertion = vi
+			.fn()
+			.mockReturnValue({ start: 0, end: 0, draftRev: 0 });
 		const inputActions = {
 			insertQuote,
 			insertText,
@@ -95,16 +141,89 @@ describe("quoteToComposer", () => {
 
 		expect(insertText).toHaveBeenCalledWith(
 			"> **packages/app/index.ts:10**\n> return false;\n\n",
-			{ start: 0, end: 0 },
+			{ start: 0, end: 0, draftRev: 0 },
 		);
 		expect(persistDraft).toHaveBeenCalledTimes(1);
 	});
 
-	it("falls back to writeClipboard when insertText returns false", () => {
+	it("does not duplicate newline on fallback when leading newline was already inserted", () => {
+		const insertQuote = vi.fn().mockReturnValue(false);
+		const insertText = vi.fn().mockReturnValue(true);
+		const persistDraft = vi.fn();
+		const captureInsertion = vi
+			.fn()
+			.mockReturnValueOnce({ start: 4, end: 4, draftRev: 1 })
+			.mockReturnValueOnce({ start: 5, end: 5, draftRev: 2 });
+		const inputActions = {
+			insertQuote,
+			insertText,
+			captureInsertion,
+			persistDraft,
+		};
+
+		quoteToComposer(
+			{
+				path: "packages/app/index.ts",
+				lines: "10",
+				text: "return false;",
+			},
+			inputActions,
+		);
+
+		expect(insertText).toHaveBeenNthCalledWith(1, "\n", {
+			start: 4,
+			end: 4,
+			draftRev: 1,
+		});
+		expect(insertText).toHaveBeenNthCalledWith(
+			2,
+			"> **packages/app/index.ts:10**\n> return false;\n\n",
+			{ start: 5, end: 5, draftRev: 2 },
+		);
+		expect(persistDraft).toHaveBeenCalledTimes(1);
+	});
+
+	it("prepends newline to fallback insertText when leading newline failed and span.end > 0", () => {
+		const insertQuote = vi.fn().mockReturnValue(false);
+		const insertText = vi
+			.fn()
+			.mockReturnValueOnce(false)
+			.mockReturnValueOnce(true);
+		const persistDraft = vi.fn();
+		const captureInsertion = vi
+			.fn()
+			.mockReturnValue({ start: 4, end: 4, draftRev: 1 });
+		const inputActions = {
+			insertQuote,
+			insertText,
+			captureInsertion,
+			persistDraft,
+		};
+
+		quoteToComposer(
+			{
+				path: "packages/app/index.ts",
+				lines: "10",
+				text: "return false;",
+			},
+			inputActions,
+		);
+
+		expect(insertText).toHaveBeenNthCalledWith(
+			2,
+			"\n> **packages/app/index.ts:10**\n> return false;\n\n",
+			{ start: 4, end: 4, draftRev: 1 },
+		);
+		expect(persistDraft).toHaveBeenCalledTimes(1);
+	});
+
+	it("falls back to writeClipboard without leading newline when insertText returns false", () => {
 		const insertQuote = vi.fn().mockReturnValue(false);
 		const insertText = vi.fn().mockReturnValue(false);
 		const persistDraft = vi.fn();
-		const captureInsertion = vi.fn().mockReturnValue({ start: 0, end: 0 });
+		const captureInsertion = vi
+			.fn()
+			.mockReturnValue({ start: 4, end: 4, draftRev: 1 });
 		const inputActions = {
 			insertQuote,
 			insertText,

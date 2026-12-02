@@ -40,7 +40,17 @@ export function quoteToComposer(
 
 	let inserted = false;
 	if (inputActions) {
+		let addedNewline = false;
 		try {
+			const span = inputActions.captureInsertion();
+			if (span.end > 0) {
+				addedNewline = Boolean(
+					inputActions.insertText("\n", {
+						...span,
+						start: span.end,
+					}),
+				);
+			}
 			inserted = Boolean(inputActions.insertQuote(chipText));
 			if (inserted) {
 				inputActions.persistDraft();
@@ -52,8 +62,10 @@ export function quoteToComposer(
 		if (!inserted) {
 			try {
 				const span = inputActions.captureInsertion();
+				const text =
+					!addedNewline && span.end > 0 ? `\n${markdownText}` : markdownText;
 				const ok = Boolean(
-					inputActions.insertText(markdownText, {
+					inputActions.insertText(text, {
 						...span,
 						start: span.end,
 					}),
