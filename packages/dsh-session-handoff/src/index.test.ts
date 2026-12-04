@@ -350,7 +350,7 @@ test("renderHandoff summarizes goal, turns, failures and scratch files", () => {
 
 Cut text (\`[N chars omitted]\`) and omitted turns, messages or failures are still in the session logs. When the brief lacks context you need, look it up with the session tools if they are available: \`session_event_read\` (\`session_id\`, \`seq\`) reads one event in full, \`session_event_search\` (\`session_id\`, \`query\`, \`seq_from\`, \`seq_to\`) searches a seq range. Seqs count per session: always pass the \`session_id\` from the \`### Session\` heading above a seq; without it the tools read your own session.
 
-## Goal
+## Original goal
 
 Build the handoff command plugin
 
@@ -411,7 +411,7 @@ test("renderHandoff degrades every empty section to none", () => {
 
 	assert.equal(rendered.turns, 0);
 	assert.match(rendered.markdown, /^- cwd: `unknown`$/m);
-	assert.match(rendered.markdown, /## Goal\n\nnone\n/);
+	assert.match(rendered.markdown, /## Original goal\n\nnone\n/);
 	assert.match(rendered.markdown, /## Turns\n\nnone\n/);
 	assert.match(rendered.markdown, /## Scratch files\n\nnone\n/);
 });
@@ -918,7 +918,7 @@ test("a chained handoff keeps goal, turns, failures and scratch files grouped by
 		rendered.markdown,
 		/- chain: `aaaaaaaa-0000` → `bbbbbbbb-0000` → `cccccccc-0000`/,
 	);
-	assert.match(rendered.markdown, /## Goal\n\noriginal goal\n/);
+	assert.match(rendered.markdown, /## Original goal\n\noriginal goal\n/);
 	assert.match(
 		rendered.markdown,
 		/### Session `aaaaaaaa-0000`\n\n#### T1 \[completed\] \(seq 0–4\)\n\n\*\*User \(seq 1\):\*\*\n\noriginal goal\n\n\*\*Assistant:\*\* \(no reply\)/,
@@ -965,20 +965,71 @@ test("a ten-link chain stays within the section bounds", () => {
 	const md = renderHandoff(chain, scratch).markdown;
 	assert.match(
 		md,
-		/### Session `00000000-0000`\n\n… 20 earlier turns omitted \(seq 0–99\)\n/,
-	);
-	assert.match(
-		md,
-		/### Session `00000008-0000`\n\n… 5 earlier turns omitted \(seq 4–28\)\n\n#### T166 /,
+		/### Session `00000000-0000`\n\n#### T1 \[completed\] \(seq 0–4\)\n\n\*\*User \(seq 1\):\*\* ask 0\.0\n\n#### T2 /,
 	);
 	assert.match(md, /- … 180 older failures omitted/);
 	assert.match(md, /- … 100 files omitted/);
 	assert.match(md, /f9-19\.txt/);
 	assert.doesNotMatch(md, /scratch\/00000000-0000/);
 	assert.match(md, /ask 9\.19/);
-	assert.doesNotMatch(md, /#### T1 \[/);
 	assert.ok(md.length < 50_000, `brief is ${md.length} chars`);
 });
+
+test("every user message of an old turn survives a long handoff chain", () => {
+	const long = `${"H".repeat(600)}${"M".repeat(100)}${"E".repeat(200)}`;
+	const first = sessionLog("aaaaaaaa-0000", [{ ask: "start" }]);
+	// A second ask steering the first turn.
+	const events: unknown[] = [...first.events];
+	events.splice(
+		2,
+		0,
+		{ ...(events[1] as object), data: userData("never touch the disk") },
+		{ ...(events[1] as object), data: userData(long) },
+	);
+	const a = {
+		...first,
+		events: events.map((event, seq) => ({ ...(event as object), seq })),
+	} as unknown as SessionLogSnapshot;
+	const later = (id: string, parent: string) =>
+		sessionLog(id, [
+			{ ask: handoffInstruction(parent, BRIEF) },
+			...Array.from({ length: 30 }, (_, n) => ({ ask: `${id} ${n}` })),
+		]);
+
+	const md = renderHandoff([
+		a,
+		later("bbbbbbbb-0000", "aaaaaaaa-0000"),
+		later("cccccccc-0000", "bbbbbbbb-0000"),
+	]).markdown;
+
+	assert.ok(
+		md.includes(
+			`#### T1 [completed] (seq 0–4)\n\n**User (seq 1):** start\n\n**User (seq 2):** never touch the disk\n\n**User (seq 3):** ${"H".repeat(600)} … [100 chars omitted] … ${"E".repeat(200)}\n\n### Session \`bbbbbbbb-0000\``,
+		),
+	);
+});
+
+test("old turns without a user message are only counted", () => {
+	const specs = Array.from({ length: 40 }, (_, n) => ({ ask: `ask ${n}` }));
+	specs[0] = { ask: "" };
+	specs[1] = { ask: "" };
+
+	const md = renderHandoff([sessionLog("aaaaaaaa-0000", specs)]).markdown;
+
+	assert.match(
+		md,
+		/### Session `aaaaaaaa-0000`\n\n… 2 earlier turns omitted \(seq 0–5\)\n\n#### T3 /,
+	);
+});
+
+function userData(text: string) {
+	return {
+		id: text,
+		role: "user",
+		content: [{ type: "text", text }],
+		source: { kind: "user" },
+	};
+}
 
 function recordsOf(...ids: string[]): SessionRecord[] {
 	return ids.map((id) => ({ header: { id } })) as unknown as SessionRecord[];
@@ -1070,7 +1121,7 @@ test("scratch directories and file names are kept whole, long failure reasons ke
 	);
 });
 
-test("older turns count the follow-up user messages they do not quote", () => {
+test("older turns quote follow-up user messages", () => {
 	const log = sessionLog(
 		"aaaaaaaa-0000",
 		Array.from({ length: 7 }, (_, n) => ({ ask: `ask ${n + 1}` })),
@@ -1083,7 +1134,7 @@ test("older turns count the follow-up user messages they do not quote", () => {
 	const md = renderHandoff([log]).markdown;
 	assert.match(
 		md,
-		/#### T1 \[completed\] \(seq 0–3\)\n\n\*\*User \(seq 1\):\*\* ask 1\n\n… 1 more user messages omitted \(seq 2\)\n\n\*\*Assistant:\*\* \(no reply\)/,
+		/#### T1 \[completed\] \(seq 0–3\)\n\n\*\*User \(seq 1\):\*\* ask 1\n\n\*\*User \(seq 2\):\*\* ask 1\n\n\*\*Assistant:\*\* \(no reply\)/,
 	);
 });
 

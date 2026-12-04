@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.2-rc.5.20 - 2026-12-04
+
+- **@lukstei/dsh-session-handoff**
+  - The brief keeps every user message, not only the first one in each turn. Older turns list their user messages without the reply. Turns with no user message are still counted as omitted.
+  - Replies, failures and scratch file names stay capped at the newest entries, so the brief grows with the number of messages you sent.
+  - The goal section is titled **Original goal**.
+
 ## v0.2.2-rc.5.19 - 2026-12-02
 
 - **@lukstei/dsh-client-review-git**

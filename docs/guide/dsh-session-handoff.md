@@ -124,7 +124,7 @@ See the [README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-s
 
 ## Good to know
 
-- The brief summarizes the session log (goal, recent turns, tool failures) and lists top-level files from each source session's scratch directory. Tool output and reasoning are not included.
+- The brief summarizes the session log (original goal, every user message, recent replies, tool failures) and lists top-level files from each source session's scratch directory. Tool output and reasoning are not included.
 - Unsent text, `@` references, and quotes in the source composer move to the new session automatically when you hand off. File and image attachments cannot be carried over; if your draft had attachments, the new session notes that they were left behind.
 - After 5 idle minutes the bars drop to 70k and 100k, and they are also capped at 60% and 80% of the model's context window.
 - Handoff works from a session with at least one turn; a session without turns returns an error.

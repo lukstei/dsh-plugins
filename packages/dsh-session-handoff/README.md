@@ -116,12 +116,12 @@ The client replaces the source session in its current pane, moves any unsent com
 | Section | Contents |
 | --- | --- |
 | Header | session id, `chain` of ancestor ids (when handed off before), cwd, creation time, event and turn counts across the chain, then one line telling the agent to recover cut or omitted context with `session_event_read` / `session_event_search` when those tools are available, always passing the `session_id` of the `### Session` heading above a seq |
-| `## Goal` | first real user prompt of the oldest ancestor, head 500 + tail 300 chars |
-| `## Turns` | one `` ### Session `<id>` `` heading per session in the chain (seqs count per session log), each holding `#### T<n> [end reason] (seq <first>–<last>)` blocks numbered across the chain, handoff turns skipped. Each turn labels `**User (seq <n>):**` and `**Assistant (seq <n>):**`; the last turn quotes every user message and the reply in full (capped at 20,000 chars); the 4 before it quote every user message and the reply at 1200 head + 400 tail chars; the 30 before them flatten the first ask (500/300, further asks counted as `… N more user messages omitted (seq …)`) and the reply (240 chars); every cut is marked `[N chars omitted]`; older turns collapse per session to `… N earlier turns omitted (seq <first>–<last>)` |
+| `## Original goal` | first real user prompt of the oldest ancestor, head 500 + tail 300 chars |
+| `## Turns` | one `` ### Session `<id>` `` heading per session in the chain (seqs count per session log), each holding `#### T<n> [end reason] (seq <first>–<last>)` blocks numbered across the chain, handoff turns skipped. Each turn labels `**User (seq <n>):**` and `**Assistant (seq <n>):**`; the last turn quotes every user message and the reply in full (capped at 20,000 chars); the 4 before it quote every user message and the reply at 1200 head + 400 tail chars; the 30 before them flatten every user message (600/200) and the reply (240 chars); all older turns keep every user message (600/200) without the reply, and those with no user message collapse per session to `… N earlier turns omitted (seq <first>–<last>)`; every cut is marked `[N chars omitted]` |
 | `## Failures` | newest 20 `tool/result` errors under the same `### Session` headings: turn, event seq, tool name, reason (120 head + 80 tail chars), plus `… N older failures omitted` |
 | `## Scratch files` | top-level regular files from each session's scratch directory (skipping hidden files and `HANDOFF.md`): one `` ### Session `<id>` `` group per session with files, its `Directory:` once, then a list of bare file names; newest 100 names plus `… N files omitted` |
 
-Every section is bounded by entry count and quoted text by length; ids, paths, file names and tool names are never cut, so a brief stays near 50k characters however many times a session is handed off.
+Quoted text is bounded by length, and replies, failures and file names by entry count; ids, paths, file names and tool names are never cut. User messages are never dropped, so the brief grows with their number.
 
 Empty sections render `none`. Output is deterministic for a given log. `request/header`, `agent/inbox/spliced` and reasoning blocks are excluded.
 
@@ -150,7 +150,7 @@ Details:
 - Kanban membership is a session-log fact: the board lists only sessions whose `kanban` projection is initialized, which happens when `/kanban` runs in that session. Hence the explicit `init`.
 - A session created by `cwd` alone is attached to no workspace and stays out of the sidebar tree until the next Host start, so the workspace id is used when available.
 - Turn attribution: `user/message` carries no turn number, so it is attributed to the most recently opened turn.
-- Handoff chain: a handed-off session starts with the follow-up "The handoff brief for session <id> is at <file>." `readChain` follows that id back through `sessionQuery.readSession` (cycle-guarded; a deleted parent ends the walk) and `renderHandoff` merges the logs oldest first. The follow-up turn and the read of its brief file add no Goal or Turn.
+- Handoff chain: a handed-off session starts with the follow-up "The handoff brief for session <id> is at <file>." `readChain` follows that id back through `sessionQuery.readSession` (cycle-guarded; a deleted parent ends the walk) and `renderHandoff` merges the logs oldest first. The follow-up turn and the read of its brief file add no goal or turn.
 - The scratch path comes from `scratchDirectory()`; an unsafe id throws and the command returns an error.
 
 Trust boundary: the session id argument and session log contents are untrusted text; output is markdown written under the scratch directory only.
@@ -190,7 +190,7 @@ The model then reads `HANDOFF.md` with its own file tools. It gets no tool, syst
 
 #### Token effect
 
-About 60 tokens for the message, plus the brief when read. Brief size grows with turn count (one `## Turns` block per turn, up to about 1,000 chars each for older turns; the last 5 turns are quoted longer).
+About 60 tokens for the message, plus the brief when read. Brief size grows with the number of user messages (up to about 800 chars each before the last 5 turns, which are quoted longer).
 
 #### KV Cache effect
 
@@ -218,7 +218,7 @@ Unset fields use the values above. A model's context window still caps the bars 
 
 - Replacing the session in the pane needs the client bundle and the split-view plugin.
 - The brief is a heuristic summary of the log; tool outputs, reasoning and request headers are not included.
-- `## Turns` size is unbounded in turn count.
+- `## Turns` size is unbounded in the number of user messages.
 - Unsent composer text, `@` mentions, and quotes carry over on handoff, while browser-owned file/image attachments cannot cross sessions (the new session shows an info notice).
 
 <a id="dev-note"></a>

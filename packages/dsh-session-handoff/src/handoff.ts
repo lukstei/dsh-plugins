@@ -3,13 +3,15 @@ import type { TurnEndReason } from "@deepseek-ai/dsh-session";
 import type { SessionLogSnapshot } from "@deepseek-ai/dsh-session-query";
 
 /**
- * Bounds on quoted text. The Goal and older turns quote a head and a tail of the user's
- * ask; the last RECENT_TURNS use a larger budget so the receiving agent still reads the
- * actual words.
+ * Bounds on quoted text. Quotes keep a head and a tail; the last RECENT_TURNS use a
+ * larger budget so the receiving agent still reads the actual words.
  */
 const ASK_HEAD = 500;
 const ASK_TAIL = 300;
 const OUTCOME_LIMIT = 240;
+/** Per user message before the recent turns; no message is ever dropped. */
+const OLD_ASK_HEAD = 600;
+const OLD_ASK_TAIL = 200;
 const FAILURE_HEAD = 120;
 const FAILURE_TAIL = 80;
 const RECENT_TURNS = 5;
@@ -19,8 +21,8 @@ const RECENT_TAIL = 400;
 const LAST_HEAD = 15000;
 const LAST_TAIL = 5000;
 /**
- * Bounds that keep a brief small however long the handoff chain is: each section
- * keeps only its newest entries and names how many it dropped.
+ * Bounds on how much a long handoff chain adds: replies, failures and files keep only
+ * their newest entries. User messages carry the constraints, so all of them stay.
  */
 const OLDER_TURNS = 30;
 const FAILURE_MAX = 20;
@@ -33,6 +35,8 @@ export interface RenderedHandoff {
 	readonly markdown: string;
 	readonly turns: number;
 }
+
+type Tier = "last" | "recent" | "older" | "asks";
 
 interface TurnArc {
 	readonly turn: number;
@@ -210,7 +214,7 @@ export function renderHandoff(
 		"",
 		"Cut text (`[N chars omitted]`) and omitted turns, messages or failures are still in the session logs. When the brief lacks context you need, look it up with the session tools if they are available: `session_event_read` (`session_id`, `seq`) reads one event in full, `session_event_search` (`session_id`, `query`, `seq_from`, `seq_to`) searches a seq range. Seqs count per session: always pass the `session_id` from the `### Session` heading above a seq; without it the tools read your own session.",
 		"",
-		"## Goal",
+		"## Original goal",
 		"",
 		goal === "" ? "none" : goal,
 		"",
@@ -266,22 +270,27 @@ function sessionHeading(sessionId: string, blocks: readonly string[]): string {
 
 /**
  * The last turn in full, RECENT_TURNS before it at length, OLDER_TURNS before those
- * flattened, the rest counted per session with their seq range.
+ * flattened. Turns before those keep their user messages only; the ones without any are
+ * counted per session with their seq range.
  */
 function turnList(work: readonly TurnArc[]): string {
-	const firstKept = Math.max(work.length - (RECENT_TURNS + OLDER_TURNS), 0);
-	const tier = (position: number): "last" | "recent" | "older" =>
+	const firstReplied = work.length - (RECENT_TURNS + OLDER_TURNS);
+	const tier = (position: number): Tier =>
 		position === work.length - 1
 			? "last"
 			: position >= work.length - RECENT_TURNS
 				? "recent"
-				: "older";
+				: position >= firstReplied
+					? "older"
+					: "asks";
 	return sessionRuns(work, (turn) => turn.sessionId)
 		.map(({ sessionId, items }) => {
 			// `index` is the 1-based position in `work`.
-			const dropped = items.filter((turn) => turn.index - 1 < firstKept);
+			const isDropped = (turn: TurnArc): boolean =>
+				turn.index - 1 < firstReplied && turn.asks.length === 0;
+			const dropped = items.filter(isDropped);
 			const blocks = items
-				.filter((turn) => turn.index - 1 >= firstKept)
+				.filter((turn) => !isDropped(turn))
 				.map((turn) => turnBlock(turn, tier(turn.index - 1)));
 			if (dropped.length > 0) {
 				blocks.unshift(
@@ -312,37 +321,33 @@ function failureList(failures: readonly Failure[]): string {
 }
 
 /**
- * The last turn quotes every user message and the reply in full, recent turns quote every
- * ask and the reply at length, older turns flatten the first ask and the reply. Roles are
+ * Every tier quotes every user message. The last turn quotes them and the reply in full,
+ * recent turns at length, older turns flattened; the oldest have no reply. Roles are
  * labelled so an unanswered ask is never mistaken for a reply; each label names its seq.
  */
-function turnBlock(turn: TurnArc, tier: "last" | "recent" | "older"): string {
+function turnBlock(turn: TurnArc, tier: Tier): string {
 	const kind = turn.reason === undefined ? "unfinished" : turn.reason.kind;
 	const quote = (text: string): string =>
 		tier === "last"
 			? elide(text, LAST_HEAD, LAST_TAIL)
 			: elide(text, RECENT_HEAD, RECENT_TAIL);
-	// edge case: older turns quote only the first ask, so the rest are counted.
-	const asks = tier === "older" ? turn.asks.slice(0, 1) : turn.asks;
-	const user = asks.map(({ text, seq }) =>
-		tier === "older"
-			? `**User (seq ${seq}):** ${elide(flatten(text), ASK_HEAD, ASK_TAIL)}`
+	const flat = tier === "older" || tier === "asks";
+	const parts = turn.asks.map(({ text, seq }) =>
+		flat
+			? `**User (seq ${seq}):** ${elide(flatten(text), OLD_ASK_HEAD, OLD_ASK_TAIL)}`
 			: `**User (seq ${seq}):**\n\n${quote(text)}`,
 	);
-	const skipped = turn.asks.slice(asks.length);
-	if (skipped.length > 0) {
-		user.push(
-			`… ${skipped.length} more user messages omitted (seq ${skipped.map(({ seq }) => seq).join(", ")})`,
+	if (tier !== "asks") {
+		const outcome = turn.outcome;
+		parts.push(
+			outcome === undefined || outcome.text.trim() === ""
+				? "**Assistant:** (no reply)"
+				: flat
+					? `**Assistant (seq ${outcome.seq}):** ${clip(outcome.text, OUTCOME_LIMIT)}`
+					: `**Assistant (seq ${outcome.seq}):**\n\n${quote(outcome.text)}`,
 		);
 	}
-	const outcome = turn.outcome;
-	const reply =
-		outcome === undefined || outcome.text.trim() === ""
-			? "**Assistant:** (no reply)"
-			: tier === "older"
-				? `**Assistant (seq ${outcome.seq}):** ${clip(outcome.text, OUTCOME_LIMIT)}`
-				: `**Assistant (seq ${outcome.seq}):**\n\n${quote(outcome.text)}`;
-	return `#### T${turn.index} [${kind}] (seq ${turn.firstSeq}–${turn.lastSeq})\n\n${[...user, reply].join("\n\n")}`;
+	return `#### T${turn.index} [${kind}] (seq ${turn.firstSeq}–${turn.lastSeq})\n\n${parts.join("\n\n")}`;
 }
 
 function blockText(blocks: readonly ContentBlock[]): string {
