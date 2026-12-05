@@ -14,6 +14,7 @@ export interface KanbanSectionProps {
 	readonly activeDragSourceLane?: KanbanLane;
 	readonly getAlert?: (id: SessionId) => KanbanSessionAlert | undefined;
 	readonly onSelect: (id: SessionId) => void;
+	readonly onOpenLink: (ownerId: SessionId, id: SessionId) => void;
 	readonly onDropSession: (
 		sessionId: SessionId,
 		targetLane: KanbanLane,
@@ -41,6 +42,7 @@ export function KanbanSection({
 	activeDragSourceLane,
 	getAlert,
 	onSelect,
+	onOpenLink,
 	onDropSession,
 	onDragStart,
 	onDragEnd,
@@ -164,6 +166,7 @@ export function KanbanSection({
 							alert={getAlert?.(session.id)}
 							isSelected={session.id === selectedSessionId}
 							onSelect={onSelect}
+							onOpenLink={onOpenLink}
 							onDragStart={onDragStart}
 							onDragEnd={onDragEnd}
 							onTransition={onDropSession}

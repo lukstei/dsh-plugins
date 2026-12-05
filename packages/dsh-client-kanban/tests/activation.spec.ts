@@ -186,6 +186,7 @@ test("client activation follows split slot declaration lifetimes", async () => {
 		maximizedSessionId: undefined as SessionId | undefined,
 		suspended: false,
 		overlays: new Map(),
+		overlayDepths: new Map(),
 	};
 	const splitViewListeners = new Set<() => void>();
 	const splitViewMock = {
@@ -305,6 +306,7 @@ test("client activation follows split slot declaration lifetimes", async () => {
 			inject: () => {
 				startTask: () => Promise<void>;
 				selectSession: (id: SessionId) => void;
+				openSessionLink: (ownerId: SessionId, id: SessionId) => void;
 				markDone: (id: SessionId) => Promise<void>;
 				deleteSession: (id: SessionId) => Promise<void>;
 			};
@@ -314,6 +316,43 @@ test("client activation follows split slot declaration lifetimes", async () => {
 	expect(openSessionMock).toHaveBeenCalledWith("created-session-1");
 	native.selectSession(review.id);
 	expect(openSessionMock).toHaveBeenCalledWith(review.id);
+	// without Split View, a card's session link ends on the linked session
+	native.openSessionLink(review.id, running.id);
+	expect(openSessionMock).toHaveBeenLastCalledWith(running.id);
+	// the linked session gets its prepared draft, like a click on its own card
+	const drafts = new Map<string, string>();
+	vi.stubGlobal("localStorage", {
+		getItem: (key: string) => drafts.get(key),
+		setItem: (key: string, value: string) => drafts.set(key, value),
+	});
+	// edge case: SessionId is branded; test IDs stand in for server-issued IDs.
+	const prepared = "prepared" as SessionId;
+	visibleSessions = [
+		{
+			...review,
+			id: prepared,
+			blank: true,
+			projectionValues: {
+				kanban: { links: [], sessionId: prepared, createdAt: 1, prompt: "Go" },
+			},
+		},
+	];
+	native.openSessionLink(review.id, prepared);
+	expect(drafts.get("dsh.conversation.prepared")).toContain('"draft":"Go"');
+	visibleSessions = [];
+	// an unknown linked session is reported instead of failing silently
+	const alert = vi.fn();
+	const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+	vi.stubGlobal("window", { alert });
+	const unknown = new Error("sessions.retain: unknown session gone");
+	openSessionMock.mockImplementation((id: SessionId) => {
+		if (id === "gone") throw unknown;
+	});
+	native.openSessionLink(review.id, "gone" as SessionId);
+	expect(alert).toHaveBeenCalledWith(unknown.message);
+	expect(logged).toHaveBeenCalledWith(unknown);
+	openSessionMock.mockReset();
+	logged.mockRestore();
 	await native.markDone(review.id);
 	await native.deleteSession(review.id);
 	createdSessionCount = 0;

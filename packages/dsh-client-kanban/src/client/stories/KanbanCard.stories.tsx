@@ -86,6 +86,7 @@ export const CardVariants: Story = () => {
 					lane="active"
 					isSelected={selectedId === cardActive.id}
 					onSelect={(id) => setSelectedId(id)}
+					onOpenLink={() => {}}
 				/>
 			</div>
 
@@ -99,6 +100,7 @@ export const CardVariants: Story = () => {
 					alert={createMockAlert("question")}
 					isSelected={selectedId === cardAlertQuestion.id}
 					onSelect={(id) => setSelectedId(id)}
+					onOpenLink={() => {}}
 				/>
 			</div>
 
@@ -112,6 +114,7 @@ export const CardVariants: Story = () => {
 					alert={createMockAlert("permission")}
 					isSelected={selectedId === cardAlertPermission.id}
 					onSelect={(id) => setSelectedId(id)}
+					onOpenLink={() => {}}
 				/>
 			</div>
 
@@ -125,6 +128,7 @@ export const CardVariants: Story = () => {
 					alert={createMockAlert("error")}
 					isSelected={selectedId === cardAlertError.id}
 					onSelect={(id) => setSelectedId(id)}
+					onOpenLink={() => {}}
 				/>
 			</div>
 
@@ -137,6 +141,7 @@ export const CardVariants: Story = () => {
 					lane="done"
 					isSelected={selectedId === cardDone.id}
 					onSelect={(id) => setSelectedId(id)}
+					onOpenLink={() => {}}
 					onTogglePin={() => setPinned((prev) => !prev)}
 				/>
 			</div>

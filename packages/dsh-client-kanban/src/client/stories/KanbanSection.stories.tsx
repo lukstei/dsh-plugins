@@ -33,6 +33,7 @@ export const SectionVariants: Story = () => {
 					sessions={activeSessions}
 					selectedSessionId={selectedId}
 					onSelect={(id) => setSelectedId(id)}
+					onOpenLink={() => {}}
 					onDropSession={() => {}}
 					getAlert={(id) =>
 						id === ("s2" as SessionId) ? createMockAlert("question") : undefined
@@ -49,6 +50,7 @@ export const SectionVariants: Story = () => {
 					title="Under Review"
 					sessions={[]}
 					onSelect={(id) => setSelectedId(id)}
+					onOpenLink={() => {}}
 					onDropSession={() => {}}
 				/>
 			</div>
@@ -63,6 +65,7 @@ export const SectionVariants: Story = () => {
 					sessions={[]}
 					activeDragSourceLane="active"
 					onSelect={(id) => setSelectedId(id)}
+					onOpenLink={() => {}}
 					onDropSession={() => {}}
 				/>
 			</div>

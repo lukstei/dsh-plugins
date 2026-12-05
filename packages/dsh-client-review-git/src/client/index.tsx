@@ -15,7 +15,7 @@ import type {
 } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { SplitState } from "@lukstei/dsh-client-split-view/client-contract";
-import { branchLabel, GIT_REVIEW_TOOL } from "@lukstei/util-review-ui/review";
+import { GIT_REVIEW_TOOL } from "@lukstei/util-review-ui/review";
 import type { BranchReviewScope } from "@lukstei/util-review-ui/types";
 import contribution from "../../lib/typert.remote-client.js";
 import "./contract.ts";
@@ -147,8 +147,9 @@ export async function apply(ctx: Context): Promise<void> {
 				splitCtx.splitView.openSlotOverlay(
 					sessionId,
 					"gitdiff.review",
-					`Review ${branchLabel(scope.ref)}`,
+					"Workspace Review",
 					{ scope },
+					{ badge: "Review" },
 				);
 			};
 			splitCtx.effect(() => () => {
@@ -178,8 +179,9 @@ export async function apply(ctx: Context): Promise<void> {
 											splitCtx.splitView.openSlotOverlay(
 												sessionId,
 												"gitdiff.review",
-												"Review",
+												"Workspace Review",
 												{},
+												{ badge: "Review" },
 											);
 									},
 								}),

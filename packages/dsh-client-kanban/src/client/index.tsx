@@ -192,6 +192,7 @@ export function apply(ctx: ClientContext): void {
 					{
 						getSnapshot: split.getSnapshot,
 						openSession: split.openSession,
+						openLinkedSession: split.openLinkedSession,
 						toggleSession: split.toggleSession,
 						removeSession: (id) => {
 							if (split.getSnapshot().sessionIds.includes(id))
@@ -299,6 +300,50 @@ export function apply(ctx: ClientContext): void {
 		};
 	}, "kanban: startSession");
 
+	const seedDraft = (id: SessionId) => {
+		if (typeof localStorage !== "undefined") {
+			try {
+				const summary = sessions.list.getSnapshot().byId[id];
+				const record = summary?.projectionValues?.kanban as
+					| KanbanRecord
+					| undefined;
+				const isRunning = Boolean(
+					summary?.running ||
+						uiSession.sessionStatus.getSnapshot().get(id)?.running,
+				);
+				const key = `dsh.conversation.${id}`;
+				const existing = localStorage.getItem(key);
+
+				if (shouldSeedKanbanDraft(summary, record, isRunning)) {
+					let shouldSeed = !existing;
+					if (existing) {
+						try {
+							const parsed = JSON.parse(existing);
+							if (!parsed.draft) shouldSeed = true;
+						} catch {
+							shouldSeed = true;
+						}
+					}
+					if (shouldSeed) {
+						localStorage.setItem(
+							key,
+							JSON.stringify({
+								draft: record?.prompt,
+								view: null,
+								viewRequest: null,
+							}),
+						);
+					}
+				} else if (isRunning && record?.prompt) {
+					// edge case: clear draft when running to remove unsubmitted draft leftover from prepareTask
+					clearMatchingSessionDraft(id, record.prompt);
+				}
+			} catch {
+				// ignore storage failures
+			}
+		}
+	};
+
 	// Factory for KanbanPane injected dependencies
 	const createKanbanProps = (
 		activeSessionId: SessionId | undefined,
@@ -360,48 +405,20 @@ export function apply(ctx: ClientContext): void {
 			}
 		},
 		selectSession: (id: SessionId) => {
-			if (typeof localStorage !== "undefined") {
-				try {
-					const summary = sessions.list.getSnapshot().byId[id];
-					const record = summary?.projectionValues?.kanban as
-						| KanbanRecord
-						| undefined;
-					const isRunning = Boolean(
-						summary?.running ||
-							uiSession.sessionStatus.getSnapshot().get(id)?.running,
-					);
-					const key = `dsh.conversation.${id}`;
-					const existing = localStorage.getItem(key);
-
-					if (shouldSeedKanbanDraft(summary, record, isRunning)) {
-						let shouldSeed = !existing;
-						if (existing) {
-							try {
-								const parsed = JSON.parse(existing);
-								if (!parsed.draft) shouldSeed = true;
-							} catch {
-								shouldSeed = true;
-							}
-						}
-						if (shouldSeed) {
-							localStorage.setItem(
-								key,
-								JSON.stringify({
-									draft: record?.prompt,
-									view: null,
-									viewRequest: null,
-								}),
-							);
-						}
-					} else if (isRunning && record?.prompt) {
-						// edge case: clear draft when running to remove unsubmitted draft leftover from prepareTask
-						clearMatchingSessionDraft(id, record.prompt);
-					}
-				} catch {
-					// ignore storage failures
-				}
-			}
+			seedDraft(id);
 			openSession(id);
+		},
+		openSessionLink: (ownerId: SessionId, id: SessionId) => {
+			seedDraft(ownerId);
+			openSession(ownerId);
+			seedDraft(id);
+			try {
+				navigation.openLinkedSession(ownerId, id);
+			} catch (error) {
+				// edge case: a collected link can name a deleted or foreign session
+				console.error(error);
+				window.alert(error instanceof Error ? error.message : String(error));
+			}
 		},
 		markDone: async (id: SessionId) => {
 			await sessions.using(id, { source: "kanban" }, async (reference) => {

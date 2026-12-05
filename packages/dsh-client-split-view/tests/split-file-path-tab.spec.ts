@@ -53,6 +53,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	Button: "Button",
 	CodeBlock: "CodeBlock",
 	IconChevronDownOutlineRegular: "IconChevronDownOutlineRegular",
+	IconChevronLeftOutlineRegular: "IconChevronLeftOutlineRegular",
 	IconCloseOutlineRegular: "IconCloseOutlineRegular",
 	IconCompareSplitOutlineRegular: "IconCompareSplitOutlineRegular",
 	IconDeliverDocRegular: "IconDeliverDocRegular",
@@ -63,6 +64,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	Menu: "Menu",
 	PathLabel: "PathLabel",
 	StateDot: "StateDot",
+	Tag: "Tag",
 	Tooltip: "Tooltip",
 }));
 
@@ -74,8 +76,10 @@ vi.mock("../src/client/split-store.ts", () => ({
 			focusedSessionId: "host-session-1",
 			maximizedSessionId: undefined,
 			overlays: ui.overlayState,
+			overlayDepths: new Map(),
 		}),
 		closeOverlay: vi.fn(),
+		clearOverlay: vi.fn(),
 	},
 }));
 
@@ -145,6 +149,12 @@ describe("SplitPane file overlay tab PathLabel", () => {
 		expect(pathProps.path).toBe("/Users/dev/workspace/doc.md");
 		expect(pathProps.className).toBe("dsh-split-overlay-tab-path");
 
+		const tagCall = ui.jsxCalls.find(([type]) => type === "Tag");
+		expect(tagCall?.[1]).toMatchObject({
+			tone: "neutral",
+			children: "File",
+		});
+
 		// Should NOT render any copy button
 		const copyBtnCall = ui.jsxCalls.find(([, props]) => {
 			const p = props as { className?: string };
@@ -191,5 +201,11 @@ describe("SplitPane file overlay tab PathLabel", () => {
 			);
 		});
 		expect(titleSpanCall).toBeDefined();
+
+		const tagCall = ui.jsxCalls.find(([type]) => type === "Tag");
+		expect(tagCall?.[1]).toMatchObject({
+			tone: "info",
+			children: "Session",
+		});
 	});
 });

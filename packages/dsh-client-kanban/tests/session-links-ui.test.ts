@@ -6,6 +6,7 @@ const mockSplitView = {
 		suspended: false,
 		hoveredSessionId: undefined,
 		overlays: new Map(),
+		overlayDepths: new Map(),
 	}),
 	subscribe: () => () => {},
 	isSuspended: () => false,
@@ -14,6 +15,7 @@ const mockSplitView = {
 	openSession: () => {},
 	removeSession: () => {},
 	setHoveredSession: () => {},
+	openLinkedSession: () => {},
 	resetToSingle: () => {},
 	suspend: () => {},
 	resume: () => {},
@@ -199,12 +201,25 @@ test("both card surfaces use the same collected-link component", () => {
 		projectionValues: { kanban: { sessionId: id, createdAt: 1000, links } },
 	};
 	const onSelect = vi.fn();
-	KanbanCard({ session, lane: "review", isSelected: false, onSelect });
-	expect(
-		ui.jsx.mock.calls
-			.filter(([type]) => type === SessionLinks)
-			.map(([, props]) => props),
-	).toEqual([{ links, onOpenSession: onSelect }]);
+	const onOpenLink = vi.fn();
+	const openFromCard = () => {
+		const call = ui.jsx.mock.calls.find(([type]) => type === SessionLinks);
+		assert(call);
+		// edge case: JSX fixture props are recovered by component identity
+		const props = call[1] as ComponentProps<typeof SessionLinks>;
+		expect(props.links).toEqual(links);
+		// edge case: fixture ID uses DSH's branded session identity
+		props.onOpenSession("other" as SessionId);
+		expect(onOpenLink).toHaveBeenLastCalledWith(id, "other");
+	};
+	KanbanCard({
+		session,
+		lane: "review",
+		isSelected: false,
+		onSelect,
+		onOpenLink,
+	});
+	openFromCard();
 	ui.jsx.mockClear();
 	const list = {
 		ids: [id],
@@ -234,6 +249,7 @@ test("both card surfaces use the same collected-link component", () => {
 		},
 		sessionStatus: { getSnapshot: () => status, subscribe: () => () => {} },
 		selectSession: onSelect,
+		openSessionLink: onOpenLink,
 		selectPanel: () => {},
 		searchSessions: async () => ({
 			ok: true,
@@ -256,10 +272,6 @@ test("both card surfaces use the same collected-link component", () => {
 		unpinSession: async () => {},
 		navigation: mockSplitView,
 	});
-	expect(
-		ui.jsx.mock.calls
-			.filter(([type]) => type === SessionLinks)
-			.map(([, props]) => props),
-	).toEqual([{ links, onOpenSession: onSelect }]);
+	openFromCard();
 	expect(onSelect).not.toHaveBeenCalled();
 });

@@ -48,6 +48,7 @@ export class WorkspaceReviewService extends TypertRemoteService {
 	private locationsCache = new Map<
 		string,
 		| { kind: "git"; cwd: string; repositories: string[] }
+		| { kind: "empty"; cwd: string; error: unknown }
 		| { kind: "unavailable"; cwd: string; error: unknown }
 	>();
 
@@ -87,22 +88,15 @@ export class WorkspaceReviewService extends TypertRemoteService {
 		}
 	}
 
-	private async sessionLocations(sessionId: string, signal: AbortSignal) {
+	private async sessionCwd(
+		sessionId: string,
+		signal: AbortSignal,
+	): Promise<string> {
 		const cached = this.locationsCache.get(sessionId);
 		const locations =
 			cached !== undefined ? cached : await this.locations(sessionId, signal);
 		if (locations.kind === "unavailable") throw locations.error;
-		return locations;
-	}
-
-	private assertSessionRepository(
-		locations: { repositories: string[] },
-		repository: string,
-	): void {
-		assert(
-			locations.repositories.includes(repository),
-			"Repository is not part of this session",
-		);
+		return locations.cwd;
 	}
 
 	private async directory(
@@ -110,8 +104,7 @@ export class WorkspaceReviewService extends TypertRemoteService {
 		signal: AbortSignal,
 		target: string,
 	): Promise<string> {
-		const locations = await this.sessionLocations(sessionId, signal);
-		this.assertSessionRepository(locations, target);
+		await this.sessionCwd(sessionId, signal);
 		return target;
 	}
 
@@ -120,16 +113,13 @@ export class WorkspaceReviewService extends TypertRemoteService {
 		signal: AbortSignal,
 		repository: string,
 	): Promise<string> {
-		const locations = await this.sessionLocations(sessionId, signal);
+		const sessionCwd = await this.sessionCwd(sessionId, signal);
 		let cwd =
-			repository.trim() === ""
-				? locations.cwd
-				: resolve(locations.cwd, repository);
+			repository.trim() === "" ? sessionCwd : resolve(sessionCwd, repository);
 		const info = await stat(cwd);
 		if (info.isFile()) cwd = dirname(cwd);
 		const root = await repositoryRoot(cwd, signal);
 		if (root === null) throw new Error(`No Git repository at ${cwd}`);
-		this.assertSessionRepository(locations, root);
 		return root;
 	}
 
@@ -138,6 +128,7 @@ export class WorkspaceReviewService extends TypertRemoteService {
 		signal: AbortSignal,
 	): Promise<
 		| { kind: "git"; cwd: string; repositories: string[] }
+		| { kind: "empty"; cwd: string; error: unknown }
 		| { kind: "unavailable"; cwd: string; error: unknown }
 	> {
 		const cached = this.locationsCache.get(sessionId);
@@ -251,12 +242,12 @@ export class WorkspaceReviewService extends TypertRemoteService {
 
 			let result:
 				| { kind: "git"; cwd: string; repositories: string[] }
-				| { kind: "unavailable"; cwd: string; error: unknown };
+				| { kind: "empty"; cwd: string; error: unknown };
 			if (repositories.length > 0) {
 				result = { kind: "git", cwd, repositories };
 			} else {
 				result = {
-					kind: "unavailable",
+					kind: "empty",
 					cwd,
 					error: new Error(
 						"No Git repository found in the working directory or edited files",
@@ -280,7 +271,7 @@ export class WorkspaceReviewService extends TypertRemoteService {
 	): Promise<ReviewCatalog> {
 		this.locationsCache.delete(sessionId);
 		const locations = await this.locations(sessionId, signal);
-		if (locations.kind === "unavailable")
+		if (locations.kind !== "git")
 			return {
 				kind: "unavailable",
 				cwd: locations.cwd,

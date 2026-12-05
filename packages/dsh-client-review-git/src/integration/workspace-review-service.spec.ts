@@ -686,28 +686,64 @@ test("WorkspaceReviewService resolves injected services through Cordis plugin fi
 	assert.equal(view.kind, "unavailable");
 });
 
-test("resolve accepts a file inside the Session repository and rejects a foreign one", async () => {
+test("resolve and review endpoints accept files, linked worktrees, and repositories outside the Session cwd", async () => {
 	const workspace = mkdtempSync(join(tmpdir(), "dsh-resolve-"));
 	const repository = join(workspace, "repo");
+	const worktree = join(workspace, "linked");
+	const separate = join(workspace, "separate");
+	const nonGit = join(workspace, "non-git");
 	mkdirSync(repository);
-	const git = (...args: string[]): string =>
+	mkdirSync(separate);
+	mkdirSync(nonGit);
+	const gitIn = (cwd: string, ...args: string[]): string =>
 		execFileSync("git", args, {
-			cwd: repository,
+			cwd,
 			encoding: "utf8",
 			stdio: ["pipe", "pipe", "pipe"],
 		});
-	git("init", "--initial-branch=main");
-	git("config", "user.name", "Diff Test");
-	git("config", "user.email", "diff@example.test");
+	gitIn(repository, "init", "--initial-branch=main");
+	gitIn(repository, "config", "user.name", "Diff Test");
+	gitIn(repository, "config", "user.email", "diff@example.test");
 	writeFileSync(join(repository, "initial.txt"), "initial\n");
-	git("add", ".");
-	git("commit", "-m", "Initial");
-	git("branch", "feature");
-	git("update-ref", "refs/remotes/origin/main", "HEAD");
-	git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
-	const foreign = join(workspace, "foreign");
-	mkdirSync(foreign);
-	execFileSync("git", ["init", "--initial-branch=main"], { cwd: foreign });
+	gitIn(repository, "add", ".");
+	gitIn(repository, "commit", "-m", "Initial");
+	gitIn(repository, "branch", "feature");
+	gitIn(repository, "update-ref", "refs/remotes/origin/main", "HEAD");
+	gitIn(
+		repository,
+		"symbolic-ref",
+		"refs/remotes/origin/HEAD",
+		"refs/remotes/origin/main",
+	);
+	gitIn(repository, "worktree", "add", "-b", "linked-branch", worktree);
+	writeFileSync(join(worktree, "worktree.txt"), "from worktree\n");
+	gitIn(worktree, "add", ".");
+	gitIn(
+		worktree,
+		"-c",
+		"user.name=Diff Test",
+		"-c",
+		"user.email=diff@example.test",
+		"commit",
+		"-m",
+		"Worktree change",
+	);
+
+	gitIn(separate, "init", "--initial-branch=main");
+	gitIn(separate, "config", "user.name", "Diff Test");
+	gitIn(separate, "config", "user.email", "diff@example.test");
+	writeFileSync(join(separate, "sep.txt"), "sep\n");
+	gitIn(separate, "add", ".");
+	gitIn(separate, "commit", "-m", "Initial separate");
+	gitIn(separate, "branch", "topic");
+	gitIn(separate, "update-ref", "refs/remotes/origin/main", "HEAD");
+	gitIn(
+		separate,
+		"symbolic-ref",
+		"refs/remotes/origin/HEAD",
+		"refs/remotes/origin/main",
+	);
+
 	const ctx = new Context();
 	ctx.provide("sessionController", { resolveAgent: vi.fn() });
 	mockSessionStorage(ctx, () => ({
@@ -735,14 +771,113 @@ test("resolve accepts a file inside the Session repository and rejects a foreign
 			base: { kind: "manual", ref: "refs/remotes/origin/main" },
 			revision: { kind: "all-commits" },
 		});
+
+		const worktreeScope = await service.resolve(
+			"owner",
+			{ repository: worktree, branch: "linked-branch" },
+			signal,
+		);
+		assert.deepEqual(worktreeScope, {
+			kind: "branch",
+			repository: realpathSync(worktree),
+			ref: "refs/heads/linked-branch",
+			base: { kind: "manual", ref: "refs/remotes/origin/main" },
+			revision: { kind: "all-commits" },
+		});
+		const worktreeView = await service.view(
+			"owner",
+			{ ...worktreeScope, base: worktreeScope.base.ref },
+			signal,
+		);
+		assert.equal(worktreeView.kind, "diff");
+		assert.deepEqual(
+			worktreeView.view.diffs.map((file) => file.path),
+			["worktree.txt"],
+		);
+		const worktreeCommits = await service.commits(
+			"owner",
+			worktreeScope.repository,
+			"refs/heads/linked-branch",
+			"refs/remotes/origin/main",
+			0,
+			signal,
+		);
+		assert.equal(worktreeCommits.commits.length, 1);
+
+		const separateScope = await service.resolve(
+			"owner",
+			{ repository: separate, branch: "topic" },
+			signal,
+		);
+		assert.equal(separateScope.repository, realpathSync(separate));
+
 		await assert.rejects(
 			service.resolve(
 				"owner",
-				{ repository: foreign, branch: "feature" },
+				{ repository: nonGit, branch: "feature" },
 				signal,
 			),
-			/not part of this session/,
+			/No Git repository/,
 		);
+	} finally {
+		rmSync(workspace, { recursive: true, force: true });
+	}
+});
+
+test("resolve and view work for an explicit repository even when the Session cwd is not a Git repository", async () => {
+	const workspace = realpathSync(
+		mkdtempSync(join(tmpdir(), "dsh-nongit-cwd-resolve-")),
+	);
+	const repo = join(workspace, "repo");
+	mkdirSync(repo);
+	const git = (...args: string[]): string =>
+		execFileSync("git", args, {
+			cwd: repo,
+			encoding: "utf8",
+			stdio: ["pipe", "pipe", "pipe"],
+		});
+	git("init", "--initial-branch=main");
+	git("config", "user.name", "Diff Test");
+	git("config", "user.email", "diff@example.test");
+	writeFileSync(join(repo, "file.txt"), "hello\n");
+	git("add", ".");
+	git("commit", "-m", "Initial");
+	git("checkout", "-b", "feature");
+	writeFileSync(join(repo, "file.txt"), "updated\n");
+	git("commit", "-am", "Feature");
+	git("update-ref", "refs/remotes/origin/main", "main");
+	git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+
+	const ctx = new Context();
+	ctx.provide("sessionController", { resolveAgent: vi.fn() });
+	mockSessionStorage(ctx, () => ({
+		meta: {
+			version: 4,
+			id: SessionId("owner"),
+			createdAt: 0,
+			isSeeded: false,
+			cwd: workspace,
+		},
+		events: [],
+	}));
+	const service = new WorkspaceReviewService(ctx);
+	const signal = new AbortController().signal;
+	try {
+		const catalog = await service.catalog("owner", signal);
+		assert.equal(catalog.kind, "unavailable");
+		const scope = await service.resolve(
+			"owner",
+			{ repository: repo, branch: "feature" },
+			signal,
+		);
+		assert.equal(scope.repository, repo);
+		const view = await service.view(
+			"owner",
+			{ ...scope, base: scope.base.ref },
+			signal,
+		);
+		assert.equal(view.kind, "diff");
+		assert.equal(view.view.diffs[0].path, "file.txt");
 	} finally {
 		rmSync(workspace, { recursive: true, force: true });
 	}

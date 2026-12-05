@@ -236,8 +236,9 @@ test.each(["absent", "before", "after"])(
 				expect(openSlotOverlay).toHaveBeenCalledExactlyOnceWith(
 					"owning-session",
 					"gitdiff.review",
-					"Review",
+					"Workspace Review",
 					{},
+					{ badge: "Review" },
 				);
 				overlays.set(SessionId("owning-session"), {
 					kind: "slot",

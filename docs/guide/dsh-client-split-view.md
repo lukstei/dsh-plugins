@@ -15,6 +15,7 @@ description: View sessions, files, and reviews side by side.
 
 - Shows several sessions as equal-width columns instead of one chat, each with its own header and composer.
 - Opens a Markdown file, image, text file, or related session as an overlay inside a pane, with the composer still docked below.
+- Opens `dsh://sessions/<id>` links in rendered Markdown as a session overlay, and tells agents to write session references that way.
 - Maximizes one pane to full width and restores the split.
 - Lets you reorder panes by dragging their headers.
 - Remembers open panes, focus, and overlays across reloads.
@@ -24,9 +25,9 @@ description: View sessions, files, and reviews side by side.
 
 1. Add a session to the split from the Kanban sidebar (needs [Kanban](/guide/dsh-client-kanban)), or start a new session while the split is open. The sessions show as columns.
 2. Click inside a pane to focus it. The focused pane has the highlighted header.
-3. Click a file link or a related-session link inside a pane. It opens as an overlay in that pane, with a tab row above it.
-4. Click file links inside a Markdown preview or subagent overlay to stack them on top; code previews jump to `#L...` line references.
-5. Close an overlay with the **x** in its tab row (or press `Esc` while focused) to pop back through stacked overlays.
+3. Click a file link, session link or related session inside a pane. It opens as an overlay in that pane, with a tinted tab row and a type badge (`Subagent`, `Session`, `Artifact`, or `Review`) above it.
+4. Click file or session links inside an overlay to stack them on top; code previews jump to `#L...` line references.
+5. When overlays are stacked, click **Back to previous overlay** (or press `Esc` while focused) to pop back one level, or click **Close overlay** (**x**) to close all stacked overlays.
 6. Double click a pane header to maximize it. Double click again to restore the columns.
 7. Click **Close pane** in the header to remove a session from the split. Closing the last pane returns you to the normal view.
 
@@ -42,6 +43,7 @@ description: View sessions, files, and reviews side by side.
 | Pane header | drag over a pane | The target pane shows a drop highlight |
 | Maximized pane | `Esc` | Restore the split layout. Closes an open overlay first |
 | Open this session in the native view button | click | Leave the split and show this session in the normal view. The split is kept |
+| Session link in a pane | click | Show the linked session as an overlay on that pane. Outside a pane, or without an open split, it switches to that session |
 | Subagent pill | hover | Tooltip with how many are active or finished |
 | Breadcrumb segment | hover | Tooltip with the full workspace or session title |
 
@@ -75,7 +77,13 @@ None needed; defaults work. See the [package README](https://github.com/lukstei/
 - Below 768 px wide only one pane shows. Opening a session replaces the current one and maximize is disabled.
 - Pane state is stored in the browser, not per user or host.
 - A link only opens in a pane overlay when you last clicked inside that pane. Otherwise it opens in the usual place, such as the right sidebar.
-- Model Experience: adds nothing to the agent's context.
+- Only Markdown links (`[title](dsh://sessions/<id>)` or `<dsh://sessions/<id>>`) are clickable. A bare address, inline code, tool output and your own messages stay plain text.
+- A link to a session that no longer exists shows an error message.
+- Model Experience: adds one sentence to the system prompt about writing session links.
+
+## AGENTS.md addition
+
+None needed. The plugin already adds the session link rule to the agent's system prompt.
 
 ## Install
 

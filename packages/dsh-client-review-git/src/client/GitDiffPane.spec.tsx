@@ -551,6 +551,12 @@ test("an unknown default requires a baseline while working changes remain availa
 	].find((item) => item.textContent === "origin/develop");
 	assert(item);
 	await act(async () => item.click());
+	assert.equal(container.querySelector(`.${styles.baseline}`), null);
+	assert.equal(
+		container.querySelectorAll('button[aria-label="Baseline"]').length,
+		1,
+	);
+	assert.match(container.textContent, /vsorigin\/develop|vs\s*origin\/develop/);
 	assert.deepEqual(last(vi.mocked(api.view).mock.calls).slice(0, 2), [
 		"owning-session",
 		{

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { ISessions } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
-import { act, useEffect } from "react";
+import { act, type ReactNode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -37,6 +37,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	),
 	IconCheckOutlineRegular: "IconCheckOutlineRegular",
 	IconChevronDownOutlineRegular: "IconChevronDownOutlineRegular",
+	IconChevronLeftOutlineRegular: "IconChevronLeftOutlineRegular",
 	IconCloseOutlineRegular: "IconCloseOutlineRegular",
 	IconCompareSplitOutlineRegular: "IconCompareSplitOutlineRegular",
 	IconCopyOutlineRegular: "IconCopyOutlineRegular",
@@ -48,6 +49,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	MarkdownText: "MarkdownText",
 	Menu: "Menu",
 	StateDot: "StateDot",
+	Tag: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
 	Tooltip: ({ children }: { children?: unknown }) => children,
 	writeClipboard: () => Promise.resolve(true),
 }));

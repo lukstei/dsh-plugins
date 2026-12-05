@@ -67,6 +67,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	CodeBlock: "CodeBlock",
 	IconCheckOutlineRegular: "IconCheckOutlineRegular",
 	IconChevronDownOutlineRegular: "IconChevronDownOutlineRegular",
+	IconChevronLeftOutlineRegular: "IconChevronLeftOutlineRegular",
 	IconCloseOutlineRegular: "IconCloseOutlineRegular",
 	IconCompareSplitOutlineRegular: "IconCompareSplitOutlineRegular",
 	IconDeliverDocRegular: "IconDeliverDocRegular",
@@ -75,7 +76,9 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	languageForPath: vi.fn(),
 	MarkdownText: "MarkdownText",
 	Menu: "Menu",
+	PathLabel: "PathLabel",
 	StateDot: "StateDot",
+	Tag: "Tag",
 	Tooltip: "Tooltip",
 	writeClipboard: () => Promise.resolve(true),
 }));
@@ -226,6 +229,95 @@ describe("SplitPane header double-click maximize", () => {
 		expect(identity).toEqual(["dsh-plugins"]);
 		expect(ui.renderSlot).toHaveBeenCalledWith("split.pane.status", {});
 		expect(ui.renderSlot).toHaveBeenCalledWith("split.pane.header.actions", {});
+	});
+
+	it("renders a slot badge and a back button when stacked", () => {
+		splitStore.openSession(sessionId);
+		splitStore.openSlotOverlay(
+			sessionId,
+			"split.test",
+			"main",
+			{},
+			{ badge: "Review" },
+		);
+		splitStore.openFileOverlay(
+			sessionId,
+			{
+				address: "file://session/README.md",
+				ownerSessionId: sessionId,
+				path: "README.md",
+				title: "README.md",
+			},
+			{ push: true },
+		);
+		renderPane();
+
+		const back = ui.jsx.mock.calls
+			.map(
+				([, props]) =>
+					props as {
+						"aria-label"?: string;
+						onClick: (event: { stopPropagation: () => void }) => void;
+					},
+			)
+			.find((props) => props["aria-label"] === "Back to previous overlay");
+		expect(back).toBeDefined();
+		back?.onClick({ stopPropagation: vi.fn() });
+		expect(splitStore.getOverlay(sessionId)?.kind).toBe("slot");
+		expect(splitStore.getSnapshot().overlayDepths.get(sessionId)).toBe(1);
+
+		ui.jsx.mockClear();
+		renderPane();
+		const tag = ui.jsx.mock.calls.find(([type]) => type === "Tag");
+		expect(tag?.[1]).toMatchObject({
+			tone: "info",
+			children: "Review",
+		});
+
+		splitStore.openFileOverlay(
+			sessionId,
+			{
+				address: "file://session/README.md",
+				ownerSessionId: sessionId,
+				path: "README.md",
+				title: "README.md",
+			},
+			{ push: true },
+		);
+		ui.jsx.mockClear();
+		renderPane();
+		const closeAll = ui.jsx.mock.calls
+			.map(
+				([, props]) =>
+					props as {
+						"aria-label"?: string;
+						onClick: (event: { stopPropagation: () => void }) => void;
+					},
+			)
+			.find((props) => props["aria-label"] === "Close all overlays");
+		expect(closeAll).toBeDefined();
+		closeAll?.onClick({ stopPropagation: vi.fn() });
+		expect(splitStore.getOverlay(sessionId)).toBeUndefined();
+		expect(
+			splitStore.getSnapshot().overlayDepths.get(sessionId),
+		).toBeUndefined();
+	});
+
+	it("falls back to neutral Overlay tag when slot badge is whitespace", () => {
+		splitStore.openSession(sessionId);
+		splitStore.openSlotOverlay(
+			sessionId,
+			"split.test",
+			"Inspector",
+			{},
+			{ badge: "   " },
+		);
+		renderPane();
+		const tag = ui.jsx.mock.calls.find(([type]) => type === "Tag");
+		expect(tag?.[1]).toMatchObject({
+			tone: "neutral",
+			children: "Overlay",
+		});
 	});
 
 	it("keeps an explicit close control for a slot without its provider", () => {

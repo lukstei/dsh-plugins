@@ -57,6 +57,7 @@ export interface KanbanPaneInjected {
 	) => Promise<void>;
 	readonly startPreparedTask: (id: SessionId, prompt: string) => Promise<void>;
 	readonly selectSession: (id: SessionId) => void;
+	readonly openSessionLink: (ownerId: SessionId, id: SessionId) => void;
 	readonly markDone: (id: SessionId) => Promise<void>;
 	readonly reopen: (id: SessionId) => Promise<void>;
 	readonly deleteSession: (id: SessionId) => Promise<void>;
@@ -92,6 +93,7 @@ export function KanbanPane({
 	prepareTask,
 	startPreparedTask,
 	selectSession,
+	openSessionLink,
 	markDone,
 	reopen,
 	deleteSession,
@@ -730,6 +732,7 @@ export function KanbanPane({
 							activeDragSourceLane={activeDragSourceLane}
 							getAlert={board.getAlert}
 							onSelect={selectSession}
+							onOpenLink={openSessionLink}
 							onDropSession={handleDropSession}
 							onDragStart={handleDragStart}
 							onDragEnd={handleDragEnd}
@@ -745,6 +748,7 @@ export function KanbanPane({
 							activeDragSourceLane={activeDragSourceLane}
 							getAlert={board.getAlert}
 							onSelect={selectSession}
+							onOpenLink={openSessionLink}
 							onDropSession={handleDropSession}
 							onDragStart={handleDragStart}
 							onDragEnd={handleDragEnd}
@@ -758,6 +762,7 @@ export function KanbanPane({
 							activeDragSourceLane={activeDragSourceLane}
 							getAlert={board.getAlert}
 							onSelect={selectSession}
+							onOpenLink={openSessionLink}
 							onDropSession={handleDropSession}
 							onDragStart={handleDragStart}
 							onDragEnd={handleDragEnd}
@@ -771,6 +776,7 @@ export function KanbanPane({
 							activeDragSourceLane={activeDragSourceLane}
 							getAlert={board.getAlert}
 							onSelect={selectSession}
+							onOpenLink={openSessionLink}
 							onDropSession={handleDropSession}
 							onDragStart={handleDragStart}
 							onDragEnd={handleDragEnd}

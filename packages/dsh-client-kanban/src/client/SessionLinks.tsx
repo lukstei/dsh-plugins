@@ -1,7 +1,8 @@
 import { Menu } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import { sessionLinkId } from "@lukstei/util-review-ui/session-link";
 import { useState } from "react";
-import { type KanbanRecord, sessionLinkId } from "../types.ts";
+import type { KanbanRecord } from "../types.ts";
 
 /**
  * Purpose: Show collected session links in a shared icon-triggered popover.

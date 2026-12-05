@@ -113,12 +113,14 @@ const navigation = {
 		maximizedSessionId: undefined,
 		suspended: false,
 		overlays: new Map(),
+		overlayDepths: new Map(),
 	}),
 	subscribe: () => () => {},
 	toggleSession,
 	removeSession,
 	toggleMaximize,
 	setHoveredSession: () => {},
+	openLinkedSession: () => {},
 };
 
 const renderSidebar = (wide: boolean) => {
@@ -135,6 +137,7 @@ const renderSidebar = (wide: boolean) => {
 		},
 		sessionStatus: { getSnapshot: () => status, subscribe: () => () => {} },
 		selectSession,
+		openSessionLink: () => {},
 		selectPanel: () => {},
 		searchSessions: async () => ({
 			ok: true,
@@ -301,6 +304,7 @@ describe("InFlightSidebar closed split members", () => {
 			},
 			sessionStatus: { getSnapshot: () => status, subscribe: () => () => {} },
 			selectSession,
+			openSessionLink: () => {},
 			selectPanel: () => {},
 			searchSessions: async () => ({
 				ok: true,

@@ -18,6 +18,7 @@ export interface KanbanCardProps {
 	readonly alert?: KanbanSessionAlert;
 	readonly isSelected: boolean;
 	readonly onSelect: (id: SessionId) => void;
+	readonly onOpenLink: (ownerId: SessionId, id: SessionId) => void;
 	readonly onDragStart?: (id: SessionId, lane: KanbanLane) => void;
 	readonly onDragEnd?: () => void;
 	readonly onTransition?: (
@@ -40,6 +41,7 @@ export function KanbanCard({
 	alert,
 	isSelected,
 	onSelect,
+	onOpenLink,
 	onDragStart,
 	onDragEnd,
 	onTransition,
@@ -135,7 +137,10 @@ export function KanbanCard({
 					)}
 				</div>
 				{record !== undefined && record !== null && (
-					<SessionLinks links={record.links} onOpenSession={onSelect} />
+					<SessionLinks
+						links={record.links}
+						onOpenSession={(id) => onOpenLink(session.id, id)}
+					/>
 				)}
 			</div>
 			{onTransition !== undefined && lane !== "active" && (

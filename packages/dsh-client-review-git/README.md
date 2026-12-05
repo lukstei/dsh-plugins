@@ -85,7 +85,7 @@ Used by: nothing.
 
 ### Repository discovery
 
-The session's current directory repository is always included. Further repositories come from files written or edited through the native `write`/`edit` tools (including calls via `run_code`) after the last working-directory change, with no file-count limit. Directory lookups are memoized. Refresh retries discovery. Shell edits and tools without path metadata are not discovered. A request for a repository outside this list is rejected.
+The session's current directory repository is always included in the repository picker. Further repositories come from files written or edited through the native `write`/`edit` tools (including calls via `run_code`) after the last working-directory change, with no file-count limit. Directory lookups are memoized. Refresh retries discovery. Shell edits and tools without path metadata are not discovered in the picker. Explicit repository targets (for example from `git_review_present` or linked worktrees) can resolve any readable Git repository on the host.
 
 -----
 
@@ -109,7 +109,7 @@ The session's current directory repository is always included. Further repositor
 
 On a successful `git_review_present` result the host appends a `command/run` (`git-review`, args `{ turn, callId, target }`) and a `command/done` event to the session. The client rebuilds cards from those events, so reloads and replays show the same cards. Review scope resolution is deferred to click time through `workspaceReview.resolve`. Cards render in `conversation.chat.turnTail`; the tool call row renders in `tool.call.toolview`.
 
-Shared components and schemas come from [`@lukstei/util-review-ui`](../util-review-ui/README.md). Trust boundary: every Remote call is session-scoped and `repository` must be in the session's discovered list; git and `but` run as read-only commands.
+Shared components and schemas come from [`@lukstei/util-review-ui`](../util-review-ui/README.md). Trust boundary: catalog discovery is session-scoped; review endpoints validate the session and resolve requested repositories read-only with git and `but`.
 
 Tests: unit specs beside sources; integration specs in [src/integration/](src/integration/) (`pnpm run test:integration`).
 

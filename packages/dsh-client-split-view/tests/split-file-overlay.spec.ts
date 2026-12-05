@@ -15,8 +15,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 let effectCallback: (() => void) | null = null;
+const effectCallbacks: Array<() => void> = [];
 let stateIndex = 0;
+let refIndex = 0;
 const stateSlots: unknown[] = [];
+const refSlots: Array<{ current: unknown }> = [];
 const stateSetters: Array<(val: unknown) => void> = [];
 
 vi.mock("react", () => ({
@@ -24,9 +27,16 @@ vi.mock("react", () => ({
 	createContext: () => ({ Provider: () => null }),
 	useContext: () => ({}),
 	useMemo: (factory: () => unknown) => factory(),
-	useRef: (val: unknown) => ({ current: val }),
+	useRef: (val: unknown) => {
+		const index = refIndex++;
+		if (refSlots.length <= index) {
+			refSlots[index] = { current: val };
+		}
+		return refSlots[index];
+	},
 	useState: (initial: unknown) => {
 		const index = stateIndex++;
+		if (index === 0) refIndex = 0;
 		if (stateSlots.length <= index) {
 			stateSlots[index] = initial;
 			stateSetters[index] = (val: unknown) => {
@@ -40,6 +50,7 @@ vi.mock("react", () => ({
 	},
 	useEffect: (fn: () => void) => {
 		effectCallback = fn;
+		effectCallbacks.push(fn);
 	},
 	useSyncExternalStore: (_sub: unknown, getSnapshot: () => unknown) =>
 		getSnapshot(),
@@ -70,6 +81,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	CodeBlock: "CodeBlock",
 	IconCheckOutlineRegular: "IconCheckOutlineRegular",
 	IconChevronDownOutlineRegular: "IconChevronDownOutlineRegular",
+	IconChevronLeftOutlineRegular: "IconChevronLeftOutlineRegular",
 	IconCloseOutlineRegular: "IconCloseOutlineRegular",
 	IconCompareSplitOutlineRegular: "IconCompareSplitOutlineRegular",
 	IconCopyOutlineRegular: "IconCopyOutlineRegular",
@@ -85,6 +97,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	MarkdownText: "MarkdownText",
 	Menu: "Menu",
 	StateDot: "StateDot",
+	Tag: "Tag",
 	Tooltip: "Tooltip",
 	writeClipboard: () => Promise.resolve(true),
 }));
@@ -94,7 +107,10 @@ vi.mock("../src/client/split-store.ts", () => ({
 		subscribe: () => () => {},
 		getSnapshot: () => ({
 			overlays: mocks.overlayState,
+			overlayDepths: new Map(),
 		}),
+		closeOverlay: vi.fn(),
+		clearOverlay: vi.fn(),
 		openFileOverlay: (...args: unknown[]) => mocks.openFileOverlay(...args),
 		updateFileOverlayFullPath: vi.fn(),
 		updateFileOverlayContents: vi.fn(),
@@ -118,6 +134,7 @@ vi.mock("@lukstei/util-review-ui/client/quote.ts", () => ({
 import {
 	resolveOverlayFilePath,
 	SplitOverlayContent,
+	syncLinkedLineHighlight,
 } from "../src/client/SplitPane.tsx";
 
 describe("SplitOverlayContent code file preview", () => {
@@ -135,8 +152,11 @@ describe("SplitOverlayContent code file preview", () => {
 		mocks.useSelectionQuote.mockClear();
 		mocks.overlayState.clear();
 		effectCallback = null;
+		effectCallbacks.length = 0;
 		stateIndex = 0;
+		refIndex = 0;
 		stateSlots.length = 0;
+		refSlots.length = 0;
 		stateSetters.length = 0;
 	});
 
@@ -548,5 +568,103 @@ describe("SplitOverlayContent code file preview", () => {
 			},
 			{ push: true },
 		);
+	});
+
+	it("marks and clears linked line ranges cleanly without redundant DOM writes", () => {
+		const makeRow = () => {
+			const classes = new Set<string>();
+			const add = vi.fn((cls: string) => classes.add(cls));
+			const remove = vi.fn((cls: string) => classes.delete(cls));
+			return {
+				classList: {
+					contains: (cls: string) => classes.has(cls),
+					add,
+					remove,
+				},
+			};
+		};
+		const rows = [makeRow(), makeRow(), makeRow(), makeRow(), makeRow()];
+		const container = {
+			querySelectorAll: () => rows as unknown as ArrayLike<Element>,
+		};
+
+		const first = syncLinkedLineHighlight(container, 2, 4);
+		expect(first).toBe(rows[1]);
+		expect(
+			rows.map((r) => r.classList.contains("dsh-split-linked-line")),
+		).toEqual([false, true, true, true, false]);
+
+		// Re-syncing identical range is idempotent (no redundant add/remove calls)
+		const addCallsBefore = rows[1].classList.add.mock.calls.length;
+		syncLinkedLineHighlight(container, 2, 4);
+		expect(rows[1].classList.add.mock.calls.length).toBe(addCallsBefore);
+
+		// Clearing removes highlight cleanly
+		expect(syncLinkedLineHighlight(container, undefined)).toBeUndefined();
+		expect(
+			rows.map((r) => r.classList.contains("dsh-split-linked-line")),
+		).toEqual([false, false, false, false, false]);
+	});
+
+	it("clamps auto-paging to targetLine + 200 for large linked line ranges", async () => {
+		mocks.overlayState.set(hostSessionId, {
+			kind: "file",
+			path: "src/large.ts",
+			ownerSessionId: hostSessionId,
+			address: "dsh-resource://file/session/session-host/src/large.ts",
+			title: "large.ts",
+			line: 10,
+			endLine: 500,
+		});
+
+		const readFile = vi.fn(
+			async (_sid: SessionId, _path: string, offset: number) => ({
+				ok: true as const,
+				value: {
+					text: `chunk-${offset}`,
+					lines: 100,
+					offset,
+					eof: false,
+				},
+			}),
+		);
+
+		const renderOnce = () => {
+			stateIndex = 0;
+			effectCallbacks.length = 0;
+			SplitOverlayContent({
+				sessionId: hostSessionId,
+				hostSessionId,
+				useSession: vi.fn((sel) => sel({ blank: false, openState: "open" })),
+				useConversation: vi.fn((sel) => sel({ activeTargets: new Set() })),
+				useSessions: vi.fn((sel) => sel({ byId: {} })),
+				renderFactorySlot: vi.fn(),
+				readFile: readFile as never,
+				readBytes: vi.fn() as never,
+				openNativeResource: vi.fn(),
+			} as never);
+		};
+
+		// Initial render + load effect (offset 1, nextOffset = 101)
+		renderOnce();
+		effectCallback?.();
+		await new Promise((r) => setTimeout(r, 10));
+
+		// Next render: highlight/autoload effect triggers offset 101 (nextOffset 101 <= 210)
+		renderOnce();
+		for (const fn of effectCallbacks.slice(0, -1)) fn();
+		await new Promise((r) => setTimeout(r, 10));
+
+		// Next render: highlight/autoload effect triggers offset 201 (nextOffset 201 <= 210)
+		renderOnce();
+		for (const fn of effectCallbacks.slice(0, -1)) fn();
+		await new Promise((r) => setTimeout(r, 10));
+
+		// Next render: nextOffset = 301 > 210, so auto-paging stops cleanly
+		renderOnce();
+		for (const fn of effectCallbacks.slice(0, -1)) fn();
+		await new Promise((r) => setTimeout(r, 10));
+
+		expect(readFile.mock.calls.map((c) => c[2])).toEqual([1, 101, 201]);
 	});
 });

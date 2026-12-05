@@ -129,6 +129,7 @@ const props: KanbanPaneInjected = {
 	searchResultLimit: SEARCH_RESULT_LIMIT,
 	selectPanel: () => {},
 	selectSession: () => {},
+	openSessionLink: () => {},
 	startTask: async () => {},
 	prepareTask: async () => {},
 	startPreparedTask: async () => {},

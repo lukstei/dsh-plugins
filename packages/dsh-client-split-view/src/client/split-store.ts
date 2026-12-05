@@ -12,6 +12,7 @@ import type {
 } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { ISplitView, SplitOverlay, SplitState } from "./contract.ts";
+import { normalizeLineRange } from "./file-preview.ts";
 
 export type { SplitOverlay, SplitState } from "./contract.ts";
 
@@ -77,6 +78,22 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
 	);
 }
 
+function sessionIdOf(target: SessionTarget): SessionId {
+	return typeof target === "string" ? target : target.childSessionId;
+}
+
+function normalizeOverlayBadge(badge: string | undefined): string | undefined {
+	if (badge === undefined) return undefined;
+	const trimmed = badge.trim();
+	return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/** A session link can name a deleted or foreign session; say so instead of doing nothing. */
+export function reportSessionLinkError(error: unknown): void {
+	console.error(error);
+	window.alert(error instanceof Error ? error.message : String(error));
+}
+
 export class SplitStore implements ISplitView {
 	private sessionIds: SessionId[] = [];
 	private focusedSessionId: SessionId | undefined;
@@ -102,6 +119,7 @@ export class SplitStore implements ISplitView {
 		hoveredSessionId: undefined,
 		suspended: false,
 		overlays: new Map(),
+		overlayDepths: new Map(),
 	};
 
 	subscribe = (listener: () => void): (() => void) => {
@@ -263,6 +281,14 @@ export class SplitStore implements ISplitView {
 	};
 
 	private publish = (): void => {
+		const overlayDepths = new Map<SessionId, number>();
+		for (const hostId of this.overlays.keys()) {
+			const history = this.overlayHistory.get(hostId);
+			overlayDepths.set(
+				hostId,
+				1 + (history === undefined ? 0 : history.length),
+			);
+		}
 		this.snapshot = {
 			sessionIds: [...this.sessionIds],
 			focusedSessionId: this.focusedSessionId,
@@ -270,6 +296,7 @@ export class SplitStore implements ISplitView {
 			hoveredSessionId: this.hoveredSessionId,
 			suspended: this.suspended,
 			overlays: new Map(this.overlays),
+			overlayDepths,
 		};
 		for (const listener of this.listeners) {
 			listener();
@@ -499,12 +526,13 @@ export class SplitStore implements ISplitView {
 		}
 	};
 
-	/** Layer another Session over one pane, releasing any previous overlay. */
+	/** Layer another Session over one pane, optionally pushing the active overlay onto the stack. */
 	openSessionOverlay = (
 		hostId: SessionId,
 		target: SessionTarget,
 		title: string,
 		sessions?: ISessions,
+		options?: { push?: boolean },
 	): void => {
 		let effectiveSessions = sessions;
 		if (effectiveSessions === undefined) {
@@ -513,14 +541,68 @@ export class SplitStore implements ISplitView {
 			}
 			effectiveSessions = this.sessionsProvider();
 		}
-		this.releaseOverlay(hostId);
-		this.overlays.set(hostId, {
-			kind: "session",
-			target,
-			title,
-			reference: effectiveSessions.retain(target, { source: "splitView" }),
-		});
+		// edge case: retain throws for an unknown session, so it runs before the stack changes
+		const reference = effectiveSessions.retain(target, { source: "splitView" });
+		this.makeRoomForOverlay(hostId, options?.push === true);
+		this.overlays.set(hostId, { kind: "session", target, title, reference });
 		this.emit();
+	};
+
+	/** Reveal a pane and stack the session it links to over it. */
+	openLinkedSession = (hostId: SessionId, targetId: SessionId): void => {
+		if (this.sessionsProvider === undefined) {
+			throw new Error("SplitStore: ISessions provider not configured");
+		}
+		if (!this.sessionIds.includes(hostId)) {
+			throw new Error(`SplitStore: ${hostId} is not an open pane`);
+		}
+		this.focusedSessionId = hostId;
+		this.suspended = false;
+		this.emit();
+		if (this.navCallbacks !== undefined) {
+			this.navCallbacks.selectPanel("split-view");
+		}
+		try {
+			this.stackSessionOverlay(hostId, targetId, this.sessionsProvider());
+		} catch (error) {
+			reportSessionLinkError(error);
+		}
+	};
+
+	/** Stack a session over a pane, unless the pane or its top overlay already shows it. */
+	stackSessionOverlay = (
+		hostId: SessionId,
+		target: SessionTarget,
+		sessions: ISessions,
+	): void => {
+		const targetId = sessionIdOf(target);
+		const current = this.overlays.get(hostId);
+		if (
+			targetId === hostId ||
+			(current?.kind === "session" && sessionIdOf(current.target) === targetId)
+		) {
+			return;
+		}
+		this.openSessionOverlay(
+			hostId,
+			target,
+			sessions.list.getSnapshot().byId[targetId]?.displayTitle ||
+				"Untitled Task",
+			sessions,
+			{ push: true },
+		);
+	};
+
+	private makeRoomForOverlay = (hostId: SessionId, push: boolean): void => {
+		if (!push) {
+			this.releaseOverlay(hostId);
+			return;
+		}
+		const current = this.overlays.get(hostId);
+		if (current === undefined) return;
+		const stack = this.overlayHistory.get(hostId) ?? [];
+		stack.push(current);
+		this.overlayHistory.set(hostId, stack);
 	};
 
 	setFallbackPanelId = (id: string | null): void => {
@@ -533,15 +615,21 @@ export class SplitStore implements ISplitView {
 		slotName,
 		title,
 		props,
+		options,
 	) => {
 		if (!isJsonObject(props))
 			throw new TypeError("Split overlay props must be a JSON object");
 		this.releaseOverlay(hostId);
+		const badge =
+			options !== undefined ? normalizeOverlayBadge(options.badge) : undefined;
 		// edge case: TypeScript cannot preserve a generic key/props pair when constructing the mapped union.
-		const overlay = { kind: "slot", slotName, title, props } as Extract<
-			SplitOverlay,
-			{ kind: "slot" }
-		>;
+		const overlay = {
+			kind: "slot",
+			slotName,
+			title,
+			...(badge !== undefined ? { badge } : undefined),
+			props,
+		} as Extract<SplitOverlay, { kind: "slot" }>;
 		this.overlays.set(hostId, overlay);
 		this.emit();
 	};
@@ -564,6 +652,9 @@ export class SplitStore implements ISplitView {
 						? { fullPath: overlay.fullPath }
 						: undefined),
 					...(overlay.line !== undefined ? { line: overlay.line } : undefined),
+					...(overlay.endLine !== undefined
+						? { endLine: overlay.endLine }
+						: undefined),
 				},
 			};
 		}
@@ -595,12 +686,22 @@ export class SplitStore implements ISplitView {
 			if (
 				typeof overlay.slotName !== "string" ||
 				typeof overlay.title !== "string" ||
+				(overlay.badge !== undefined && typeof overlay.badge !== "string") ||
 				!isJsonObject(overlay.props)
 			) {
 				return undefined;
 			}
-			const { hostId: _hostId, ...state } = overlay;
-			return { hostId, overlay: state };
+			const { hostId: _hostId, badge, ...state } = overlay;
+			const normalizedBadge = normalizeOverlayBadge(badge);
+			return {
+				hostId,
+				overlay: {
+					...state,
+					...(normalizedBadge !== undefined
+						? { badge: normalizedBadge }
+						: undefined),
+				},
+			};
 		}
 		if (overlay.kind === "file") {
 			const file = overlay.file;
@@ -613,12 +714,6 @@ export class SplitStore implements ISplitView {
 			) {
 				return undefined;
 			}
-			const line =
-				typeof file.line === "number" &&
-				Number.isSafeInteger(file.line) &&
-				file.line >= 1
-					? file.line
-					: undefined;
 			return {
 				hostId,
 				overlay: {
@@ -630,7 +725,7 @@ export class SplitStore implements ISplitView {
 					...(typeof file.fullPath === "string"
 						? { fullPath: file.fullPath }
 						: undefined),
-					...(line !== undefined ? { line } : undefined),
+					...normalizeLineRange(file.line, file.endLine),
 				},
 			};
 		}
@@ -668,19 +763,11 @@ export class SplitStore implements ISplitView {
 			title: string;
 			fullPath?: string;
 			line?: number;
+			endLine?: number;
 		},
 		options?: { push?: boolean },
 	): void => {
-		if (options?.push === true) {
-			const current = this.overlays.get(hostId);
-			if (current !== undefined) {
-				const stack = this.overlayHistory.get(hostId) ?? [];
-				stack.push(current);
-				this.overlayHistory.set(hostId, stack);
-			}
-		} else {
-			this.releaseOverlay(hostId);
-		}
+		this.makeRoomForOverlay(hostId, options?.push === true);
 		this.overlays.set(hostId, { kind: "file", ...file });
 		this.emit();
 	};
@@ -877,6 +964,7 @@ export class SplitStore implements ISplitView {
 			hoveredSessionId: undefined,
 			suspended: false,
 			overlays: new Map(),
+			overlayDepths: new Map(),
 		};
 		for (const listener of this.listeners) {
 			listener();

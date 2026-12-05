@@ -18,6 +18,7 @@ type FactoryOverlay = {
 		readonly kind: "slot";
 		readonly slotName: F;
 		readonly title: string;
+		readonly badge?: string;
 		readonly props: FactoryProps<F>;
 	};
 }[keyof SlotFactoryMap & string];
@@ -38,6 +39,7 @@ export type SplitOverlay =
 			readonly title: string;
 			readonly fullPath?: string;
 			readonly line?: number;
+			readonly endLine?: number;
 			/** Complete text of a text/markdown file; set only once every page has loaded. */
 			readonly contents?: string;
 	  };
@@ -50,6 +52,7 @@ export interface SplitState {
 	readonly hoveredSessionId: SessionId | undefined;
 	readonly suspended: boolean;
 	readonly overlays: ReadonlyMap<SessionId, SplitOverlay>;
+	readonly overlayDepths: ReadonlyMap<SessionId, number>;
 }
 
 export interface ISplitView {
@@ -59,6 +62,7 @@ export interface ISplitView {
 		slotName: F,
 		title: string,
 		props: NoInfer<FactoryProps<F>>,
+		options?: { badge?: string },
 	): void;
 	closeOverlay(hostId: SessionId): void;
 	readonly getSnapshot: () => SplitState;
@@ -67,6 +71,8 @@ export interface ISplitView {
 	readonly isSplitActive: () => boolean;
 	readonly toggleSession: (targetId: SessionId) => void;
 	readonly openSession: (targetId: SessionId) => void;
+	/** Reveal the open pane `hostId` and stack `targetId` over it. */
+	readonly openLinkedSession: (hostId: SessionId, targetId: SessionId) => void;
 	readonly removeSession: (targetId: SessionId) => void;
 	readonly replaceSession: (oldId: SessionId, newId: SessionId) => void;
 	readonly resetToSingle: () => void;

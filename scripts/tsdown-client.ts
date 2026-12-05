@@ -1,3 +1,5 @@
+import { isAbsolute } from "node:path";
+
 export const DSH_PLATFORM_EXTERNALS = [
 	"react",
 	"react/jsx-runtime",
@@ -47,6 +49,18 @@ export interface ClientBundleOptions {
 	codeSplitting?: boolean;
 }
 
+const isSourceOnly = (specifier: string) =>
+	specifier.startsWith("@lukstei/util-review-ui");
+
+/** Host dependency rule: everything stays external except libraries that ship TS only (no build). */
+export const HOST_DEPS = {
+	alwaysBundle: isSourceOnly,
+	neverBundle: (specifier: string) =>
+		!specifier.startsWith(".") &&
+		!isAbsolute(specifier) &&
+		!isSourceOnly(specifier),
+};
+
 export function defineClientBundleConfig(
 	options: ClientBundleOptions,
 ): Record<string, unknown>[] {
@@ -66,14 +80,12 @@ export function defineClientBundleConfig(
 			outDir: "dist",
 			format: "esm",
 			platform: "node",
-			target: "es2024",
+			target: "node24.9",
 			dts: false,
 			clean: false,
 			logLevel: "error",
 			tsconfig: "tsconfig.json",
-			deps: {
-				neverBundle: true,
-			},
+			deps: HOST_DEPS,
 			outputOptions: { entryFileNames: "index.js" },
 		};
 		configs.push(

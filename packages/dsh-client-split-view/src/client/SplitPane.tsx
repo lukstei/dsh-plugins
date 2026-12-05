@@ -15,12 +15,16 @@ import type {
 	WorkspaceFileText,
 } from "@deepseek-ai/dsh-api-workspace-files/types";
 import type { InputActions } from "@deepseek-ai/dsh-client-ui-conversation/client";
-import type { MarkdownLabels } from "@deepseek-ai/dsh-client-ui-primitives";
+import type {
+	MarkdownLabels,
+	TagTone,
+} from "@deepseek-ai/dsh-client-ui-primitives";
 import {
 	Button,
 	CodeBlock,
 	IconCheckOutlineRegular,
 	IconChevronDownOutlineRegular,
+	IconChevronLeftOutlineRegular,
 	IconCloseOutlineRegular,
 	IconCompareSplitOutlineRegular,
 	IconCopyOutlineRegular,
@@ -31,6 +35,7 @@ import {
 	MarkdownText,
 	Menu,
 	PathLabel,
+	Tag,
 	Tooltip,
 	useClipboardCopy,
 } from "@deepseek-ai/dsh-client-ui-primitives";
@@ -48,7 +53,6 @@ import {
 	isAbsoluteWorkspacePath,
 	pathPartsOf,
 	sessionFileAddress,
-	workspaceTitleOf,
 } from "@deepseek-ai/dsh-util-workspace-path";
 import {
 	createContext,
@@ -59,7 +63,11 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import { imageMimeTypeOf, previewKindOf } from "./file-preview.ts";
+import {
+	buildFileOverlay,
+	imageMimeTypeOf,
+	previewKindOf,
+} from "./file-preview.ts";
 import { SplitLayout } from "./SplitLayout.tsx";
 import { SplitPaneHeader } from "./SplitPaneHeader.tsx";
 import "./contract.ts";
@@ -266,6 +274,43 @@ function CopyContentsButton({ contents }: { contents: string | undefined }) {
 	);
 }
 
+const LINKED_LINE_CLASS = "dsh-split-linked-line";
+const MAX_LINKED_RANGE_AUTOLOAD_LINES = 200;
+
+/** Mark the 1-based line (or inclusive range) inside a CodeBlock container and return the first line element. */
+export function syncLinkedLineHighlight(
+	container:
+		| { querySelectorAll(selector: string): ArrayLike<Element> }
+		| null
+		| undefined,
+	line: number | undefined,
+	endLine?: number,
+): Element | undefined {
+	if (container === null || container === undefined) return undefined;
+	const rows = container.querySelectorAll("pre .line");
+	const hasTarget =
+		line !== undefined && Number.isSafeInteger(line) && line >= 1;
+	const start = hasTarget ? line - 1 : -1;
+	const end =
+		hasTarget &&
+		endLine !== undefined &&
+		Number.isSafeInteger(endLine) &&
+		endLine >= line
+			? endLine - 1
+			: start;
+	for (let i = 0; i < rows.length; i += 1) {
+		const row = rows[i];
+		const shouldHighlight = hasTarget && i >= start && i <= end;
+		const highlighted = row.classList.contains(LINKED_LINE_CLASS);
+		if (shouldHighlight && !highlighted) {
+			row.classList.add(LINKED_LINE_CLASS);
+		} else if (!shouldHighlight && highlighted) {
+			row.classList.remove(LINKED_LINE_CLASS);
+		}
+	}
+	return hasTarget ? rows[start] : undefined;
+}
+
 /** Inline Markdown/text/image preview for one addressed file; other formats fall back to the Sidebar. */
 function SplitFileOverlay({
 	hostSessionId,
@@ -318,63 +363,100 @@ function SplitFileOverlay({
 
 	const baseDocumentPath = overlay.fullPath ?? overlay.path;
 	const handleOpenMarkdownFile = useMemo(
-		() => (targetPath: string, options?: { line?: number }) => {
-			const resolvedPath = resolveOverlayFilePath(baseDocumentPath, targetPath);
-			const line =
-				options?.line !== undefined &&
-				Number.isSafeInteger(options.line) &&
-				options.line >= 1
-					? options.line
-					: undefined;
-			splitStore.openFileOverlay(
-				hostSessionId,
-				{
-					address: sessionFileAddress(overlay.ownerSessionId, resolvedPath),
-					ownerSessionId: overlay.ownerSessionId,
-					path: resolvedPath,
-					title: workspaceTitleOf(resolvedPath) || "File",
-					fullPath: isAbsoluteWorkspacePath(resolvedPath)
-						? resolvedPath
-						: undefined,
-					...(line !== undefined ? { line } : undefined),
-				},
-				{ push: true },
-			);
-		},
+		() =>
+			(targetPath: string, options?: { line?: number; endLine?: number }) => {
+				const resolvedPath = resolveOverlayFilePath(
+					baseDocumentPath,
+					targetPath,
+				);
+				splitStore.openFileOverlay(
+					hostSessionId,
+					buildFileOverlay({
+						address: sessionFileAddress(overlay.ownerSessionId, resolvedPath),
+						ownerSessionId: overlay.ownerSessionId,
+						path: resolvedPath,
+						line: options?.line,
+						endLine: options?.endLine,
+					}),
+					{ push: true },
+				);
+			},
 		[hostSessionId, overlay.ownerSessionId, baseDocumentPath],
 	);
 
+	const targetEnd =
+		overlay.line !== undefined
+			? Math.max(overlay.line, overlay.endLine ?? overlay.line)
+			: undefined;
 	const targetKey =
 		overlay.line !== undefined
-			? `${overlay.address}:${overlay.line}`
+			? `${overlay.address}:${overlay.line}:${targetEnd}`
 			: undefined;
 	useEffect(() => {
-		if (targetKey === undefined) {
-			scrolledTargetRef.current = undefined;
-			return;
-		}
+		const container = codeContentRef.current;
+		const targetLine = overlay.line;
 		if (
+			targetKey === undefined ||
 			state.status !== "text" ||
 			state.address !== overlay.address ||
-			overlay.line === undefined
+			targetLine === undefined
 		) {
+			if (targetKey === undefined) scrolledTargetRef.current = undefined;
+			syncLinkedLineHighlight(container, undefined);
 			return;
 		}
-		if (state.nextOffset !== undefined && overlay.line >= state.nextOffset) {
+		// edge case: cap auto-paging for large #L ranges so jumping to a deep anchor stays responsive
+		const loadUntilLine =
+			overlay.endLine !== undefined
+				? Math.min(
+						overlay.endLine,
+						targetLine + MAX_LINKED_RANGE_AUTOLOAD_LINES,
+					)
+				: targetLine;
+		const row = syncLinkedLineHighlight(container, targetLine, overlay.endLine);
+		if (state.nextOffset !== undefined && loadUntilLine >= state.nextOffset) {
 			if (!loadingMore) {
 				void loadMoreRef.current();
 			}
-			return;
 		}
-		if (scrolledTargetRef.current === targetKey) return;
-		const row = codeContentRef.current
-			?.querySelectorAll("pre .line")
-			.item(overlay.line - 1);
-		if (row !== null && row !== undefined) {
+		if (
+			row !== undefined &&
+			scrolledTargetRef.current !== targetKey &&
+			(state.nextOffset === undefined || targetLine < state.nextOffset)
+		) {
 			row.scrollIntoView({ block: "center" });
 			scrolledTargetRef.current = targetKey;
 		}
-	}, [targetKey, overlay.address, overlay.line, state, loadingMore]);
+		if (container === null || typeof MutationObserver === "undefined") {
+			return;
+		}
+		const observer = new MutationObserver(() => {
+			const updatedRow = syncLinkedLineHighlight(
+				container,
+				targetLine,
+				overlay.endLine,
+			);
+			if (
+				updatedRow !== undefined &&
+				scrolledTargetRef.current !== targetKey &&
+				(state.nextOffset === undefined || targetLine < state.nextOffset)
+			) {
+				updatedRow.scrollIntoView({ block: "center" });
+				scrolledTargetRef.current = targetKey;
+			}
+		});
+		observer.observe(container, { childList: true, subtree: true });
+		return () => {
+			observer.disconnect();
+		};
+	}, [
+		targetKey,
+		overlay.address,
+		overlay.line,
+		overlay.endLine,
+		state,
+		loadingMore,
+	]);
 
 	const handleQuote = (e: React.SyntheticEvent) => {
 		e.preventDefault();
@@ -714,6 +796,51 @@ const SPLIT_OVERLAY_CONVERSATION_OPTIONS = {
  * - Inputs: Standard session props, renderSlot/renderFactorySlot, and SessionProvider.
  * - Outputs: Embedded conversation content or the pane overlay with its tab row.
  */
+function resolveOverlayChrome(
+	overlay: SplitOverlay,
+	targetSession: SessionSummary | undefined,
+): {
+	kind: "subagent" | "session" | "file" | "slot";
+	badgeLabel: string;
+	badgeTone: TagTone;
+	title: string;
+} {
+	if (overlay.kind === "session") {
+		const isSubagent =
+			targetSession !== undefined && targetSession.origin === "subagent";
+		if (isSubagent) {
+			return {
+				kind: "subagent",
+				badgeLabel: "Subagent",
+				badgeTone: "warning",
+				title: overlay.title,
+			};
+		}
+		return {
+			kind: "session",
+			badgeLabel: "Session",
+			badgeTone: "info",
+			title: overlay.title,
+		};
+	}
+	if (overlay.kind === "file") {
+		return {
+			kind: "file",
+			badgeLabel: "File",
+			badgeTone: "neutral",
+			title: overlay.title,
+		};
+	}
+	const badgeLabel = overlay.badge !== undefined ? overlay.badge.trim() : "";
+	const hasCustomBadge = badgeLabel.length > 0;
+	return {
+		kind: "slot",
+		badgeLabel: hasCustomBadge ? badgeLabel : "Overlay",
+		badgeTone: hasCustomBadge ? "info" : "neutral",
+		title: overlay.title,
+	};
+}
+
 export function SplitPaneContent({
 	sessionId,
 	useSession,
@@ -742,6 +869,8 @@ export function SplitPaneContent({
 		splitStore.getSnapshot,
 	);
 	const overlay = state.overlays.get(sessionId);
+	const rawOverlayDepth = state.overlayDepths.get(sessionId);
+	const overlayDepth = rawOverlayDepth !== undefined ? rawOverlayDepth : 0;
 	const isFocused = state.focusedSessionId === sessionId;
 	const isMaximized = state.maximizedSessionId === sessionId;
 	const isHovered = state.hoveredSessionId === sessionId;
@@ -799,6 +928,22 @@ export function SplitPaneContent({
 		isAncestryEqual,
 	);
 	const currentSummary = useSessions((s) => s.byId[sessionId]);
+	const overlayTargetId =
+		overlay !== undefined && overlay.kind === "session"
+			? typeof overlay.target === "string"
+				? overlay.target
+				: overlay.target.childSessionId
+			: undefined;
+	const overlayTargetSummary = useSessions((s) =>
+		overlayTargetId !== undefined ? s.byId[overlayTargetId] : undefined,
+	);
+	const overlayChrome =
+		overlay !== undefined
+			? resolveOverlayChrome(overlay, overlayTargetSummary)
+			: undefined;
+	const isSubagentPane =
+		(currentSummary !== undefined && currentSummary.origin === "subagent") ||
+		(overlayChrome !== undefined && overlayChrome.kind === "subagent");
 	const displayTitle = currentSummary?.displayTitle || "Untitled Task";
 	const subagents = useSessions(
 		(s) =>
@@ -863,7 +1008,10 @@ export function SplitPaneContent({
 
 	return (
 		<div
-			className={`dsh-split-pane-wrapper ${isDragOver ? "is-drag-over" : ""} ${isHovered ? "is-hovered" : ""} ${currentSummary?.origin === "subagent" || overlay?.kind === "session" ? "is-subagent" : ""}`}
+			className={`dsh-split-pane-wrapper ${isDragOver ? "is-drag-over" : ""} ${isHovered ? "is-hovered" : ""} ${isSubagentPane ? "is-subagent" : ""} ${overlay !== undefined ? "has-overlay" : ""}`}
+			data-overlay-kind={
+				overlayChrome !== undefined ? overlayChrome.kind : undefined
+			}
 			onDragOver={(event) => {
 				if (
 					!Array.from(event.dataTransfer.types).includes(
@@ -1014,7 +1162,7 @@ export function SplitPaneContent({
 							splitStore.openSessionOverlay(
 								sessionId,
 								id as SessionId,
-								`Subagent: ${targetTitle}`,
+								targetTitle,
 							);
 						}}
 						items={subagents.map((item) => {
@@ -1064,34 +1212,68 @@ export function SplitPaneContent({
 					/>
 				)}
 			</SplitPaneHeader>
-			{overlay !== undefined && (
+			{overlay !== undefined && overlayChrome !== undefined && (
 				<div className="dsh-split-overlay-tab">
+					{overlayDepth > 1 && (
+						<Tooltip label={`Back (${overlayDepth - 1} previous)`} portal>
+							<button
+								type="button"
+								className="dsh-split-overlay-back"
+								aria-label="Back to previous overlay"
+								onClick={(event) => {
+									event.stopPropagation();
+									splitStore.closeOverlay(sessionId);
+								}}
+							>
+								<IconChevronLeftOutlineRegular size={14} />
+							</button>
+						</Tooltip>
+					)}
+					<Tag
+						tone={overlayChrome.badgeTone}
+						className="dsh-split-overlay-badge"
+					>
+						{overlayChrome.badgeLabel}
+					</Tag>
 					{overlay.kind === "file" ? (
 						<PathLabel
 							path={overlay.fullPath ?? overlay.path}
 							className="dsh-split-overlay-tab-path"
 						/>
 					) : (
-						<span className="dsh-split-overlay-tab-title" title={overlay.title}>
-							{overlay.title}
+						<span
+							className="dsh-split-overlay-tab-title"
+							title={overlayChrome.title}
+						>
+							{overlayChrome.title}
 						</span>
 					)}
 					{overlay.kind === "file" &&
 						previewKindOf(overlay.path) !== "image" && (
 							<CopyContentsButton contents={overlay.contents} />
 						)}
-					<button
-						type="button"
-						className="dsh-split-overlay-close"
-						title="Close"
-						aria-label="Close overlay"
-						onClick={(event) => {
-							event.stopPropagation();
-							splitStore.closeOverlay(sessionId);
-						}}
+					<Tooltip
+						label={overlayDepth > 1 ? "Close all overlays" : "Close"}
+						portal
 					>
-						<IconCloseOutlineRegular size={14} />
-					</button>
+						<button
+							type="button"
+							className="dsh-split-overlay-close"
+							aria-label={
+								overlayDepth > 1 ? "Close all overlays" : "Close overlay"
+							}
+							onClick={(event) => {
+								event.stopPropagation();
+								if (overlayDepth > 1) {
+									splitStore.clearOverlay(sessionId);
+								} else {
+									splitStore.closeOverlay(sessionId);
+								}
+							}}
+						>
+							<IconCloseOutlineRegular size={14} />
+						</button>
+					</Tooltip>
 				</div>
 			)}
 			<div className="dsh-split-pane-body" data-phase={phase}>

@@ -139,6 +139,7 @@ test.each([
 			searchResultLimit: 20,
 			selectPanel: () => {},
 			selectSession: () => {},
+			openSessionLink: () => {},
 			startTask: async () => {},
 			prepareTask: async () => {},
 			deleteSession: async () => {},
@@ -189,6 +190,7 @@ test.each([
 			lane: source,
 			isSelected: false,
 			onSelect: props.selectSession,
+			onOpenLink: props.openSessionLink,
 			onTransition,
 		});
 		const actions = ui.jsx.mock.calls

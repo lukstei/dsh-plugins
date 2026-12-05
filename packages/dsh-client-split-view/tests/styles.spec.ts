@@ -32,6 +32,34 @@ describe("registerSplitStyles", () => {
 		expect(current).toContain("max-width: 100%");
 	});
 
+	it("highlights the subwindow title bar, badge, and header hierarchy", () => {
+		const dimmedCrumb = ruleBody(
+			"\\.dsh-split-pane-wrapper\\.has-overlay \\.dsh-split-pane-header \\.dsh-split-crumb\\.is-current",
+		);
+		expect(dimmedCrumb).toContain("font-weight: 400");
+		expect(dimmedCrumb).toContain("color: var(--dsw-alias-label-tertiary)");
+
+		const overlayTab = ruleBody("\\.dsh-split-overlay-tab");
+		expect(overlayTab).toContain("position: relative");
+		expect(overlayTab).toContain("z-index: 11");
+		expect(overlayTab).toContain(
+			"background: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, var(--dsw-alias-bg-base))",
+		);
+		expect(overlayTab).toContain(
+			"border-top: 0.5px solid var(--dsw-alias-border-l2)",
+		);
+
+		const subagentTab = ruleBody(
+			'\\.dsh-split-pane-wrapper\\[data-overlay-kind="subagent"\\] \\.dsh-split-overlay-tab',
+		);
+		expect(subagentTab).toContain("var(--dsw-alias-state-warn-primary)");
+
+		const sessionTab = ruleBody(
+			'\\.dsh-split-pane-wrapper\\[data-overlay-kind="session"\\] \\.dsh-split-overlay-tab',
+		);
+		expect(sessionTab).toContain("var(--dsw-alias-state-business-primary)");
+	});
+
 	it("recolours the send button in subagent panes", () => {
 		const body = ruleBody("\\.dsh-split-pane-wrapper\\.is-subagent");
 		expect(body).toContain(
@@ -131,6 +159,32 @@ describe("registerSplitStyles", () => {
 			expect(style.textContent).toContain("margin-left: 0 !important");
 			expect(style.textContent).toContain(".dsh-split-file-markdown");
 			expect(style.textContent).toContain(".dsh-split-file-code");
+			const preRule = ruleBody(
+				"\\.dsh-split-file-code \\.md-code-block\\[data-line-numbers\\] pre",
+			);
+			expect(preRule).toContain("padding: 6px 0 20px");
+			const lineRule = ruleBody(
+				"\\.dsh-split-file-code \\.md-code-block\\[data-line-numbers\\] pre code > \\.line",
+			);
+			expect(lineRule).toContain(
+				"padding-inline: calc(var(--dsl-code-block-line-number-width) + 34px) 22px",
+			);
+			const gutterRule = ruleBody(
+				"\\.dsh-split-file-code \\.md-code-block\\[data-line-numbers\\] pre code > \\.line::before",
+			);
+			expect(gutterRule).toContain("inset-inline-start: 22px");
+			expect(style.textContent).toContain(
+				".dsh-split-file-code pre code > .line.dsh-split-linked-line",
+			);
+			const linkedLine = ruleBody(
+				"\\.dsh-split-file-code pre code > \\.line\\.dsh-split-linked-line",
+			);
+			expect(linkedLine).toContain(
+				"background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 9%, transparent)",
+			);
+			expect(linkedLine).toContain(
+				"box-shadow: inset 2px 0 0 color-mix(in srgb, var(--dsw-alias-state-warn-primary) 45%, transparent)",
+			);
 			expect(style.textContent).toContain("max-width: 860px");
 			expect(style.textContent).toContain(".dsh-split-subagent-pill.is-active");
 			expect(style.textContent).toContain(".dsh-split-subagent-menu-item");

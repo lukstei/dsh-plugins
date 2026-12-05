@@ -18,7 +18,7 @@ description: "See only the sessions that need you: running ones and ones waiting
 - Lets you drag a stopped card to another lane, put it on hold, mark it done, reopen it, pin it, or remove it from the board.
 - Lets you prepare a task with a prompt now and start it later.
 - Searches the message text of the sessions on the board, ordered newest-first, with matching message excerpts and a read-only preview for the focused session.
-- Collects links (tickets, pull requests, other sessions) per session, which you open from the link icon on the sidebar row or on the card.
+- Collects links (tickets, pull requests, other sessions) per session, which you open from the link icon on the sidebar row or on the card. With [Split view](/guide/dsh-client-split-view), a session link opens the card's session and shows the linked one as an overlay on it.
 
 ## How to use
 
@@ -45,6 +45,7 @@ description: "See only the sessions that need you: running ones and ones waiting
 | Session row | double click | With split view: maximizes the pane, or restores the split layout if already maximized. Without split view: nothing extra |
 | Session row | Cmd/Ctrl + click | With split view: adds the session to the split or removes it from it. Without split view: opens the session |
 | Session row | hover | With split view and the session in a pane: highlights that pane |
+| Session row or card, link icon | click a session link | Switches to the linked session. With split view: opens the row's or card's session like a click on it, then shows the linked session as an overlay on that pane |
 | Session row, slot at the left | hover | Shows a close button for sessions in a split pane. The slot holds the status dot |
 
 :::

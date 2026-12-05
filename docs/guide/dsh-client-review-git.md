@@ -74,7 +74,7 @@ None needed; defaults work. See the [package README](https://github.com/lukstei/
 ## Good to know
 
 - Branches with no commit in the last 7 days are not listed, and `gitbutler/workspace`, `gitbutler/target`, and `main` are hidden from the list when GitButler is detected.
-- Repositories come from the working directory and from files the agent wrote or edited with its file tools. Shell edits are not detected.
+- The sidebar repository list comes from the working directory and from files the agent wrote or edited with its file tools (shell edits are not added to the list, though review cards can open any repository path the agent presents).
 - Binary files, non-UTF-8 files, and unresolved conflicts show a notice instead of a diff.
 - Model Experience: adds the `git_review_present` tool and one short result line per call.
 

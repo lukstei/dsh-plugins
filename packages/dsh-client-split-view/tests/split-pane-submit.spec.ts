@@ -72,6 +72,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	CodeBlock: "CodeBlock",
 	IconCheckOutlineRegular: "IconCheckOutlineRegular",
 	IconChevronDownOutlineRegular: "IconChevronDownOutlineRegular",
+	IconChevronLeftOutlineRegular: "IconChevronLeftOutlineRegular",
 	IconCloseOutlineRegular: "IconCloseOutlineRegular",
 	IconCompareSplitOutlineRegular: "IconCompareSplitOutlineRegular",
 	IconCopyOutlineRegular: "IconCopyOutlineRegular",
@@ -85,6 +86,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	Menu: "Menu",
 	PathLabel: "PathLabel",
 	StateDot: "StateDot",
+	Tag: "Tag",
 	Tooltip: "Tooltip",
 	writeClipboard: () => Promise.resolve(true),
 }));

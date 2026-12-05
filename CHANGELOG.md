@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.2.2-rc.5.21 - 2026-12-05
+
+- **@lukstei/dsh-client-kanban**
+  - A session link in a card's or row's link list opens that session. With Split View, the card's session opens first and the linked session appears as an overlay on its pane.
+- **@lukstei/dsh-client-review-git**
+  - The review toolbar is reorganized. Repository, branch, commit and baseline sit on one line separated by `/` and `·`, the baseline is labelled **vs**, and the refresh button sits at the end of the toolbar.
+  - Review cards can open any repository the agent presents, not only the ones listed in the sidebar.
+- **@lukstei/dsh-client-split-view**
+  - Session links (`dsh://sessions/<id>`) in rendered Markdown open the session as an overlay on the pane. Bare addresses and code stay plain text.
+  - The agent is told to write session references as these links.
+  - Overlay tabs show a badge: **Session**, **Subagent** or **File**, or a label such as **Artifact** or **Review**.
+  - A back button returns one overlay level. The close button closes the whole stack when overlays are stacked.
+  - File links with a line range (`#L12-L34` or `:12-34`) highlight the whole range in the preview.
+
 ## v0.2.2-rc.5.20 - 2026-12-04
 
 - **@lukstei/dsh-session-handoff**

@@ -71,6 +71,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	Button: "Button",
 	CodeBlock: "CodeBlock",
 	IconChevronDownOutlineRegular: "IconChevronDownOutlineRegular",
+	IconChevronLeftOutlineRegular: "IconChevronLeftOutlineRegular",
 	IconCloseOutlineRegular: "IconCloseOutlineRegular",
 	IconCompareSplitOutlineRegular: "IconCompareSplitOutlineRegular",
 	IconDeliverDocRegular: "IconDeliverDocRegular",
@@ -81,6 +82,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	Menu: "Menu",
 	PathLabel: "PathLabel",
 	StateDot: "StateDot",
+	Tag: "Tag",
 	Tooltip: "Tooltip",
 }));
 
@@ -301,21 +303,52 @@ describe("SplitPane Subagent Indicator and Dropdown", () => {
 		expect(overlaySpy).toHaveBeenCalledWith(
 			parentId,
 			"sub-2",
-			"Subagent: Analyzer Subagent",
+			"Analyzer Subagent",
 		);
 	});
 
-	it("renders 'Subagent: <title>' in the overlay tab for session overlays", () => {
+	it("renders a Subagent badge in the overlay tab for subagent overlays", () => {
+		ui.sessionsState.byId = {
+			[parentId]: createSummary({
+				id: parentId,
+				displayTitle: "Parent Task",
+			}),
+			"sub-2": subagent2,
+		};
 		splitStore.openSessionOverlay(
 			parentId,
 			"sub-2" as SessionId,
-			"Subagent: Analyzer Subagent",
+			"Analyzer Subagent",
 			// type-safe: minimal ISessions stub providing only the retain() method required by openSessionOverlay
 			{
 				retain: vi.fn(() => ({ release: vi.fn() })),
 			} as unknown as ISessions,
 		);
 		renderPane();
+
+		const wrapperCall = ui.jsx.mock.calls.find(
+			([type, props]) =>
+				type === "div" &&
+				typeof (props as { className?: string })?.className === "string" &&
+				(props as { className: string }).className.includes(
+					"dsh-split-pane-wrapper",
+				),
+		);
+		expect(wrapperCall?.[1]).toMatchObject({
+			"data-overlay-kind": "subagent",
+		});
+		expect(
+			(wrapperCall as [unknown, { className: string }])[1].className,
+		).toContain("is-subagent");
+		expect(
+			(wrapperCall as [unknown, { className: string }])[1].className,
+		).toContain("has-overlay");
+
+		const tagCall = ui.jsx.mock.calls.find(([type]) => type === "Tag");
+		expect(tagCall?.[1]).toMatchObject({
+			tone: "warning",
+			children: "Subagent",
+		});
 
 		const tabTitleCall = ui.jsx.mock.calls.find(
 			([type, props]) =>
@@ -325,15 +358,25 @@ describe("SplitPane Subagent Indicator and Dropdown", () => {
 		);
 		expect(tabTitleCall).toBeDefined();
 		expect((tabTitleCall?.[1] as { children?: unknown })?.children).toBe(
-			"Subagent: Analyzer Subagent",
+			"Analyzer Subagent",
 		);
 	});
 
-	it("renders regular session title without 'Subagent:' prefix for non-subagent session overlays", () => {
+	it("renders regular session title without 'Subagent:' prefix for non-subagent session overlays, even if title starts with 'Subagent: '", () => {
+		ui.sessionsState.byId = {
+			[parentId]: createSummary({
+				id: parentId,
+				displayTitle: "Parent Task",
+			}),
+			"task-99": createSummary({
+				id: "task-99" as SessionId,
+				displayTitle: "Subagent: Design Document Review",
+			}),
+		};
 		splitStore.openSessionOverlay(
 			parentId,
 			"task-99" as SessionId,
-			"Design Document Review",
+			"Subagent: Design Document Review",
 			// type-safe: minimal ISessions stub providing only the retain() method required by openSessionOverlay
 			{
 				retain: vi.fn(() => ({ release: vi.fn() })),
@@ -349,8 +392,29 @@ describe("SplitPane Subagent Indicator and Dropdown", () => {
 		);
 		expect(tabTitleCall).toBeDefined();
 		expect((tabTitleCall?.[1] as { children?: unknown })?.children).toBe(
-			"Design Document Review",
+			"Subagent: Design Document Review",
 		);
+
+		const tagCall = ui.jsx.mock.calls.find(([type]) => type === "Tag");
+		expect(tagCall?.[1]).toMatchObject({
+			tone: "info",
+			children: "Session",
+		});
+
+		const wrapperCall = ui.jsx.mock.calls.find(
+			([type, props]) =>
+				type === "div" &&
+				typeof (props as { className?: string })?.className === "string" &&
+				(props as { className: string }).className.includes(
+					"dsh-split-pane-wrapper",
+				),
+		);
+		expect(wrapperCall?.[1]).toMatchObject({
+			"data-overlay-kind": "session",
+		});
+		expect(
+			(wrapperCall as [unknown, { className: string }])[1].className,
+		).not.toContain("is-subagent");
 	});
 
 	it("renders 'Subagent: <title>' in ancestry crumbs for subagents", () => {

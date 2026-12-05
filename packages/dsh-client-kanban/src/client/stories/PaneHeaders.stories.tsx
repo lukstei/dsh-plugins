@@ -87,6 +87,7 @@ export const HeaderLayout: Story = () => {
 			suspended: false,
 			hoveredSessionId: undefined,
 			overlays: new Map(),
+			overlayDepths: new Map(),
 		}),
 		[ids, focused, maximized],
 	);
@@ -148,6 +149,7 @@ export const HeaderLayout: Story = () => {
 		removeSession: () => {},
 		replaceSession: () => {},
 		setHoveredSession: () => {},
+		openLinkedSession: () => {},
 		resetToSingle: () => {},
 		suspend: () => {},
 		resume: () => {},
@@ -157,6 +159,7 @@ export const HeaderLayout: Story = () => {
 	const actions = {
 		selectPanel: () => {},
 		selectSession: select,
+		openSessionLink: () => {},
 		searchSessions: async () => ({
 			ok: true as const,
 			value: { items: [], hasMore: false },

@@ -15,6 +15,7 @@ The most used controls. The full tables are in each plugin's "Controls & gesture
 | Kanban sidebar session row | Cmd/Ctrl + click | Add the session to the split or remove it | [kanban](/guide/dsh-client-kanban) |
 | Split view pane header | double click | Toggle full screen for the pane | [split view](/guide/dsh-client-split-view) |
 | Split view pane header | drag onto another pane | Reorder panes | [split view](/guide/dsh-client-split-view) |
+| Split view session link | click | Show the linked session as an overlay on the pane | [split view](/guide/dsh-client-split-view) |
 | Split view overlay | `Esc` | Close the overlay | [split view](/guide/dsh-client-split-view) |
 | Handoff gauge beside send | click | Run `/handoff` on the same model | [handoff](/guide/dsh-session-handoff) |
 | Composer | `/wf <file>` | Run a YAML workflow | [workflow](/guide/dsh-yaml-workflow) |

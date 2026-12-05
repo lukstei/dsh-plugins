@@ -136,6 +136,7 @@ export const FullBoard: Story = () => {
 				selectPanel={() => {}}
 				selectSession={(id) => setSelectedSessionId(id)}
 				startTask={async () => {}}
+				openSessionLink={() => {}}
 				prepareTask={async () => {}}
 				startPreparedTask={async () => {}}
 				markDone={async () => {}}

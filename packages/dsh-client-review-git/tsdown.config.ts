@@ -1,9 +1,11 @@
-import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { paneCss } from "@lukstei/util-review-ui/pane-css";
 import { defineConfig } from "tsdown";
 import ts from "typescript-transpile";
-import { defineClientBundleConfig } from "../../scripts/tsdown-client.ts";
+import {
+	defineClientBundleConfig,
+	HOST_DEPS,
+} from "../../scripts/tsdown-client.ts";
 
 const pluginId = "@lukstei/dsh-client-review-git";
 
@@ -21,15 +23,7 @@ export default defineConfig(
 			target: "es2022",
 			dts: false,
 			clean: false,
-			// util-review-ui ships TS only (no build), so inline it into the host bundle
-			deps: {
-				alwaysBundle: (specifier: string) =>
-					specifier.startsWith("@lukstei/util-review-ui"),
-				neverBundle: (specifier: string) =>
-					!specifier.startsWith(".") &&
-					!isAbsolute(specifier) &&
-					!specifier.startsWith("@lukstei/util-review-ui"),
-			},
+			deps: HOST_DEPS,
 			outputOptions: { entryFileNames: "host.js" },
 			plugins: [
 				{

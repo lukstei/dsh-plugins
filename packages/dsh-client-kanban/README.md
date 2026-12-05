@@ -72,6 +72,8 @@ Server-side and client-side entries.
 | `faviconBadge` | Optional | [`@lukstei/dsh-client-favicon`](../dsh-client-favicon/README.md) | Nested plugin stays pending. Review count is not shown in the favicon. |
 | `appBadge` | Optional | [`@lukstei/dsh-client-notify`](../dsh-client-notify/README.md) | Nested plugin stays pending. Recent-review count is not set on the app icon. |
 
+Code import (no mount): [`@lukstei/util-review-ui`](../util-review-ui/README.md) (`session-link`), inlined into the host and client builds.
+
 Type-only imports of the sibling client contracts (`split-view`, `favicon`, `notify`) exist for typing; they do not mount anything.
 
 Used by: nothing.
@@ -113,7 +115,7 @@ The agent saves links with `kanban_add_link`:
 
 - Only absolute `http(s)` URLs, `dsh://sessions/{id}` URLs (opened in the app instead of a browser tab) and non-empty labels are accepted. One call saves one link to the caller's session. The same URL again updates its label and priority.
 - Lower `priority` sorts first (default `0`). Ties keep collection order.
-- The link icon on a card or in-flight row opens the list; a row opens its URL in a new tab. Sessions without links show no icon.
+- The link icon on a card or in-flight row opens the list; a web link opens in a new tab. A session link opens the session; with Split View it opens the owning session like a card click, then stacks the linked one over its pane (`splitView.openLinkedSession`). Sessions without links show no icon.
 - Links are stored in `/kanban` command events, so they reload with the session. Adding a link does not change the lane or enroll an unmanaged session. Deleted tasks reject links.
 
 ### Optional integrations

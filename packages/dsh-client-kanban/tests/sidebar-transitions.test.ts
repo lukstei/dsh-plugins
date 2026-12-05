@@ -7,6 +7,7 @@ const mockSplitView = {
 		hoveredSessionId: undefined,
 		suspended: false,
 		overlays: new Map(),
+		overlayDepths: new Map(),
 	}),
 	subscribe: () => () => {},
 	isSuspended: () => false,
@@ -15,6 +16,7 @@ const mockSplitView = {
 	openSession: () => {},
 	removeSession: () => {},
 	setHoveredSession: () => {},
+	openLinkedSession: () => {},
 	resetToSingle: () => {},
 	suspend: () => {},
 	resume: () => {},
@@ -123,6 +125,7 @@ describe("InFlightSidebar transition buttons", () => {
 			},
 			sessionStatus: { getSnapshot: () => status, subscribe: () => () => {} },
 			selectSession,
+			openSessionLink: () => {},
 			selectPanel: () => {},
 			searchSessions: async () => ({
 				ok: true,
@@ -157,6 +160,7 @@ describe("InFlightSidebar transition buttons", () => {
 				hoveredSessionId: undefined,
 				suspended: false,
 				overlays: new Map(),
+				overlayDepths: new Map(),
 			};
 			vi.spyOn(mockSplitView, "getSnapshot").mockImplementation(() => snapshot);
 			const current = () =>

@@ -123,12 +123,14 @@ describe("InFlightSidebar fullscreen activation and toggle", () => {
 				hoveredSessionId: undefined,
 				suspended,
 				overlays: new Map(),
+				overlayDepths: new Map(),
 			}),
 			subscribe: () => () => {},
 			toggleSession,
 			removeSession,
 			toggleMaximize,
 			setHoveredSession,
+			openLinkedSession: () => {},
 		};
 
 		return InFlightSidebar({
@@ -141,6 +143,7 @@ describe("InFlightSidebar fullscreen activation and toggle", () => {
 			},
 			sessionStatus: { getSnapshot: () => status, subscribe: () => () => {} },
 			selectSession,
+			openSessionLink: () => {},
 			selectPanel: () => {},
 			searchSessions: async () => ({
 				ok: true,

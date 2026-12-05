@@ -33,6 +33,7 @@ test("focusSession appends to an existing split without replacing membership", (
 			removeSession: () => {},
 			startTask: () => {},
 			setHoveredSession: () => {},
+			openLinkedSession: () => {},
 		},
 		() => () => {},
 	);
@@ -85,6 +86,7 @@ test("maximizeSession adds a maximized pane and keeps an already maximized pane"
 			removeSession: () => {},
 			startTask: () => {},
 			setHoveredSession: () => {},
+			openLinkedSession: () => {},
 		},
 		() => () => {},
 	);
@@ -145,6 +147,7 @@ test("late integration updates membership and disposal restores native navigatio
 			removeSession: remove,
 			toggleMaximize: toggle,
 			setHoveredSession: hover,
+			openLinkedSession: () => {},
 		},
 		(cb) => {
 			update = cb;

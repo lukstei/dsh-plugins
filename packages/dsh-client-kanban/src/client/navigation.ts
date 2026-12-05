@@ -22,6 +22,7 @@ export function createNavigation(open: (id: SessionId) => void) {
 	const base = {
 		getSnapshot: () => empty,
 		openSession: open,
+		openLinkedSession: (_ownerId: SessionId, id: SessionId) => open(id),
 		toggleSession: open,
 		removeSession: (_id: SessionId) => {},
 		startTask: open,
@@ -68,6 +69,8 @@ export function createNavigation(open: (id: SessionId) => void) {
 			};
 		},
 		openSession: (id: SessionId) => current.openSession(id),
+		openLinkedSession: (ownerId: SessionId, id: SessionId) =>
+			current.openLinkedSession(ownerId, id),
 		focusSession,
 		maximizeSession,
 		toggleSession,

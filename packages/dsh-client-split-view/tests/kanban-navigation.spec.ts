@@ -31,6 +31,7 @@ beforeEach(() => {
 			toggleMaximize: split.toggleMaximize,
 			removeSession: split.removeSession,
 			setHoveredSession: split.setHoveredSession,
+			openLinkedSession: () => {},
 			startTask: (id) =>
 				split.isSplitActive() ? split.toggleSession(id) : split.openSession(id),
 		},

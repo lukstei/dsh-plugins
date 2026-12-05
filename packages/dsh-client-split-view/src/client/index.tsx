@@ -5,11 +5,14 @@ import type { SessionTarget } from "@deepseek-ai/dsh-api-session-controller/clie
 import type {} from "@deepseek-ai/dsh-api-workspace-files/remote";
 import { SessionId } from "@deepseek-ai/dsh-session/types";
 import {
+	fileAddressFor,
+	isAbsoluteWorkspacePath,
 	parseFileAddress,
-	workspaceTitleOf,
 } from "@deepseek-ai/dsh-util-workspace-path";
+import { sessionLinkId } from "@lukstei/util-review-ui/session-link";
 import "./contract.ts";
 import "./dsh.d.ts";
+import { buildFileOverlay, parseFileUri } from "./file-preview.ts";
 import {
 	SplitOverlayContent,
 	type SplitOverlayServices,
@@ -17,7 +20,7 @@ import {
 	SplitRestoreHeaderAction,
 	SplitView,
 } from "./SplitPane.tsx";
-import { splitStore } from "./split-store.ts";
+import { reportSessionLinkError, splitStore } from "./split-store.ts";
 import { registerSplitStyles } from "./styles.ts";
 
 export type { ISplitView, SplitOverlay, SplitState } from "./contract.ts";
@@ -155,16 +158,34 @@ export function apply(ctx: ClientContext): void {
 				? origin
 				: undefined;
 		};
+		const resolveOverlayOwnerSessionId = (hostId: SessionId): SessionId => {
+			const overlay = splitStore.getOverlay(hostId);
+			if (overlay?.kind === "session") {
+				return typeof overlay.target === "string"
+					? overlay.target
+					: overlay.target.childSessionId;
+			}
+			if (overlay?.kind === "file") {
+				return overlay.ownerSessionId;
+			}
+			return hostId;
+		};
+		const openSplitFileOverlay = (
+			hostId: SessionId,
+			input: Parameters<typeof buildFileOverlay>[0],
+		): void => {
+			const push = splitStore.getOverlay(hostId) !== undefined;
+			splitStore.openFileOverlay(
+				hostId,
+				buildFileOverlay(input),
+				push ? { push: true } : undefined,
+			);
+		};
 
 		uiWorkspace.openSession = (target: SessionTarget) => {
 			const hostId = splitHost();
 			if (hostId !== undefined) {
-				const targetId =
-					typeof target === "string" ? target : target.childSessionId;
-				const title =
-					sessions.list.getSnapshot().byId[targetId]?.displayTitle ||
-					"Untitled Task";
-				splitStore.openSessionOverlay(hostId, target, title, sessions);
+				splitStore.stackSessionOverlay(hostId, target, sessions);
 				return;
 			}
 			originalOpenSession.call(uiWorkspace, target);
@@ -201,43 +222,101 @@ export function apply(ctx: ClientContext): void {
 			if (hostId !== undefined) {
 				const parsed = parseFileAddress(address);
 				if (parsed !== undefined) {
-					const isAbsolute =
-						parsed.scope === "absolute" ||
-						parsed.path.startsWith("/") ||
-						/^[A-Za-z]:[\\/]/.test(parsed.path);
 					const rawParams: unknown = options?.params;
-					const rawLine =
+					const line =
 						typeof rawParams === "object" &&
 						rawParams !== null &&
 						"line" in rawParams
 							? rawParams.line
 							: undefined;
-					const line =
-						typeof rawLine === "number" &&
-						Number.isSafeInteger(rawLine) &&
-						rawLine >= 1
-							? rawLine
+					const endLine =
+						typeof rawParams === "object" &&
+						rawParams !== null &&
+						"endLine" in rawParams
+							? rawParams.endLine
 							: undefined;
-					const push = splitStore.getOverlay(hostId)?.kind === "session";
-					splitStore.openFileOverlay(
-						hostId,
-						{
-							address,
-							ownerSessionId:
-								parsed.scope === "session"
-									? SessionId(parsed.sessionId)
-									: hostId,
-							path: parsed.path,
-							title: workspaceTitleOf(parsed.path) || "File",
-							fullPath: isAbsolute ? parsed.path : undefined,
-							...(line !== undefined ? { line } : undefined),
-						},
-						push ? { push: true } : undefined,
-					);
+					openSplitFileOverlay(hostId, {
+						address,
+						ownerSessionId:
+							parsed.scope === "session" ? SessionId(parsed.sessionId) : hostId,
+						path: parsed.path,
+						fullPath:
+							parsed.scope === "absolute" ||
+							isAbsoluteWorkspacePath(parsed.path)
+								? parsed.path
+								: undefined,
+						line,
+						endLine,
+					});
 					return;
 				}
 			}
 			originalOpenResource.call(sidebarRight, address, options);
+		};
+
+		// Markdown renders session and file:// links as plain anchors; open them in the app
+		const openDocumentLink = (event: MouseEvent) => {
+			const target = event.target;
+			if (
+				event.button !== 0 ||
+				event.metaKey ||
+				event.ctrlKey ||
+				event.shiftKey ||
+				event.altKey ||
+				!(target instanceof Element)
+			) {
+				return;
+			}
+			const anchor = target.closest<HTMLAnchorElement>("a[href]");
+			if (anchor === null) return;
+			const sessionId = sessionLinkId(anchor.href);
+			if (sessionId !== undefined) {
+				event.preventDefault();
+				try {
+					uiWorkspace.openSession(sessionId);
+				} catch (error) {
+					reportSessionLinkError(error);
+				}
+				return;
+			}
+			const fileLink = parseFileUri(anchor.href);
+			if (fileLink === undefined) return;
+			const hostId = splitHost();
+			if (hostId !== undefined) {
+				event.preventDefault();
+				const ownerSessionId = resolveOverlayOwnerSessionId(hostId);
+				const address = fileAddressFor(
+					ownerSessionId,
+					sessions.list.getSnapshot().byId[ownerSessionId]?.cwd,
+					fileLink.path,
+				);
+				openSplitFileOverlay(hostId, {
+					address,
+					ownerSessionId,
+					path: fileLink.path,
+					line: fileLink.line,
+					endLine: fileLink.endLine,
+				});
+				return;
+			}
+			const activePanelId = ctx.layout.panelInfo.getSnapshot().activePanelId;
+			const ownerSessionId =
+				activePanelId === "split-view" && !splitStore.isSuspended()
+					? splitStore.getSnapshot().focusedSessionId
+					: getActiveSessionId();
+			if (ownerSessionId === undefined) return;
+			event.preventDefault();
+			const address = fileAddressFor(
+				ownerSessionId,
+				sessions.list.getSnapshot().byId[ownerSessionId]?.cwd,
+				fileLink.path,
+			);
+			sidebarRight.openResource(
+				address,
+				fileLink.line !== undefined
+					? { params: { line: fileLink.line } }
+					: undefined,
+			);
 		};
 
 		// A pointer or focus interaction outside every pane ends the pane origin
@@ -257,6 +336,7 @@ export function apply(ctx: ClientContext): void {
 		if (typeof document !== "undefined") {
 			document.addEventListener("pointerdown", forgetOrigin, true);
 			document.addEventListener("focusin", forgetOrigin, true);
+			document.addEventListener("click", openDocumentLink, true);
 		}
 
 		return () => {
@@ -266,6 +346,7 @@ export function apply(ctx: ClientContext): void {
 			if (typeof document !== "undefined") {
 				document.removeEventListener("pointerdown", forgetOrigin, true);
 				document.removeEventListener("focusin", forgetOrigin, true);
+				document.removeEventListener("click", openDocumentLink, true);
 			}
 		};
 	}, "split-view: navigation");

@@ -2,7 +2,7 @@
 
 ## Summary
 
-Source-only library shared by the Git review plugin: file list, code and diff views, review card, selection quoting, and the review schemas and types. It has no Cordis entry and no bundle. Its only consumer is [`@lukstei/dsh-client-review-git`](../dsh-client-review-git/README.md).
+Source-only library shared by the Git review, Split View and Kanban plugins: file list, code and diff views, review card, selection quoting, session link parsing, and the review schemas and types. It has no Cordis entry and no bundle.
 
 ## Table of Contents
 
@@ -24,6 +24,7 @@ Install `@lukstei/util-review-ui` and import from the package `exports`:
 |---|---|
 | `@lukstei/util-review-ui/types` | Git review data contracts (`ReviewScope`, `ReviewTarget`, `GitSnapshot`, `GitDiffView`, `GitRepository`, ...), `COMMIT_PAGE_SIZE` (50), `MAX_BRANCH_AGE_MS` (7 days) |
 | `@lukstei/util-review-ui/review` | Zod schemas (`reviewTargetSchema`, `branchReviewScopeSchema`, `snapshotSchema`), `GIT_REVIEW_TOOL` (`git_review_present`), `branchLabel`, `shortSha`, `commentLines` |
+| `@lukstei/util-review-ui/session-link` | `sessionLinkId`: session id of a `dsh://sessions/{id}` link |
 | `@lukstei/util-review-ui/client/*` | React components and hooks from [src/client/](src/client/) |
 | `@lukstei/util-review-ui/pane-css` | Build plugin that inlines `GitDiffPane.module.css` |
 
@@ -35,7 +36,7 @@ Client bundles that use the components must register the exported `paneCss` plug
 
 No plugin dependencies. Library; not mounted, no `inject`.
 
-Used by (code imports): [`dsh-client-review-git`](../dsh-client-review-git/README.md), [`dsh-client-split-view`](../dsh-client-split-view/README.md).
+Used by (code imports): [`dsh-client-review-git`](../dsh-client-review-git/README.md), [`dsh-client-split-view`](../dsh-client-split-view/README.md), [`dsh-client-kanban`](../dsh-client-kanban/README.md).
 
 -----
 

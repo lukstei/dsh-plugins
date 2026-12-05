@@ -107,6 +107,7 @@ export function InFlightSidebar({
 	currentSessionId: _currentSessionId,
 	selectPanel,
 	selectSession,
+	openSessionLink,
 	navigation,
 	startTask,
 	markDone,
@@ -503,7 +504,9 @@ export function InFlightSidebar({
 													{record !== undefined && record !== null && (
 														<SessionLinks
 															links={record.links}
-															onOpenSession={selectSession}
+															onOpenSession={(id) =>
+																openSessionLink(session.id, id)
+															}
 														/>
 													)}
 													<button

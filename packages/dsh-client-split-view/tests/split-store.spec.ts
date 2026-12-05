@@ -245,6 +245,75 @@ describe("SplitStore", () => {
 		expect(overlay?.kind === "session" ? overlay.title : undefined).toBe("B");
 	});
 
+	it("stacks a pushed session overlay and pops back to the previous one", () => {
+		splitStore.toggleSession(sid("s2"));
+		splitStore.openSessionOverlay(sid("s1"), sid("child-a"), "A", sessions);
+		splitStore.openSessionOverlay(sid("s1"), sid("child-b"), "B", sessions, {
+			push: true,
+		});
+		expect(retained.get(sid("child-a"))?.release).not.toHaveBeenCalled();
+
+		splitStore.closeOverlay(sid("s1"));
+		expect(retained.get(sid("child-b"))?.release).toHaveBeenCalled();
+		expect(splitStore.getOverlay(sid("s1"))).toMatchObject({ title: "A" });
+	});
+
+	it("shows a linked session over its owner pane, restoring a suspended split", () => {
+		splitStore.toggleSession(sid("s2"));
+		splitStore.suspend(sid("s2"));
+		splitStore.openLinkedSession(sid("s1"), sid("linked"));
+
+		expect(splitStore.getSnapshot()).toMatchObject({
+			focusedSessionId: sid("s1"),
+			suspended: false,
+		});
+		expect(selectPanel).toHaveBeenLastCalledWith("split-view");
+		expect(splitStore.getOverlay(sid("s1"))).toMatchObject({
+			kind: "session",
+			target: sid("linked"),
+		});
+	});
+
+	it("does not stack the session already shown on top", () => {
+		splitStore.toggleSession(sid("s2"));
+		splitStore.openLinkedSession(sid("s1"), sid("linked"));
+		splitStore.openLinkedSession(sid("s1"), sid("linked"));
+		splitStore.stackSessionOverlay(
+			sid("s1"),
+			{ parentSessionId: sid("s1"), childSessionId: sid("linked") } as never,
+			sessions,
+		);
+
+		splitStore.closeOverlay(sid("s1"));
+		expect(splitStore.getOverlay(sid("s1"))).toBeUndefined();
+	});
+
+	it("adds no overlay for a link to the owner itself", () => {
+		splitStore.toggleSession(sid("s2"));
+		splitStore.openLinkedSession(sid("s1"), sid("s1"));
+		expect(splitStore.getOverlay(sid("s1"))).toBeUndefined();
+	});
+
+	it("keeps the open overlay and reports a link to an unknown session", () => {
+		const alert = vi.fn();
+		vi.stubGlobal("window", { alert });
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		splitStore.toggleSession(sid("s2"));
+		splitStore.openSessionOverlay(sid("s1"), sid("child-a"), "A", sessions);
+		vi.mocked(sessions.retain).mockImplementationOnce(() => {
+			throw new Error("sessions.retain: unknown session gone");
+		});
+		splitStore.openLinkedSession(sid("s1"), sid("gone"));
+
+		expect(alert).toHaveBeenCalledWith("sessions.retain: unknown session gone");
+		expect(logged).toHaveBeenCalledWith(expect.any(Error));
+		logged.mockRestore();
+		expect(splitStore.getOverlay(sid("s1"))).toMatchObject({ title: "A" });
+		splitStore.closeOverlay(sid("s1"));
+		expect(splitStore.getOverlay(sid("s1"))).toBeUndefined();
+		vi.unstubAllGlobals();
+	});
+
 	it("uses the configured fallback when closing the last pane and supports clearing it", () => {
 		splitStore.setFallbackPanelId("board");
 		splitStore.openSession(sid("s1"));
@@ -271,6 +340,35 @@ describe("SplitStore", () => {
 		splitStore.closeOverlay(sid("s1"));
 		expect(splitStore.getOverlay(sid("s1"))).toBeUndefined();
 		expect(retained.get(sid("s1"))?.release).not.toHaveBeenCalled();
+	});
+
+	it("trims slot badges and drops blank badge strings", () => {
+		splitStore.openSession(sid("s1"));
+		splitStore.openSlotOverlay(
+			sid("s1"),
+			"split.test",
+			"Inspector",
+			{},
+			{ badge: "  Review  " },
+		);
+		expect(splitStore.getOverlay(sid("s1"))).toMatchObject({
+			kind: "slot",
+			badge: "Review",
+		});
+
+		splitStore.openSlotOverlay(
+			sid("s1"),
+			"split.test",
+			"Inspector",
+			{},
+			{ badge: "   " },
+		);
+		expect(splitStore.getOverlay(sid("s1"))).toEqual({
+			kind: "slot",
+			slotName: "split.test",
+			title: "Inspector",
+			props: {},
+		});
 	});
 
 	it.each([
@@ -983,6 +1081,38 @@ describe("SplitStore", () => {
 			}
 		});
 
+		it("drops blank persisted slot badges on hydrate", () => {
+			const snap = sessions.list.getSnapshot() as unknown as {
+				ids: SessionId[];
+			};
+			snap.ids = [sid("s1")];
+			localStorage.setItem(
+				SPLIT_VIEW_STORAGE_KEY,
+				JSON.stringify({
+					version: 1,
+					sessionIds: ["s1"],
+					suspended: false,
+					overlays: [
+						{
+							hostId: "s1",
+							kind: "slot",
+							slotName: "split.test",
+							title: "Inspector",
+							badge: "   ",
+							props: {},
+						},
+					],
+				}),
+			);
+			splitStore.hydrate(sessions);
+			expect(splitStore.getOverlay(sid("s1"))).toEqual({
+				kind: "slot",
+				slotName: "split.test",
+				title: "Inspector",
+				props: {},
+			});
+		});
+
 		it("hydrates valid split state from localStorage and selects panel", () => {
 			// Populate mock sessions.list with s1, s2, child
 			const snap = sessions.list.getSnapshot() as unknown as {
@@ -1415,6 +1545,48 @@ describe("SplitStore", () => {
 			splitStore.replaceSession(sid("s1"), sid("s2"));
 			expect(splitStore.getSnapshot().sessionIds).toEqual([sid("s2")]);
 			expect(splitStore.getSnapshot().maximizedSessionId).toBeUndefined();
+		});
+
+		it("tracks overlay stack depth across open, push, pop, and clear", () => {
+			splitStore.openSession(sid("s1"));
+			expect(
+				splitStore.getSnapshot().overlayDepths.get(sid("s1")),
+			).toBeUndefined();
+
+			splitStore.openSlotOverlay(sid("s1"), "split.test", "Inspector", {});
+			expect(splitStore.getSnapshot().overlayDepths.get(sid("s1"))).toBe(1);
+
+			splitStore.openFileOverlay(
+				sid("s1"),
+				{
+					address: "file://session/a.ts",
+					ownerSessionId: sid("s1"),
+					path: "a.ts",
+					title: "a.ts",
+				},
+				{ push: true },
+			);
+			expect(splitStore.getSnapshot().overlayDepths.get(sid("s1"))).toBe(2);
+
+			splitStore.closeOverlay(sid("s1"));
+			expect(splitStore.getSnapshot().overlayDepths.get(sid("s1"))).toBe(1);
+
+			splitStore.openFileOverlay(
+				sid("s1"),
+				{
+					address: "file://session/b.ts",
+					ownerSessionId: sid("s1"),
+					path: "b.ts",
+					title: "b.ts",
+				},
+				{ push: true },
+			);
+			expect(splitStore.getSnapshot().overlayDepths.get(sid("s1"))).toBe(2);
+
+			splitStore.clearOverlay(sid("s1"));
+			expect(
+				splitStore.getSnapshot().overlayDepths.get(sid("s1")),
+			).toBeUndefined();
 		});
 
 		it("focuses newId instead of removing it when oldId is missing and newId is already open", () => {

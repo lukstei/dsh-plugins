@@ -155,7 +155,7 @@ export function ReviewToolbar({
 						<Button
 							size="sm"
 							variant="ghost"
-							className={styles.branchButton}
+							className={`${styles.branchButton} ${styles.secondaryControl}`}
 							aria-label="Repository"
 							aria-haspopup="menu"
 							aria-expanded={repoOpen}
@@ -165,7 +165,7 @@ export function ReviewToolbar({
 							<span className={styles.truncate}>
 								{nameOf(active.cwd) === "" ? active.cwd : nameOf(active.cwd)}
 							</span>
-							<IconChevronDownOutlineRegular className={styles.icon} />
+							<IconChevronDownOutlineRegular className={styles.chevronIcon} />
 						</Button>
 					}
 					items={catalog.repositories.map((repo) => ({
@@ -184,6 +184,12 @@ export function ReviewToolbar({
 					</span>
 				</Tooltip>
 			)}
+			<span
+				className={`${styles.toolbarSeparator}${isMultiRepo && active !== null ? "" : ` ${styles.repoSeparator}`}`}
+				aria-hidden="true"
+			>
+				/
+			</span>
 			<Menu
 				open={scopeOpen}
 				onClose={() => setScopeOpen(false)}
@@ -191,12 +197,12 @@ export function ReviewToolbar({
 				portal
 				compact
 				autoFocus
-				className={`${styles.scopePicker} ${styles.scopeSelector}`}
+				className={styles.scopePicker}
 				anchor={
 					<Button
 						size="sm"
 						variant="ghost"
-						className={styles.branchButton}
+						className={`${styles.branchButton} ${styles.primaryControl}`}
 						aria-label="Scope"
 						aria-haspopup="menu"
 						aria-expanded={scopeOpen}
@@ -204,7 +210,7 @@ export function ReviewToolbar({
 						onClick={() => setScopeOpen(!scopeOpen)}
 					>
 						<span className={styles.truncate}>{scopeLabel}</span>
-						<IconChevronDownOutlineRegular className={styles.icon} />
+						<IconChevronDownOutlineRegular className={styles.chevronIcon} />
 					</Button>
 				}
 				items={[
@@ -229,65 +235,91 @@ export function ReviewToolbar({
 				}}
 			/>
 			{selection !== null && selection.kind === "branch" && (
-				<CommitPicker
-					key={`${selection.ref}:${base}`}
-					api={api}
-					sessionId={sessionId}
-					selection={{ ...selection, base }}
-					revision={revision}
-					selectRevision={(revision) => select({ ...selection, revision })}
-				/>
+				<>
+					<span className={styles.toolbarSeparator} aria-hidden="true">
+						·
+					</span>
+					<CommitPicker
+						key={`${selection.ref}:${base}`}
+						api={api}
+						sessionId={sessionId}
+						selection={{ ...selection, base }}
+						revision={revision}
+						selectRevision={(revision) => select({ ...selection, revision })}
+					/>
+				</>
 			)}
 			{selection !== null &&
-				selection.kind === "branch" &&
-				active !== null &&
-				(selection.base.kind === "manual" || base === "") && (
-					<Menu
-						open={baselineOpen}
-						onClose={() => setBaselineOpen(false)}
-						selectedId={base}
-						portal
-						compact
-						autoFocus
-						className={styles.scopePicker}
-						anchor={
-							<Button
-								size="sm"
-								variant="ghost"
-								className={styles.branchButton}
-								aria-label="Baseline"
-								aria-haspopup="menu"
-								aria-expanded={baselineOpen}
-								title={baselineLabel}
-								onClick={() => setBaselineOpen(!baselineOpen)}
-							>
-								<span className={styles.truncate}>{baselineLabel}</span>
-								<IconChevronDownOutlineRegular className={styles.icon} />
-							</Button>
-						}
-						items={active.baselines.map((item) => ({
-							id: item.ref,
-							label: item.label,
-						}))}
-						onSelect={(id) => {
-							select({
-								...selection,
-								base: { kind: "manual", ref: id },
-								revision: { kind: "all-commits" },
-							});
-							setBaselineOpen(false);
-						}}
-					/>
-				)}
-			<span className={styles.baseline} title={context}>
-				{context}
-			</span>
+			selection.kind === "branch" &&
+			active !== null &&
+			(selection.base.kind === "manual" || base === "") ? (
+				<>
+					<span className={styles.toolbarSeparator} aria-hidden="true">
+						·
+					</span>
+					<span className={styles.baselineGroup}>
+						<span className={styles.metaPrefix} aria-hidden="true">
+							vs
+						</span>
+						<Menu
+							open={baselineOpen}
+							onClose={() => setBaselineOpen(false)}
+							selectedId={base}
+							portal
+							compact
+							autoFocus
+							className={styles.scopePicker}
+							anchor={
+								<Button
+									size="sm"
+									variant="ghost"
+									className={`${styles.branchButton} ${styles.secondaryControl}`}
+									aria-label="Baseline"
+									aria-haspopup="menu"
+									aria-expanded={baselineOpen}
+									title={baselineLabel}
+									onClick={() => setBaselineOpen(!baselineOpen)}
+								>
+									<span className={styles.truncate}>{baselineLabel}</span>
+									<IconChevronDownOutlineRegular
+										className={styles.chevronIcon}
+									/>
+								</Button>
+							}
+							items={active.baselines.map((item) => ({
+								id: item.ref,
+								label: item.label,
+							}))}
+							onSelect={(id) => {
+								select({
+									...selection,
+									base: { kind: "manual", ref: id },
+									revision: { kind: "all-commits" },
+								});
+								setBaselineOpen(false);
+							}}
+						/>
+					</span>
+				</>
+			) : (
+				context !== "" && (
+					<>
+						<span className={styles.toolbarSeparator} aria-hidden="true">
+							·
+						</span>
+						<span className={styles.baseline} title={context}>
+							{context}
+						</span>
+					</>
+				)
+			)}
 			<Tooltip label="Refresh" side="bottom" align="end" portal>
 				<Button
 					size="sm"
 					variant="ghost"
+					className={styles.refreshButton}
 					aria-label="Refresh"
-					icon={<IconRefreshOutlineRegular className={styles.icon} />}
+					icon={<IconRefreshOutlineRegular className={styles.refreshIcon} />}
 					onClick={refresh}
 				/>
 			</Tooltip>
@@ -383,7 +415,7 @@ function CommitPicker({
 				<Button
 					size="sm"
 					variant="ghost"
-					className={styles.branchButton}
+					className={`${styles.branchButton} ${styles.secondaryControl}`}
 					aria-label="Commit"
 					aria-haspopup="menu"
 					aria-expanded={open}
@@ -392,7 +424,7 @@ function CommitPicker({
 					onClick={() => setOpen(!open)}
 				>
 					<span className={styles.truncate}>{label}</span>
-					<IconChevronDownOutlineRegular className={styles.icon} />
+					<IconChevronDownOutlineRegular className={styles.chevronIcon} />
 				</Button>
 			}
 			items={[
