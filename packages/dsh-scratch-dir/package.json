@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-scratch-dir",
-	"version": "0.2.2-rc.5.21",
+	"version": "0.2.3-alpha.4.1",
 	"description": "Scratch directory provisioner for DSH sessions",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -35,6 +35,8 @@
 		"@deepseek-ai/dsh-agent": "catalog:",
 		"@deepseek-ai/dsh-scope": "catalog:",
 		"@deepseek-ai/dsh-session": "catalog:",
+		"@deepseek-ai/dsh-session-data": "catalog:",
+		"@deepseek-ai/dsh-session-store": "catalog:",
 		"@deepseek-ai/dsh-system-prompt": "catalog:",
 		"@deepseek-ai/dsh-working-directory": "catalog:",
 		"@types/node": "catalog:",

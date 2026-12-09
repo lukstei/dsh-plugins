@@ -25,13 +25,13 @@
 		},
 		"state": {
 			"stepIndex": 1,
-			"status": "aborted",
-			"pauseReason": "gate",
+			"status": "paused",
+			"pauseReason": "failed",
 			"error": "Resume prompt failed"
 		}
 	},
 	"lastResult": {
 		"kind": "error",
-		"text": "Workflow resume failed at step 2/2: Resume prompt failed"
+		"text": "Workflow resume failed at step 2/2: Resume prompt failed. Fix the cause, then press Retry or run /wf-resume"
 	}
 }

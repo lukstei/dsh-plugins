@@ -1,0 +1,7 @@
+name: Resume Continuation Fallback
+steps:
+  - name: Subagent
+    prompt: "Do the task"
+    subagent: true
+    output: result
+  - print: "Result: {{outputs.result}}"

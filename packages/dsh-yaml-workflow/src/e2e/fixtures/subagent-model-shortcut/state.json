@@ -1,0 +1,7 @@
+{
+	"latestRun": null,
+	"lastResult": {
+		"kind": "error",
+		"text": "Validation error in workflow 'workflow.yaml': Subagent step 1 ('Audit Step'): Model 'invalid-model' is not valid"
+	}
+}

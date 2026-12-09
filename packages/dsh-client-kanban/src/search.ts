@@ -1,4 +1,4 @@
-/** Shared strict Remote contract for scoped Kanban content search. */
+/** Shared strict Remote contract for scoped Kanban content search and status filling. */
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import {
 	createTypertRemoteInfo,
@@ -30,7 +30,8 @@ export const searchResultSchema = z.strictObject({
 export const searchEventsRequestSchema = z.strictObject({
 	query: z.string().trim().min(1),
 	sessionId: sessionIdSchema,
-	cursor: z.string().min(1).optional(),
+	// edge case: matches are listed newest first, so the cursor is the last sequence already returned
+	cursor: z.number().int().nonnegative().optional(),
 });
 
 export const searchEventsResultSchema = z.strictObject({
@@ -42,8 +43,22 @@ export const searchEventsResultSchema = z.strictObject({
 			snippet: z.string(),
 		}),
 	),
-	nextCursor: z.string().min(1).optional(),
+	nextCursor: z.number().int().nonnegative().optional(),
 });
+
+export const fillStatusRequestSchema = z.strictObject({
+	sessionIds: z.array(sessionIdSchema),
+});
+
+export const fillStatusResultSchema = z.strictObject({
+	failed: z.array(sessionIdSchema),
+});
+
+const fillStatusRequestCodec = {
+	mode: "strict",
+	typeSymbol: "dsh-client-kanban#fillStatusRequest",
+	create: () => fillStatusRequestSchema,
+} as const;
 
 const requestCodec = {
 	mode: "strict",
@@ -80,6 +95,24 @@ export const searchRemote = createTypertRemoteInfo(
 					create: () => searchResultSchema,
 				},
 			},
+			"kanban/fillStatus": {
+				service: "kanbanSearch",
+				invocation: { kind: "direct" },
+				parameters: [
+					{
+						name: "request",
+						source: "json",
+						codec: fillStatusRequestCodec,
+						strictCodec: fillStatusRequestCodec,
+					},
+				],
+				cancellation: { parameter: "signal" },
+				result: {
+					mode: "strict",
+					typeSymbol: "dsh-client-kanban#fillStatusResult",
+					create: () => fillStatusResultSchema,
+				},
+			},
 			"kanban/searchEvents": {
 				service: "kanbanSearch",
 				invocation: { kind: "direct" },
@@ -110,6 +143,10 @@ declare module "@deepseek-ai/dsh-typert-protocol" {
 				request: z.input<typeof searchRequestSchema>,
 				signal: AbortSignal,
 			): Promise<RemoteResult<z.output<typeof searchResultSchema>>>;
+			fillStatus(
+				request: z.input<typeof fillStatusRequestSchema>,
+				signal: AbortSignal,
+			): Promise<RemoteResult<z.output<typeof fillStatusResultSchema>>>;
 			searchEvents(
 				request: z.input<typeof searchEventsRequestSchema>,
 				signal: AbortSignal,

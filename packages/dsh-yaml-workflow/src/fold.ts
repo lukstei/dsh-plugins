@@ -82,8 +82,22 @@ export function foldWorkflowState(
 					...current.state,
 					...delta,
 				};
-				if (delta.status !== undefined && delta.status !== "aborted") {
+				// A delta that carries no error clears the previous failure (resume, gate pause,
+				// completion). A delta that carries one keeps it, so a failed pause and a
+				// pre-upgrade `aborted` run both stay retryable.
+				if (delta.status !== undefined && delta.error === undefined) {
 					delete nextState.error;
+				}
+				// A pause reason only describes a paused run; resume, completion and abort drop it.
+				if (delta.status !== undefined && delta.status !== "paused") {
+					delete nextState.pauseReason;
+				}
+				// An empty wave progress is the runner's way of clearing the stored entries.
+				if (
+					delta.waveProgress !== undefined &&
+					Object.keys(delta.waveProgress).length === 0
+				) {
+					delete nextState.waveProgress;
 				}
 				current = {
 					workflow: current.workflow,

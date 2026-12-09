@@ -52,7 +52,7 @@
 		"data": {
 			"commandId": "wf-state-5",
 			"name": "wf-event",
-			"args": "{\"action\":\"state\",\"stepIndex\":0,\"status\":\"aborted\",\"error\":\"Simulated prompt crash\",\"runId\":\"test-session-run\",\"sessionId\":\"test-session\"}",
+			"args": "{\"action\":\"state\",\"stepIndex\":0,\"status\":\"paused\",\"pauseReason\":\"failed\",\"error\":\"Simulated prompt crash\",\"runId\":\"test-session-run\",\"sessionId\":\"test-session\"}",
 			"source": {
 				"kind": "user"
 			}

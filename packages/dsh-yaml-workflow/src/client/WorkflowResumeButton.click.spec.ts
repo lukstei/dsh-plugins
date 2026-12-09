@@ -132,3 +132,76 @@ test.each(["admitted", "rejected", "edited", "acknowledged"])(
 		if (scenario === "admitted") expect(draft).toBe("typed while running");
 	},
 );
+
+test("Retry renders and dispatches /wf-resume for a failed run", async () => {
+	const events = createSnapshotStore<SessionEventWindow>({
+		entries: [],
+		hasMore: false,
+		revision: 0,
+		change: { kind: "replace", entries: [] },
+	});
+	const command = vi.fn(async () => ({
+		ok: true as const,
+		value: { matched: true },
+	}));
+	// smell: only the session binding is exercised by this interaction test.
+	const ctx = {
+		sessions: {
+			binding: () => ({ session: { command }, eventSource: events }),
+		},
+	} as unknown as context.WorkflowClientContext;
+	vi.spyOn(context, "useWorkflowClientContext").mockReturnValue(ctx);
+	vi.spyOn(store, "useWorkflowState").mockReturnValue({
+		workflow: {
+			args: {},
+			steps: [{ kind: "prompt", name: "Work", prompt: "work" }],
+		},
+		invocation: { runId: "retry", targetPath: "wf.yml", resolvedArgs: {} },
+		state: {
+			status: "paused",
+			stepIndex: 0,
+			pauseReason: "failed",
+			error: "provider returned 500",
+		},
+	});
+	const props = {
+		sessionId: SessionId("retry-click"),
+		useInput: <T>(selector: (state: InputState) => T) =>
+			selector({
+				draft: "",
+				draftRev: 0,
+				phase: "plain",
+				attachmentIds: [],
+				occurrences: [],
+				queue: [],
+			}),
+		inputActions: {
+			setDraft: vi.fn(),
+			captureInsertion: () => ({ start: 0, end: 0, draftRev: 0 }),
+			insertQuote: vi.fn(),
+			insertText: vi.fn(),
+			persistDraft: vi.fn(),
+			addAttachments: vi.fn(),
+			removeAttachment: vi.fn(),
+			pruneAttachments: vi.fn(),
+			submit: vi.fn(),
+		},
+	};
+
+	const element = WorkflowResumeButton(props);
+	assert(isValidElement<{ children: ReactNode }>(element));
+	const toolbar = Children.toArray(element.props.children)[1];
+	assert(isValidElement<{ children: ReactNode }>(toolbar));
+	const button = Children.toArray(toolbar.props.children)[0];
+	assert(
+		isValidElement<{ onClick: () => Promise<void>; children: ReactNode }>(
+			button,
+		),
+	);
+	const label = Children.toArray(button.props.children)[1];
+	assert(isValidElement<{ children: ReactNode }>(label));
+	assert.equal(Children.toArray(label.props.children).join(""), "Retry: Work");
+
+	await button.props.onClick();
+	expect(command).toHaveBeenCalledWith("/wf-resume");
+});

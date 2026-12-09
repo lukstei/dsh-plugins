@@ -6,10 +6,13 @@
 
 import type { SessionEventMap } from "@deepseek-ai/dsh-session";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
-import { WorkflowEffectContext } from "../effects.ts";
+import { SubagentError } from "@deepseek-ai/dsh-subagent";
+import { parseModelShortcuts } from "../config.ts";
+import { SubagentStepError, WorkflowEffectContext } from "../effects.ts";
 import { foldWorkflowState } from "../fold.ts";
 import type {
 	FileOutputBase,
+	ModelShortcutMap,
 	SubagentConfig,
 	SubagentDispatchResult,
 	WorkflowEffect,
@@ -24,6 +27,7 @@ export interface WorkflowTestRunnerOptions {
 	readonly sessionId?: string;
 	readonly behavior?: WorkflowRunnerBehavior;
 	readonly abortController?: AbortController;
+	readonly modelShortcuts?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -35,6 +39,7 @@ export interface WorkflowTestRunnerOptions {
  */
 export class WorkflowTestRunner extends WorkflowEffectContext {
 	readonly sessionId: SessionId;
+	readonly modelShortcuts: ModelShortcutMap;
 	readonly behavior: WorkflowRunnerBehavior;
 	abortController: AbortController;
 
@@ -96,6 +101,7 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 	constructor(options?: WorkflowTestRunnerOptions) {
 		super();
 		this.behavior = options?.behavior ?? {};
+		this.modelShortcuts = parseModelShortcuts(options?.modelShortcuts ?? {});
 		this.sessionId = (
 			this.behavior.missingSessionId
 				? ""
@@ -322,6 +328,30 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 		this.dispatchedSubagents.push({ effect, signal });
 
 		const subagentBehavior = this.behavior.subagent;
+		// Mirrors the runtime: a provider without continuable children rejects a reserved child id.
+		if (
+			effect.resumeChildId !== undefined &&
+			subagentBehavior?.continuationSupport === "unsupported"
+		) {
+			throw new SubagentError(
+				"reserved child ids require a local backend",
+				"UNSUPPORTED_CAPABILITY",
+			);
+		}
+		const continuationFailure = subagentBehavior?.continuationFailure;
+		if (
+			effect.resumeChildId !== undefined &&
+			continuationFailure !== undefined
+		) {
+			if (continuationFailure.kind === "resumability") {
+				throw new SubagentError(
+					continuationFailure.message ??
+						`continuation rejected (${continuationFailure.code})`,
+					continuationFailure.code,
+				);
+			}
+			throw new Error(continuationFailure.message);
+		}
 		if (subagentBehavior?.abortAtStepIndex === currentIndex) {
 			this.abortController.abort();
 		}
@@ -333,6 +363,14 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 				subagentBehavior.errorMessage ??
 					`Simulated subagent error at step ${currentIndex}`,
 			);
+		}
+		const failure = subagentBehavior?.failures?.[String(currentIndex)];
+		if (failure !== undefined) {
+			throw new SubagentStepError({
+				stopReason: failure.stopReason,
+				diagnostic: failure.diagnostic,
+				childId: effect.resumeChildId ?? `mock-child-${currentIndex}`,
+			});
 		}
 
 		if (this.behavior.outputs) {
@@ -443,6 +481,10 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 			outputText,
 			structured: structuredResult,
 		};
+	}
+
+	canContinueSubagent(_config: SubagentConfig): boolean {
+		return this.behavior.subagent?.continuationSupport !== "unsupported";
 	}
 
 	async validateSubagentRoute(

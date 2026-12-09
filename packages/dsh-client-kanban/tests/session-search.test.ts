@@ -22,6 +22,7 @@ import {
 } from "../src/client/KanbanPane.tsx";
 import { KanbanSearchResults } from "../src/client/KanbanSearchResults.tsx";
 import { KanbanSection } from "../src/client/KanbanSection.tsx";
+import { KanbanSearchViewStore } from "../src/client/search-state.ts";
 import { deriveKanbanBoard } from "../src/client/store.ts";
 import { useKanban } from "../src/client/use-kanban.ts";
 import { SEARCH_RESULT_LIMIT, searchRequestSchema } from "../src/search.ts";
@@ -33,7 +34,6 @@ const hooks = vi.hoisted(() => {
 		cursor: 0,
 		memos,
 		memoCursor: 0,
-		hydration: { current: new Set<SessionId>() },
 		dirty: false,
 		jsx: vi.fn((_type: unknown, _props: unknown) => null),
 	};
@@ -82,11 +82,12 @@ vi.mock("react", () => ({
 		return value;
 	},
 	useCallback: (callback: unknown) => callback,
-	useRef: () => hooks.hydration,
+	useRef: () => ({ current: null }),
 }));
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: hooks.jsx }));
 vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	Menu: "Menu",
+	StateDot: "StateDot",
 }));
 vi.mock("../src/client/use-kanban.ts", () => ({
 	useKanban: vi.fn(),
@@ -120,7 +121,7 @@ const workspaces: WorkspaceSnapshot = {
 };
 const search = vi.fn<KanbanSearchApi["searchSessions"]>();
 const searchEventsMock = vi.fn<KanbanSearchApi["searchSessionEvents"]>();
-const props: KanbanPaneInjected = {
+const baseProps: Omit<KanbanPaneInjected, "searchViewStore"> = {
 	sessionsList: { getSnapshot: () => list, subscribe: () => () => {} },
 	workspacesList: { getSnapshot: () => workspaces, subscribe: () => () => {} },
 	sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} },
@@ -140,6 +141,10 @@ const props: KanbanPaneInjected = {
 	unholdSession: async () => {},
 	pinSession: async () => {},
 	unpinSession: async () => {},
+};
+let props: KanbanPaneInjected = {
+	...baseProps,
+	searchViewStore: new KanbanSearchViewStore(),
 };
 
 const renderPreview = vi.fn<(id: SessionId) => null>(() => null);
@@ -183,6 +188,17 @@ function changeQuery(value: string) {
 	render(props);
 }
 
+/** Drop every hook slot and effect, so the next render is a fresh mount of the pane. */
+function remount(injected: KanbanPaneInjected = props) {
+	for (const effect of effects) {
+		if (typeof effect.cleanup === "function") effect.cleanup();
+	}
+	effects.length = 0;
+	hooks.states.length = 0;
+	hooks.memos.length = 0;
+	render(injected);
+}
+
 function visibleIds() {
 	return hooks.jsx.mock.calls.flatMap(([type, value]) => {
 		// edge case: the captured component identity determines its prop type
@@ -215,7 +231,7 @@ beforeEach(() => {
 	vi.useFakeTimers();
 	hooks.states.length = 0;
 	hooks.memos.length = 0;
-	hooks.hydration.current.clear();
+	props = { ...baseProps, searchViewStore: new KanbanSearchViewStore() };
 	vi.stubGlobal("window", new EventTarget());
 	search.mockReset();
 	searchEventsMock.mockReset();
@@ -236,7 +252,7 @@ afterEach(() => {
 });
 
 test.each(["ungrouped", "no-workspace", "workspace"])(
-	"hydrates missing projections once and restores cards in the %s view",
+	"fills every missing status and restores cards in the %s view",
 	async (view) => {
 		const [groupedId, cwdId, nullId, knownId] =
 			searchRequestSchema.shape.sessionIds.parse([
@@ -271,7 +287,7 @@ test.each(["ungrouped", "no-workspace", "workspace"])(
 				},
 			});
 		const items = view === "no-workspace" ? [] : [workspace];
-		const refreshProjections = vi.fn(async (_id: SessionId) => {});
+		const fillStatus = vi.fn((_ids: readonly SessionId[]) => {});
 		const injected: KanbanPaneInjected = {
 			...props,
 			sessionsList: { getSnapshot: () => snapshot, subscribe: () => () => {} },
@@ -279,7 +295,7 @@ test.each(["ungrouped", "no-workspace", "workspace"])(
 				getSnapshot: () => ({ ...workspaces, items }),
 				subscribe: () => () => {},
 			},
-			refreshProjections,
+			fillStatus,
 		};
 		const expected =
 			view === "workspace"
@@ -296,16 +312,7 @@ test.each(["ungrouped", "no-workspace", "workspace"])(
 		);
 		render(injected);
 		expect(visibleIds()).not.toContain(expected[0]);
-		expect(
-			refreshProjections.mock.calls.map(([sessionId]) => sessionId),
-		).toEqual(expected);
-
-		snapshot = { ...snapshot, byId: { ...snapshot.byId } };
-		vi.mocked(useKanban).mockReturnValue(
-			deriveKanbanBoard(snapshot, items, new Map(), 1000),
-		);
-		render(injected);
-		expect(refreshProjections).toHaveBeenCalledTimes(expected.length);
+		expect(fillStatus).toHaveBeenLastCalledWith(expected);
 
 		const target = expected[0];
 		const summary = snapshot.byId[target];
@@ -327,7 +334,7 @@ test.each(["ungrouped", "no-workspace", "workspace"])(
 		);
 		render(injected);
 		expect(visibleIds()).toContain(target);
-		expect(refreshProjections).toHaveBeenCalledTimes(expected.length);
+		expect(fillStatus).toHaveBeenLastCalledWith(expected.slice(1));
 	},
 );
 
@@ -346,7 +353,7 @@ test("skips blank queries and debounces content searches without matching titles
 	});
 	changeQuery("  message content  ");
 	expect(visibleIds()).toEqual([]);
-	expect(statusText()).toBe("Searching session contents…");
+	expect(capturedSearchResultsProps().searching).toBe(true);
 	await vi.advanceTimersByTimeAsync(249);
 	expect(search).not.toHaveBeenCalled();
 	await vi.advanceTimersByTimeAsync(1);
@@ -448,7 +455,7 @@ test("membership changes invalidate old results and send only the new board IDs"
 	});
 	render(props);
 	expect(visibleIds()).toEqual([]);
-	expect(statusText()).toBe("Searching session contents…");
+	expect(capturedSearchResultsProps().searching).toBe(true);
 	search.mockResolvedValue({
 		ok: true,
 		value: {
@@ -477,7 +484,7 @@ test("previews the focused result only after focus settles", async () => {
 	expect(renderPreview).not.toHaveBeenCalled();
 	await vi.advanceTimersByTimeAsync(150);
 	render(props);
-	expect(renderPreview).toHaveBeenCalledWith(id);
+	expect(renderPreview).toHaveBeenCalledWith(id, undefined);
 });
 
 test("unrelated snapshots cannot restart the debounce or clear settled hits", async () => {
@@ -628,6 +635,43 @@ test("orders search results newest-first regardless of host ranking", async () =
 	expect(visibleIds()).toEqual([newerId, olderId]);
 });
 
+test("a match click pins its session against a later re-sort", async () => {
+	const firstId = "first-session" as SessionId;
+	const secondId = "second-session" as SessionId;
+	const board = deriveKanbanBoard(list, [], new Map(), 1000);
+	const showHits = (firstAt: number, secondAt: number) =>
+		vi.mocked(useKanban).mockReturnValue({
+			...board,
+			partition: () => ({
+				todo: [
+					{ ...session, id: firstId, updatedAt: firstAt },
+					{ ...session, id: secondId, updatedAt: secondAt },
+				],
+				active: [],
+				review: [],
+				done: [],
+			}),
+		});
+	showHits(900, 100);
+	search.mockResolvedValue({
+		ok: true,
+		value: {
+			items: [
+				{ sessionId: firstId, snippet: "match" },
+				{ sessionId: secondId, snippet: "match" },
+			],
+			hasMore: false,
+		},
+	});
+	changeQuery("match");
+	await vi.advanceTimersByTimeAsync(250);
+	render(props);
+	capturedSearchResultsProps().onJump(7);
+	showHits(100, 900);
+	render(props);
+	expect(capturedSearchResultsProps().focusedId).toBe(firstId);
+});
+
 test("fetches per-session matches after focus settles and paginates with onLoadMore", async () => {
 	search.mockResolvedValue({
 		ok: true,
@@ -641,7 +685,7 @@ test("fetches per-session matches after focus settles and paginates with onLoadM
 					{ seq: 1, type: "user/message", time: 500, snippet: "match 1" },
 					{ seq: 2, type: "assistant/message", time: 600, snippet: "match 2" },
 				],
-				nextCursor: "cursor-2",
+				nextCursor: 2,
 			},
 		})
 		.mockResolvedValueOnce({
@@ -678,7 +722,7 @@ test("fetches per-session matches after focus settles and paginates with onLoadM
 	render(props);
 	expect(searchEventsMock).toHaveBeenNthCalledWith(
 		2,
-		{ query: "match", sessionId: id, cursor: "cursor-2" },
+		{ query: "match", sessionId: id, cursor: 2 },
 		expect.any(AbortSignal),
 	);
 	await Promise.resolve();
@@ -775,4 +819,97 @@ test("uses searchStore when provided instead of direct search callbacks", async 
 		{ query: "from store", sessionIds: [id] },
 		expect.any(AbortSignal),
 	);
+});
+
+test("flags only searches before the first success as the first one", async () => {
+	const fresh = vi.fn<KanbanSearchApi["searchSessions"]>().mockResolvedValue({
+		ok: true,
+		value: { items: [], hasMore: false },
+	});
+	const injected = { ...props, searchSessions: fresh };
+	const type = (value: string) => {
+		const input = hooks.jsx.mock.calls.find(([tag]) => tag === "input");
+		assert(input);
+		const { onChange } = input[1] as ComponentProps<"input">;
+		assert(onChange);
+		onChange({ target: { value } } as ChangeEvent<HTMLInputElement>);
+		render(injected);
+	};
+	render(injected);
+	type("first");
+	expect(capturedSearchResultsProps().firstSearch).toBe(true);
+	await vi.advanceTimersByTimeAsync(250);
+	render(injected);
+	type("second");
+	expect(capturedSearchResultsProps().firstSearch).toBe(false);
+});
+
+test("restores the remembered query and its focused session after a remount", async () => {
+	props.searchViewStore.set({ query: "from store", focusedId: id });
+	search.mockResolvedValue({
+		ok: true,
+		value: {
+			items: [{ sessionId: id, snippet: "from store" }],
+			hasMore: false,
+		},
+	});
+
+	remount();
+	const input = hooks.jsx.mock.calls.find(([type]) => type === "input");
+	assert(input);
+	expect((input[1] as ComponentProps<"input">).value).toBe("from store");
+
+	await vi.advanceTimersByTimeAsync(250);
+	render(props);
+	const results = capturedSearchResultsProps();
+	expect(results.query).toBe("from store");
+	expect(results.focusedId).toBe(id);
+	expect(props.searchViewStore.getSnapshot()).toEqual({
+		query: "from store",
+		focusedId: id,
+	});
+});
+
+test("remembers the implicitly focused first hit without an explicit focus event", async () => {
+	search.mockResolvedValue({
+		ok: true,
+		value: {
+			items: [{ sessionId: id, snippet: "from store" }],
+			hasMore: false,
+		},
+	});
+
+	changeQuery("from store");
+	await vi.advanceTimersByTimeAsync(250);
+	render(props);
+
+	expect(props.searchViewStore.getSnapshot()).toEqual({
+		query: "from store",
+		focusedId: id,
+	});
+});
+
+test("mirrors the input into the remembered search and empties it on clear", () => {
+	props.searchViewStore.setResultsScrollTop(140);
+	changeQuery("overflow");
+	expect(props.searchViewStore.getSnapshot()).toEqual({ query: "overflow" });
+	expect(props.searchViewStore.getResultsScrollTop()).toBe(0);
+
+	props.searchViewStore.set({ query: "overflow", focusedId: id });
+	changeQuery("");
+	expect(props.searchViewStore.getSnapshot()).toEqual({ query: "" });
+});
+
+test("restores and reports the results list scroll offset", () => {
+	props.searchViewStore.set({ query: "from store" });
+	props.searchViewStore.setResultsScrollTop(140);
+
+	remount();
+	const forwarded = capturedSearchResultsProps();
+	expect(forwarded.initialScrollTop).toBe(140);
+	forwarded.onResultsScroll(260);
+	expect(props.searchViewStore.getResultsScrollTop()).toBe(260);
+
+	remount();
+	expect(capturedSearchResultsProps().initialScrollTop).toBe(260);
 });

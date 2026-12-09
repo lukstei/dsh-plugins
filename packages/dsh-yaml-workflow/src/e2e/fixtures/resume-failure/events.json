@@ -128,7 +128,7 @@
 		"data": {
 			"commandId": "wf-state-13",
 			"name": "wf-event",
-			"args": "{\"action\":\"state\",\"stepIndex\":1,\"status\":\"aborted\",\"error\":\"Resume prompt failed\",\"runId\":\"test-session-run\",\"sessionId\":\"test-session\"}",
+			"args": "{\"action\":\"state\",\"stepIndex\":1,\"status\":\"paused\",\"pauseReason\":\"failed\",\"error\":\"Resume prompt failed\",\"runId\":\"test-session-run\",\"sessionId\":\"test-session\"}",
 			"source": {
 				"kind": "user"
 			}

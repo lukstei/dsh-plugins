@@ -4,25 +4,26 @@ import type {
 	WorkspaceSnapshot,
 } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type { ObservableSnapshot } from "@deepseek-ai/dsh-client-store";
-import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session/client";
+import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session-status/client";
 import type { InjectFace } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { TypertRemoteNamespaceMap } from "@deepseek-ai/dsh-typert-protocol";
 import type { KeyboardEvent, ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { searchRequestSchema } from "../search.ts";
-import type { KanbanLane, KanbanRecord } from "../types.ts";
+import { DONE_LANE_VISIBLE_LIMIT, type KanbanLane } from "../types.ts";
 import { KanbanIcon } from "./KanbanIcon.tsx";
+import type { KanbanJump } from "./KanbanMatchJump.tsx";
 import {
 	type KanbanSearchEventMatch,
 	KanbanSearchResults,
 	type KanbanSessionMatches,
 } from "./KanbanSearchResults.tsx";
 import { KanbanSection } from "./KanbanSection.tsx";
+import type { KanbanSearchViewStore } from "./search-state.ts";
 import {
 	getStoredKanbanWorkspace,
 	isKanbanTransitionAllowed,
-	isSessionEligibleForHydration,
 	isSessionInWorkspace,
 	setStoredKanbanWorkspace,
 	sortKanbanSearchHits,
@@ -33,6 +34,9 @@ export interface KanbanSearchApi {
 	readonly searchSessions: TypertRemoteNamespaceMap["kanban"]["search"];
 	readonly searchSessionEvents: TypertRemoteNamespaceMap["kanban"]["searchEvents"];
 }
+
+// edge case: only the first search after DSH starts builds the index; a reload restarts the hint, which is harmless
+const succeededSearches = new WeakSet<KanbanSearchApi["searchSessions"]>();
 
 const EMPTY_SEARCH_STORE: ObservableSnapshot<KanbanSearchApi | undefined> = {
 	getSnapshot: () => undefined,
@@ -46,10 +50,11 @@ export interface KanbanPaneInjected {
 	readonly searchSessions?: TypertRemoteNamespaceMap["kanban"]["search"];
 	readonly searchSessionEvents?: TypertRemoteNamespaceMap["kanban"]["searchEvents"];
 	readonly searchStore?: ObservableSnapshot<KanbanSearchApi | undefined>;
+	readonly searchViewStore: KanbanSearchViewStore;
 	readonly searchResultLimit: number;
 	readonly currentSessionId?: SessionId;
 	readonly selectPanel: (id: string | null) => void;
-	readonly refreshProjections?: (id: SessionId) => Promise<void>;
+	readonly fillStatus?: (ids: readonly SessionId[]) => void;
 	readonly startTask: (workspaceId?: WorkspaceId) => Promise<void>;
 	readonly prepareTask: (
 		prompt: string,
@@ -68,7 +73,10 @@ export interface KanbanPaneInjected {
 }
 
 export type KanbanPaneProps = InjectFace<KanbanPaneInjected> & {
-	readonly renderPreview: (id: SessionId) => ReactNode;
+	readonly renderPreview: (
+		id: SessionId,
+		jump: KanbanJump | undefined,
+	) => ReactNode;
 };
 
 /**
@@ -85,10 +93,11 @@ export function KanbanPane({
 	searchSessions: injectedSearchSessions,
 	searchSessionEvents: injectedSearchSessionEvents,
 	searchStore,
+	searchViewStore,
 	searchResultLimit,
 	renderPreview,
 	currentSessionId,
-	refreshProjections,
+	fillStatus,
 	startTask,
 	prepareTask,
 	startPreparedTask,
@@ -111,7 +120,9 @@ export function KanbanPane({
 	const [activeDragSourceLane, setActiveDragSourceLane] = useState<
 		KanbanLane | undefined
 	>();
-	const [searchQuery, setSearchQuery] = useState("");
+	const [searchQuery, setSearchQuery] = useState(
+		() => searchViewStore.getSnapshot().query,
+	);
 	const query = searchQuery.trim();
 	const [searchState, setSearchState] = useState<
 		| { status: "pending" }
@@ -127,13 +138,13 @@ export function KanbanPane({
 		readonly query: string;
 		readonly sessionId: SessionId;
 		readonly items: readonly KanbanSearchEventMatch[];
-		readonly nextCursor?: string;
+		readonly nextCursor?: number;
 		readonly error?: string;
 	} | null>(null);
 	const [loadMoreRequest, setLoadMoreRequest] = useState<{
 		readonly query: string;
 		readonly sessionId: SessionId;
-		readonly cursor: string;
+		readonly cursor: number;
 		readonly baseItems: readonly KanbanSearchEventMatch[];
 	} | null>(null);
 
@@ -180,25 +191,24 @@ export function KanbanPane({
 		if (isUngroupedSelected) return null;
 		if (
 			userWorkspaceId !== null &&
-			board.sortedWorkspaces.some((w) => w.workspaceId === userWorkspaceId)
+			board.workspaces.some((w) => w.workspaceId === userWorkspaceId)
 		) {
 			return (
-				board.sortedWorkspaces.find((w) => w.workspaceId === userWorkspaceId) ??
-				null
+				board.workspaces.find((w) => w.workspaceId === userWorkspaceId) ?? null
 			);
 		}
 		if (currentSessionId) {
-			const match = board.sortedWorkspaces.find((w) =>
+			const match = board.workspaces.find((w) =>
 				w.sessionIds.includes(currentSessionId),
 			);
 			if (match) return match;
 		}
-		return board.sortedWorkspaces[0] ?? null;
+		return board.workspaces[0] ?? null;
 	}, [
 		isUngroupedSelected,
 		userWorkspaceId,
 		currentSessionId,
-		board.sortedWorkspaces,
+		board.workspaces,
 	]);
 
 	const effectiveWorkspaceId = isUngroupedSelected
@@ -226,66 +236,43 @@ export function KanbanPane({
 		}
 	};
 
-	const requestedHydrationRef = useRef<Set<SessionId>>(new Set());
+	const workspacePhase = useStore(workspacesList).phase;
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: liveSearch announces the Remote behind fillStatus, which mounts after the pane
 	useEffect(() => {
-		if (!refreshProjections) return;
-
-		const targetIds = new Set<SessionId>();
-		const now = Date.now();
-		if (selectedWorkspace) {
-			for (const id of listSnapshot.ids) {
-				if (!requestedHydrationRef.current.has(id)) {
-					const summary = listSnapshot.byId[id];
-					if (
-						summary &&
-						isSessionInWorkspace(summary, selectedWorkspace) &&
-						isSessionEligibleForHydration(summary, now) &&
-						summary.projectionValues?.kanban === undefined
-					) {
-						targetIds.add(id);
-					}
-				}
-			}
-		} else {
-			for (const id of listSnapshot.ids) {
+		// edge case: before the workspaces arrive, every session would look like part of this view
+		if (!fillStatus || workspacePhase !== "ready") return;
+		fillStatus(
+			listSnapshot.ids.filter((id) => {
 				const summary = listSnapshot.byId[id];
 				if (
 					summary === undefined ||
-					requestedHydrationRef.current.has(id) ||
-					!isSessionEligibleForHydration(summary, now)
+					summary.origin === "subagent" ||
+					summary.projectionValues?.kanban !== undefined
 				)
-					continue;
-				if (
+					return false;
+				if (selectedWorkspace)
+					return isSessionInWorkspace(summary, selectedWorkspace);
+				return !(
 					isUngroupedSelected &&
-					board.sortedWorkspaces.some((workspace) =>
+					board.workspaces.some((workspace) =>
 						isSessionInWorkspace(summary, workspace),
 					)
-				)
-					continue;
-				const values = summary.projectionValues;
-				if (values === undefined || values.kanban === undefined) {
-					targetIds.add(id);
-				}
-			}
-		}
-
-		for (const id of targetIds) {
-			requestedHydrationRef.current.add(id);
-			void refreshProjections(id).catch((err: unknown) => {
-				console.warn(`[Kanban] Failed to hydrate projections for ${id}:`, err);
-			});
-		}
+				);
+			}),
+		);
 	}, [
 		selectedWorkspace,
 		isUngroupedSelected,
-		board.sortedWorkspaces,
+		board.workspaces,
 		listSnapshot,
-		refreshProjections,
+		workspacePhase,
+		liveSearch,
+		fillStatus,
 	]);
 
 	const workspaceCounts = board.workspaceCounts;
-	const sortedWorkspaces = board.sortedWorkspaces;
+	const { workspaces } = board;
 
 	// Partition sessions into lanes using their projectionValues.kanban records
 	const partitioned = useMemo(() => {
@@ -311,6 +298,7 @@ export function KanbanPane({
 			);
 			void searchSessions({ query, sessionIds }, controller.signal).then(
 				(result) => {
+					if (result.ok) succeededSearches.add(searchSessions);
 					if (!controller.signal.aborted) {
 						setSearchState({
 							status: "settled",
@@ -352,16 +340,31 @@ export function KanbanPane({
 		);
 	}, [searchResult, partitioned]);
 
-	const [focusedId, setFocusedId] = useState<SessionId | undefined>();
+	const [focusedId, setFocusedId] = useState<SessionId | undefined>(
+		() => searchViewStore.getSnapshot().focusedId,
+	);
 	const focusedHit =
 		searchHits.find((hit) => hit.session.id === focusedId) ?? searchHits[0];
 	const focusedHitId = focusedHit?.session.id;
+	// edge case: opening a result unmounts the pane, so the effective focus has to live outside it
+	useEffect(() => {
+		searchViewStore.set({
+			query: searchQuery,
+			focusedId: focusedHitId,
+			workspaceId: effectiveWorkspaceId,
+		});
+	}, [searchQuery, focusedHitId, effectiveWorkspaceId, searchViewStore]);
 	// edge case: arrowing through results must not open every session, so the preview trails focus
 	const [previewId, setPreviewId] = useState<SessionId | undefined>();
 	useEffect(() => {
 		const timer = setTimeout(() => setPreviewId(focusedHitId), 150);
 		return () => clearTimeout(timer);
 	}, [focusedHitId]);
+
+	const [jump, setJump] = useState<KanbanJump | undefined>();
+	// edge case: selecting a session alone must open it at its own reading position
+	// biome-ignore lint/correctness/useExhaustiveDependencies: both are reset triggers
+	useEffect(() => setJump(undefined), [focusedHitId, query]);
 
 	useEffect(() => {
 		setLoadMoreRequest(null);
@@ -506,10 +509,8 @@ export function KanbanPane({
 
 	const isSearching = query !== "" && searchSessions !== undefined;
 	let searchMessage = "";
-	if (isSearching) {
-		if (searchResult === undefined) {
-			searchMessage = "Searching session contents…";
-		} else if (!searchResult.ok) {
+	if (isSearching && searchResult !== undefined) {
+		if (!searchResult.ok) {
 			searchMessage = `Search failed: ${searchResult.error.message}`;
 		} else if (searchResult.value.hasMore) {
 			searchMessage = `Search limited to ${searchResultLimit} sessions in this workspace. Narrow your query.`;
@@ -524,9 +525,7 @@ export function KanbanPane({
 	) => {
 		setActiveDragSourceLane(undefined);
 		const summary = listSnapshot.byId[sessionId];
-		const record = summary?.projectionValues?.kanban as
-			| KanbanRecord
-			| undefined;
+		const record = summary?.projectionValues?.kanban;
 		if (!summary || !record) return;
 
 		const sourceLane = board.getLane(sessionId);
@@ -554,10 +553,7 @@ export function KanbanPane({
 	const handleTogglePin = useCallback(
 		async (sessionId: SessionId) => {
 			const summary = listSnapshot.byId[sessionId];
-			// type-safe: projectionValues is typed Record<string, unknown> by SessionSummary
-			const record = summary?.projectionValues?.kanban as
-				| KanbanRecord
-				| undefined;
+			const record = summary?.projectionValues?.kanban;
 			if (!record) return;
 			if (record.pinnedAt !== undefined) {
 				await unpinSession(sessionId);
@@ -575,9 +571,9 @@ export function KanbanPane({
 					<div className="dsh-kanban-title" title="Kanban">
 						<KanbanIcon size={18} />
 					</div>
-					{sortedWorkspaces.length > 0 && (
+					{workspaces.length > 0 && (
 						<div className="dsh-kanban-workspace-scroll">
-							{sortedWorkspaces.map((ws) => {
+							{workspaces.map((ws) => {
 								const label =
 									ws.title ||
 									ws.path.split("/").filter(Boolean).pop() ||
@@ -629,8 +625,7 @@ export function KanbanPane({
 							{(isUngroupedSelected ||
 								Object.values(listSnapshot.byId).some(
 									(s) =>
-										s &&
-										!sortedWorkspaces.some((w) => isSessionInWorkspace(s, w)),
+										s && !workspaces.some((w) => isSessionInWorkspace(s, w)),
 								)) && (
 								<button
 									type="button"
@@ -709,13 +704,26 @@ export function KanbanPane({
 						hits={searchHits}
 						query={query}
 						focusedId={focusedHitId}
+						initialScrollTop={searchViewStore.getResultsScrollTop()}
+						onResultsScroll={(scrollTop) =>
+							searchViewStore.setResultsScrollTop(scrollTop)
+						}
 						matches={sessionMatches}
 						preview={
 							previewId !== undefined && previewId === focusedHitId
-								? renderPreview(previewId)
+								? renderPreview(previewId, jump)
 								: null
 						}
+						onJump={(seq) => {
+							// edge case: an implicit first-row selection would follow a re-sort and drop the jump
+							setFocusedId(focusedHitId);
+							setJump({ seq, query });
+						}}
 						searching={searchResult === undefined}
+						firstSearch={
+							searchSessions !== undefined &&
+							!succeededSearches.has(searchSessions)
+						}
 						hasError={searchResult !== undefined && !searchResult.ok}
 						onFocus={setFocusedId}
 						onOpen={selectSession}
@@ -772,6 +780,7 @@ export function KanbanPane({
 							lane="done"
 							title="Done"
 							sessions={partitioned.done}
+							visibleLimit={DONE_LANE_VISIBLE_LIMIT}
 							selectedSessionId={currentSessionId}
 							activeDragSourceLane={activeDragSourceLane}
 							getAlert={board.getAlert}

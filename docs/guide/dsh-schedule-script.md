@@ -72,7 +72,7 @@ None needed; defaults work. The minimum interval is 60 seconds and a script run 
 
 - **Trust:** scripts run as a normal child process with your user permissions, your environment and the session working directory. There is no sandbox. Read every script before you confirm it.
 - One script schedule per session. A script that throws, has an invalid result or times out is stopped and its schedule deleted.
-- The confirmation is a chat reply, not a dialog. The agent is told to propose the parameters and wait; the scheduling tools only become available on the turn after the skill loads.
+- The confirmation is a chat reply, not a dialog. The agent is told to propose the parameters and wait; the scheduling tools appear on the step after the skill loads.
 - Model Experience: a skill catalog entry is always present and two tools appear once the skill loads. Quiet runs cost no tokens; a wake-up costs the prompt text.
 
 ## Install

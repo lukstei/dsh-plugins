@@ -1,0 +1,34 @@
+{
+	"actions": [
+		{
+			"type": "execute",
+			"targetPath": "workflow.yaml"
+		},
+		{
+			"type": "resume"
+		}
+	],
+	"behavior": {
+		"subagent": {
+			"failures": {
+				"0": {
+					"stopReason": "error",
+					"diagnostic": "transient upstream failure"
+				}
+			},
+			"continuationFailure": {
+				"kind": "other",
+				"message": "provider exploded"
+			}
+		}
+	},
+	"expectedState": {
+		"status": "paused",
+		"stepIndex": 0,
+		"pauseReason": "failed"
+	},
+	"expectedResult": {
+		"kind": "error",
+		"textPattern": "provider exploded"
+	}
+}

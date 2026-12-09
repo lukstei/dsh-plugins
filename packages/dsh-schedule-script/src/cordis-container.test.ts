@@ -4,13 +4,15 @@ import { test } from "vitest";
 import * as clientPlugin from "./client.tsx";
 import * as plugin from "./index.ts";
 
-test("plugin validates required service injections without missing property access errors", () => {
+test("plugin validates required service injections without missing property access errors", async () => {
 	assert.ok(Array.isArray(plugin.inject), "plugin must export inject array");
 	assert.ok(plugin.inject.includes("commands"));
 	assert.ok(plugin.inject.includes("sessionProjections"));
 	assert.ok(plugin.inject.includes("tools"));
 	assert.ok(plugin.inject.includes("skills"));
 	assert.ok(plugin.inject.includes("schedule"));
+	assert.ok(plugin.inject.includes("agents"));
+	assert.ok(plugin.inject.includes("workingDirectory"));
 
 	const ctx = new Context();
 
@@ -22,7 +24,11 @@ test("plugin validates required service injections without missing property acce
 			dispose: async () => {},
 		}),
 	});
-	ctx.provide("tools", { register: () => {} });
+	ctx.provide("tools", { include: () => () => {} });
+	ctx.provide("agents", { list: () => [] });
+	ctx.provide("workingDirectory", {
+		get: (session: { header: { cwd: string } }) => session.header.cwd,
+	});
 	ctx.provide("skills", { register: () => () => {} });
 	ctx.provide("schedule", {
 		create: async () => {},
@@ -37,9 +43,7 @@ test("plugin validates required service injections without missing property acce
 	});
 
 	// Verify plugin loads without throwing Cordis inject error
-	assert.doesNotThrow(() => {
-		ctx.plugin(plugin);
-	});
+	await ctx.plugin(plugin).await();
 });
 
 test("client plugin is a valid cordis plugin with apply and inject", async () => {

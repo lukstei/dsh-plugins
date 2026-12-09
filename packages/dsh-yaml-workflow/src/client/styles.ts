@@ -136,6 +136,11 @@ export const WORKFLOW_CARD_CSS = `
   font-weight: 500;
 }
 
+.dsh-wf-badge-failed {
+  color: var(--dsw-alias-state-error-primary, #ef4444);
+  font-weight: 500;
+}
+
 .dsh-wf-body {
   border-top: 0.5px solid var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.08));
   background: var(--dsw-alias-markdown-code-block, rgba(0, 0, 0, 0.15));

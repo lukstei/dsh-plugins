@@ -34,12 +34,24 @@
 		},
 		"state": {
 			"stepIndex": 0,
-			"status": "aborted",
+			"status": "paused",
+			"waveProgress": {
+				"0": {
+					"done": {
+						"_": {
+							"structured": {
+								"report": "REPORT.md"
+							}
+						}
+					}
+				}
+			},
+			"pauseReason": "failed",
 			"error": "Step 1 subagent output verification failed: declared outputs were missing or unwritten"
 		}
 	},
 	"lastResult": {
 		"kind": "error",
-		"text": "Workflow execution failed at step 1/2: Step 1 subagent output verification failed: declared outputs were missing or unwritten"
+		"text": "Workflow execution failed at step 1/2: Step 1 subagent output verification failed: declared outputs were missing or unwritten. Fix the cause, then press Retry or run /wf-resume"
 	}
 }

@@ -57,6 +57,7 @@ for (const scenario of scenarios) {
 		const runner = new WorkflowTestRunner({
 			sessionId: caseDef.sessionId,
 			behavior: caseDef.behavior,
+			modelShortcuts: caseDef.modelShortcuts,
 		});
 
 		if (caseDef.files) {

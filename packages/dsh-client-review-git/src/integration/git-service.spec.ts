@@ -17,7 +17,7 @@ import {
 	listCommits,
 	readFileContents,
 	readRepository,
-	resolveReviewScope,
+	resolveCommitReview,
 } from "../git-service.ts";
 
 const config = vi.hoisted(() => {
@@ -192,7 +192,7 @@ test.each(["empty workspace", "managed branches", "GitButler unavailable"])(
 						"main",
 						"main-feature",
 					]
-				: ["feature", "gitbutler/user-branch", "main-feature"],
+				: ["feature", "main-feature"],
 		);
 		assert.equal(repository.target, "refs/remotes/origin/main");
 		assert.deepEqual(
@@ -209,6 +209,25 @@ test.each(["empty workspace", "managed branches", "GitButler unavailable"])(
 		);
 	},
 );
+
+test("hides the configured target branch instead of a hardcoded main", async () => {
+	const { cwd, git, signal } = fixture();
+	// The fixture's default branch is `main`; only the extra branches are created.
+	for (const name of ["develop", "feature"]) git("branch", name);
+	git("update-ref", "refs/remotes/origin/develop", "HEAD");
+	git(
+		"symbolic-ref",
+		"refs/remotes/origin/HEAD",
+		"refs/remotes/origin/develop",
+	);
+	config.branch = "origin/develop";
+	const repository = await readRepository(cwd, signal);
+	assert.equal(repository.target, "refs/remotes/origin/develop");
+	assert.deepEqual(
+		repository.branches.map((branch) => branch.label),
+		["feature", "main"],
+	);
+});
 
 test("orders plain and managed branches by tip committer time with alphabetical ties", async () => {
 	vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-03-07T00:00:00Z"));
@@ -392,7 +411,7 @@ test("managed GitButler branches use their stack base even when the Git default 
 		repository.branches.map(({ label, base, kind }) => ({ label, base, kind })),
 		[
 			{ label: "lower", base: "refs/heads/production", kind: "gitbutler" },
-			{ label: "production", base: "refs/remotes/origin/default", kind: "git" },
+			{ label: "main", base: "refs/remotes/origin/default", kind: "git" },
 			{ label: "upper", base: "refs/heads/lower", kind: "gitbutler" },
 		],
 	);
@@ -534,16 +553,8 @@ test("branch diff uses merge base; commit diff includes only that commit; root c
 		{ kind: "branch", branch: "feature", base: config.branch },
 		signal,
 	);
-	const commit = await compare(
-		cwd,
-		{ kind: "commit", branch: "feature", commit: tip },
-		signal,
-	);
-	const initial = await compare(
-		cwd,
-		{ kind: "commit", branch: "feature", commit: root },
-		signal,
-	);
+	const commit = await compare(cwd, { kind: "commit", commit: tip }, signal);
+	const initial = await compare(cwd, { kind: "commit", commit: root }, signal);
 	assert.deepEqual(
 		[branch, commit, initial].map((view) => ({
 			paths: view.diffs.map((file) => file.path),
@@ -560,7 +571,7 @@ test("branch diff uses merge base; commit diff includes only that commit; root c
 	);
 	assert.equal(git("branch", "--show-current"), "main");
 });
-test("merge commit compares to first parent and rejects commits outside the branch", async () => {
+test("merge commit compares to its first parent", async () => {
 	const { cwd, git, signal } = fixture();
 	git("switch", "-c", "side");
 	writeFileSync(join(cwd, "side.txt"), "side\n");
@@ -572,17 +583,10 @@ test("merge commit compares to first parent and rejects commits outside the bran
 	git("commit", "-m", "Feature");
 	git("merge", "--no-ff", "side", "-m", "Merge");
 	const merge = git("rev-parse", "HEAD");
-	const view = await compare(
-		cwd,
-		{ kind: "commit", branch: "feature", commit: merge },
-		signal,
-	);
+	const view = await compare(cwd, { kind: "commit", commit: merge }, signal);
 	assert.deepEqual(
 		view.diffs.map((file) => file.path),
 		["side.txt"],
-	);
-	await assert.rejects(
-		compare(cwd, { kind: "commit", branch: "main", commit: merge }, signal),
 	);
 });
 test("paginates history and rejects invalid offsets and Git option injection", async () => {
@@ -803,16 +807,8 @@ test("repository comparisons ignore relative and prefix configuration from neste
 				{ kind: "branch", branch: "feature", base: config.branch },
 				signal,
 			),
-			compare(
-				join(cwd, "nested"),
-				{ kind: "commit", branch: "feature", commit: tip },
-				signal,
-			),
-			compare(
-				join(cwd, "nested"),
-				{ kind: "commit", branch: "feature", commit: initial },
-				signal,
-			),
+			compare(join(cwd, "nested"), { kind: "commit", commit: tip }, signal),
+			compare(join(cwd, "nested"), { kind: "commit", commit: initial }, signal),
 		]);
 	const expected = await read();
 	assert.deepEqual(
@@ -847,7 +843,7 @@ test("Git newline-only commits preserve which side has no final newline", async 
 	git("commit", "-m", "Restore newline");
 	const added = await compare(
 		cwd,
-		{ kind: "commit", branch: "feature", commit: git("rev-parse", "HEAD") },
+		{ kind: "commit", commit: git("rev-parse", "HEAD") },
 		signal,
 	);
 	assert.deepEqual(
@@ -941,11 +937,7 @@ test("full source uses pinned merge-base and tip revisions, even after the branc
 test("full source distinguishes absent, empty, binary, invalid UTF-8, and root files", async () => {
 	const { cwd, git, signal } = fixture();
 	const root = git("rev-parse", "HEAD");
-	const initial = await compare(
-		cwd,
-		{ kind: "commit", branch: "main", commit: root },
-		signal,
-	);
+	const initial = await compare(cwd, { kind: "commit", commit: root }, signal);
 	assert.equal(initial.snapshot.before, null);
 	assert.deepEqual(
 		await readFileContents(cwd, initial.snapshot, "initial.txt", signal),
@@ -994,26 +986,7 @@ function remoteHead(git: (...args: string[]) => string): void {
 	git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
 }
 
-test("resolves a branch scope against the remote default branch", async () => {
-	const { cwd, git, signal } = fixture();
-	git("branch", "feature");
-	remoteHead(git);
-	config.branch = "origin/main";
-	const scope = await resolveReviewScope(
-		cwd,
-		{ repository: "", branch: "feature" },
-		signal,
-	);
-	assert.deepEqual(scope, {
-		kind: "branch",
-		repository: realpathSync(cwd),
-		ref: "refs/heads/feature",
-		base: { kind: "manual", ref: "refs/remotes/origin/main" },
-		revision: { kind: "all-commits" },
-	});
-});
-
-test("resolves a commit scope with its subject and author", async () => {
+test("anchors a presented commit to its branch against the remote default branch", async () => {
 	const { cwd, git, signal } = fixture();
 	git("checkout", "-q", "-b", "feature");
 	writeFileSync(join(cwd, "feature.txt"), "feature\n");
@@ -1023,10 +996,9 @@ test("resolves a commit scope with its subject and author", async () => {
 	const date = git("show", "-s", "--format=%aI", sha);
 	git("checkout", "-q", "main");
 	remoteHead(git);
-	config.branch = "origin/main";
-	const scope = await resolveReviewScope(
+	const scope = await resolveCommitReview(
 		cwd,
-		{ repository: "", branch: "feature", commit: sha },
+		{ repository: ".", commit: sha },
 		signal,
 	);
 	assert.deepEqual(scope, {
@@ -1041,85 +1013,168 @@ test("resolves a commit scope with its subject and author", async () => {
 	});
 });
 
-test("rejects an unknown branch", async () => {
+test("anchors a stack-owned commit to the stack branch that owns it", async () => {
 	const { cwd, git, signal } = fixture();
-	remoteHead(git);
-	config.branch = "origin/main";
-	await assert.rejects(
-		resolveReviewScope(cwd, { repository: "", branch: "missing" }, signal),
-		/Unknown branch "missing"/,
-	);
-});
-
-test("rejects a commit that is not an ancestor of the branch", async () => {
-	const { cwd, git, signal } = fixture();
-	git("branch", "feature");
-	writeFileSync(join(cwd, "main.txt"), "main\n");
+	git("checkout", "-q", "-b", "feature");
+	writeFileSync(join(cwd, "feature.txt"), "feature\n");
 	git("add", ".");
-	git("commit", "-m", "Main only");
-	const main = git("rev-parse", "HEAD");
-	remoteHead(git);
-	config.branch = "origin/main";
-	await assert.rejects(
-		resolveReviewScope(
-			cwd,
-			{ repository: "", branch: "feature", commit: main },
-			signal,
-		),
-		/not an ancestor/,
-	);
-});
-
-test("rejects a branch without a baseline", async () => {
-	const { cwd, git, signal } = fixture();
-	git("branch", "feature");
-	config.branch = "origin/main";
-	await assert.rejects(
-		resolveReviewScope(cwd, { repository: "", branch: "feature" }, signal),
-		/without a baseline/,
-	);
-});
-
-test("resolves a branch hidden by the review list's age filter", async () => {
-	const { cwd, git, signal } = fixture();
-	git("checkout", "-q", "-b", "legacy");
-	writeFileSync(join(cwd, "legacy.txt"), "legacy\n");
-	git("add", ".");
-	execFileSync("git", ["commit", "-m", "Legacy"], {
-		cwd,
-		env: { ...gitEnv(), GIT_COMMITTER_DATE: "2020-01-01T00:00:00" },
-	});
+	git("commit", "-m", "Add feature");
+	const sha = git("rev-parse", "HEAD");
 	git("checkout", "-q", "main");
 	remoteHead(git);
 	config.branch = "origin/main";
-	const scope = await resolveReviewScope(
+	config.stacks.push({
+		branches: [
+			{
+				name: "feature",
+				commits: [
+					{
+						commitId: sha,
+						message: "Add feature",
+						authorName: "Diff Test",
+						createdAt: git("show", "-s", "--format=%aI", sha),
+					},
+				],
+			},
+		],
+	});
+	const scope = await resolveCommitReview(
 		cwd,
-		{ repository: "", branch: "legacy" },
+		{ repository: ".", commit: sha },
 		signal,
 	);
-	assert.deepEqual(scope, {
-		kind: "branch",
-		repository: realpathSync(cwd),
-		ref: "refs/heads/legacy",
-		base: { kind: "manual", ref: "refs/remotes/origin/main" },
-		revision: { kind: "all-commits" },
+	assert.equal(scope.kind, "branch");
+	if (scope.kind !== "branch") return;
+	assert.equal(scope.ref, "refs/heads/feature");
+	assert.deepEqual(scope.base, {
+		kind: "manual",
+		ref: "refs/remotes/origin/main",
 	});
 });
 
-test("resolves a branch hidden by the GitButler review filter", async () => {
+test("presents a commit on the target branch without a branch anchor", async () => {
 	const { cwd, git, signal } = fixture();
+	const sha = git("rev-parse", "HEAD");
+	const date = git("show", "-s", "--format=%aI", sha);
 	remoteHead(git);
-	config.branch = "origin/main";
-	const scope = await resolveReviewScope(
+	const scope = await resolveCommitReview(
 		cwd,
-		{ repository: "", branch: "main" },
+		{ repository: ".", commit: sha },
 		signal,
 	);
 	assert.deepEqual(scope, {
-		kind: "branch",
+		kind: "commit",
 		repository: realpathSync(cwd),
-		ref: "refs/heads/main",
-		base: { kind: "manual", ref: "refs/remotes/origin/main" },
-		revision: { kind: "all-commits" },
+		commit: { sha, subject: "Initial", author: "Diff Test", date },
 	});
+});
+
+test.each(["develop", "release/2.0"])(
+	"does not anchor a commit on the configured target branch %s",
+	async (name) => {
+		const { cwd, git, signal } = fixture();
+		git("checkout", "-q", "-b", name);
+		git("update-ref", `refs/remotes/origin/${name}`, "HEAD");
+		git(
+			"symbolic-ref",
+			"refs/remotes/origin/HEAD",
+			`refs/remotes/origin/${name}`,
+		);
+		config.branch = `origin/${name}`;
+		const scope = await resolveCommitReview(
+			cwd,
+			{ repository: ".", commit: git("rev-parse", "HEAD") },
+			signal,
+		);
+		assert.equal(scope.kind, "commit");
+	},
+);
+
+test("never anchors a commit to a GitButler-internal ref", async () => {
+	const { cwd, git, signal } = fixture();
+	git("branch", "feature");
+	git("branch", "gitbutler/internal-test");
+	git("checkout", "-q", "gitbutler/internal-test");
+	remoteHead(git);
+	const sha = git("rev-parse", "HEAD");
+	const scope = await resolveCommitReview(
+		cwd,
+		{ repository: ".", commit: sha },
+		signal,
+	);
+	assert.equal(scope.kind, "branch");
+	if (scope.kind !== "branch") return;
+	assert.equal(scope.ref, "refs/heads/feature");
+});
+
+test("presents a commit without an anchor when no branch has a baseline", async () => {
+	const { cwd, git, signal } = fixture();
+	git("checkout", "-q", "-b", "feature");
+	writeFileSync(join(cwd, "feature.txt"), "feature\n");
+	git("add", ".");
+	git("commit", "-m", "Add feature");
+	const sha = git("rev-parse", "HEAD");
+	git("checkout", "-q", "main");
+	const scope = await resolveCommitReview(
+		cwd,
+		{ repository: ".", commit: sha },
+		signal,
+	);
+	assert.deepEqual(scope, {
+		kind: "commit",
+		repository: realpathSync(cwd),
+		commit: {
+			sha,
+			subject: "Add feature",
+			author: "Diff Test",
+			date: git("show", "-s", "--format=%aI", sha),
+		},
+	});
+});
+
+test("rejects an unknown commit", async () => {
+	const { cwd, signal } = fixture();
+	await assert.rejects(
+		resolveCommitReview(cwd, { repository: ".", commit: "missing" }, signal),
+	);
+});
+
+test("still reviews a presented commit after its branch is deleted", async () => {
+	const { cwd, git, signal } = fixture();
+	git("checkout", "-q", "-b", "feature");
+	writeFileSync(join(cwd, "feature.txt"), "feature\n");
+	git("add", ".");
+	git("commit", "-m", "Add feature");
+	const sha = git("rev-parse", "HEAD");
+	git("checkout", "-q", "main");
+	remoteHead(git);
+	const scope = await resolveCommitReview(
+		cwd,
+		{ repository: ".", commit: sha },
+		signal,
+	);
+	assert.equal(scope.kind, "branch");
+	git("branch", "-D", "feature");
+	const view = await compare(cwd, { kind: "commit", commit: sha }, signal);
+	assert.deepEqual(
+		view.diffs.map((file) => file.path),
+		["feature.txt"],
+	);
+});
+
+test("a deleted branch lists no commits and explains the comparison", async () => {
+	const { cwd, signal } = fixture();
+	const ref = "refs/heads/gone";
+	assert.deepEqual(await listCommits(cwd, ref, "refs/heads/main", 0, signal), {
+		commits: [],
+		hasMore: false,
+	});
+	await assert.rejects(
+		compare(
+			cwd,
+			{ kind: "branch", branch: ref, base: "refs/heads/main" },
+			signal,
+		),
+		/Branch "gone" no longer exists/,
+	);
 });

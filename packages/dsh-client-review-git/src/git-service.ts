@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import { lstat, readFile, readlink, realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import { branchLabel, snapshotSchema } from "@lukstei/util-review-ui/review";
+import { createUnifiedDiff } from "@lukstei/util-review-ui/client/diff.ts";
+import { snapshotSchema } from "@lukstei/util-review-ui/review";
 import {
 	COMMIT_PAGE_SIZE,
 	type GitCommit,
@@ -16,7 +17,7 @@ import {
 	type GitRepository,
 	type GitSnapshot,
 	MAX_BRANCH_AGE_MS,
-	type ResolvedReviewScope,
+	type PresentedReviewScope,
 	type ReviewTarget,
 } from "@lukstei/util-review-ui/types";
 import { z } from "zod";
@@ -50,28 +51,45 @@ const diffOptions = [
 	"--no-relative",
 ];
 
+/**
+ * Config pinned on the command line, which outranks the repository's own `.git/config`.
+ * A sandboxed agent can write that file, and each of these keys makes git run a program
+ * outside the sandbox.
+ */
+const pinnedConfig = [
+	"core.quotePath=false",
+	"diff.autoRefreshIndex=false",
+	"core.fsmonitor=false",
+	"core.hooksPath=/dev/null",
+	"core.pager=cat",
+	"log.showSignature=false",
+	"protocol.ext.allow=never",
+].flatMap((entry) => ["-c", entry]);
+
+function gitArgs(args: string[]) {
+	return ["--no-optional-locks", ...pinnedConfig, ...args];
+}
+
+function runGit(
+	cwd: string,
+	args: string[],
+	signal: AbortSignal,
+	env?: NodeJS.ProcessEnv,
+) {
+	return execute("git", gitArgs(args), {
+		cwd,
+		signal,
+		maxBuffer: 10 * 1024 * 1024,
+		...(env === undefined ? {} : { env }),
+	});
+}
+
 async function git(
 	cwd: string,
 	args: string[],
 	signal: AbortSignal,
 ): Promise<string> {
-	const { stdout } = await execute(
-		"git",
-		[
-			"--no-optional-locks",
-			"-c",
-			"core.quotePath=false",
-			"-c",
-			"diff.autoRefreshIndex=false",
-			...args,
-		],
-		{
-			cwd,
-			signal,
-			maxBuffer: 10 * 1024 * 1024,
-		},
-	);
-	return stdout;
+	return (await runGit(cwd, args, signal)).stdout;
 }
 
 export async function repositoryRoot(
@@ -79,11 +97,12 @@ export async function repositoryRoot(
 	signal: AbortSignal,
 ): Promise<string | null> {
 	try {
-		const { stdout } = await execute("git", ["rev-parse", "--show-toplevel"], {
+		const { stdout } = await runGit(
 			cwd,
+			["rev-parse", "--show-toplevel"],
 			signal,
-			env: { ...process.env, LC_ALL: "C" },
-		});
+			{ ...process.env, LC_ALL: "C" },
+		);
 		return stdout.trim();
 	} catch (error) {
 		signal.throwIfAborted();
@@ -110,6 +129,23 @@ async function resolveCommit(
 			signal,
 		)
 	).trim();
+}
+
+async function refExists(
+	cwd: string,
+	ref: string,
+	signal: AbortSignal,
+): Promise<boolean> {
+	try {
+		await resolveCommit(cwd, ref, signal);
+		return true;
+	} catch (error) {
+		signal.throwIfAborted();
+		// edge case: a presented review can outlive its branch (deleted, merged, renamed).
+		if (error instanceof Error && "code" in error && error.code === 128)
+			return false;
+		throw error;
+	}
 }
 
 async function head(cwd: string, signal: AbortSignal): Promise<string | null> {
@@ -144,7 +180,25 @@ async function readStacks(cwd: string, signal: AbortSignal) {
 	return statusSchema.parse(value).stacks;
 }
 
-async function readButler(cwd: string, signal: AbortSignal) {
+type ButlerInspection =
+	| { kind: "unconfigured" }
+	| { kind: "unavailable"; message: string }
+	| {
+			kind: "ready";
+			target: string;
+			stacks: z.infer<typeof statusSchema>["stacks"];
+	  };
+
+/**
+ * Inspect GitButler metadata without failing the review read.
+ * @param cwd - repository root, or a directory inside it.
+ * @param signal - cancellation for every GitButler read.
+ * @returns the target and applied stacks, or why they are unavailable.
+ */
+async function inspectButler(
+	cwd: string,
+	signal: AbortSignal,
+): Promise<ButlerInspection> {
 	try {
 		const commonDir = (
 			await git(cwd, ["rev-parse", "--git-common-dir"], signal)
@@ -202,11 +256,19 @@ function branchBase(
 	return target;
 }
 
-export async function readRepository(
+/**
+ * Build the catalog view of a repository from one GitButler inspection.
+ * @param cwd - repository root.
+ * @param butler - GitButler inspection result.
+ * @param signal - cancellation for every Git read.
+ * @returns repository, baselines, and the reviewable branches.
+ */
+async function repositoryFrom(
 	cwd: string,
+	butler: ButlerInspection,
 	signal: AbortSignal,
 ): Promise<GitRepository> {
-	const [refs, butler] = await Promise.all([
+	const [refs, configured] = await Promise.all([
 		git(
 			cwd,
 			[
@@ -218,7 +280,7 @@ export async function readRepository(
 			],
 			signal,
 		),
-		readButler(cwd, signal),
+		targetConfig(cwd, signal),
 	]);
 	const entries = refs
 		.split("\n")
@@ -258,6 +320,12 @@ export async function readRepository(
 		else
 			gitbutlerError = `GitButler target "${butler.target}" ${matches.length === 0 ? "was not found" : "is ambiguous"}; configure an explicit branch ref.`;
 	}
+	const excluded = targetRefs(
+		target,
+		baselines,
+		butler.kind === "ready" ? butler.target : null,
+		configured,
+	);
 
 	const branches = entries
 		.filter(
@@ -266,11 +334,7 @@ export async function readRepository(
 				item.symbolic === "" &&
 				Date.now() - item.modifiedAt <= MAX_BRANCH_AGE_MS &&
 				(butler.kind !== "ready" ||
-					![
-						"refs/heads/gitbutler/workspace",
-						"refs/heads/gitbutler/target",
-						"refs/heads/main",
-					].includes(item.ref)),
+					(!isButlerRef(item.ref) && !excluded.has(item.ref))),
 		)
 		.sort((a, b) => b.modifiedAt - a.modifiedAt)
 		.map(({ ref, modifiedAt }) => {
@@ -300,6 +364,13 @@ export async function readRepository(
 	};
 }
 
+export async function readRepository(
+	cwd: string,
+	signal: AbortSignal,
+): Promise<GitRepository> {
+	return repositoryFrom(cwd, await inspectButler(cwd, signal), signal);
+}
+
 const commitFormat = "%H%x00%s%x00%an%x00%aI";
 
 function parseCommitRecord(entry: string): GitCommit {
@@ -320,94 +391,206 @@ export async function readCommit(
 	return parseCommitRecord(entry);
 }
 
-async function isAncestor(
+// GitButler keeps its synthesized refs (the workspace merge and the target mirror) in this
+// namespace. The leaf names are an implementation detail, so exclude the whole namespace instead of
+// naming `gitbutler/workspace`: the workspace merge contains every applied stack commit, so it would
+// otherwise match any commit and win the HEAD preference.
+const butlerRefPrefix = "refs/heads/gitbutler/";
+
+/** Whether a local ref is a GitButler-internal ref that must never anchor a review. */
+function isButlerRef(ref: string): boolean {
+	return ref.startsWith(butlerRefPrefix);
+}
+
+/**
+ * Local refs of the repository's target branch, discovered instead of named.
+ * @param target - remote default from the remote's `HEAD` symbolic ref, if known.
+ * @param baselines - the repository's refs, used to recognize remote names.
+ * @param butlerTarget - `but` target branch, if GitButler is ready.
+ * @param configured - `gitbutler.project.targetref`, if GitButler recorded one.
+ * @returns the local branch refs that carry the target history.
+ */
+function targetRefs(
+	target: string | null,
+	baselines: readonly { ref: string }[],
+	butlerTarget: string | null,
+	configured: string | null,
+): Set<string> {
+	const refs = new Set<string>();
+	const remotes = new Set(
+		baselines
+			.map((item) => /^refs\/remotes\/([^/]+)\//.exec(item.ref)?.[1])
+			.filter((remote) => remote !== undefined),
+	);
+	const add = (name: string) => {
+		if (name !== "") refs.add(`refs/heads/${name}`);
+	};
+	if (target !== null) {
+		const remoteTarget = /^refs\/remotes\/[^/]+\/(.+)$/.exec(target);
+		const name = remoteTarget?.[1];
+		if (name !== undefined) add(name);
+	}
+	for (const value of [butlerTarget, configured]) {
+		if (value === null) continue;
+		const name = value.replace(/^refs\/heads\//, "");
+		const remote = /^([^/]+)\//.exec(name)?.[1];
+		add(
+			remote !== undefined && remotes.has(remote)
+				? name.slice(remote.length + 1)
+				: name,
+		);
+	}
+	return refs;
+}
+
+async function targetConfig(
 	cwd: string,
-	ancestor: string,
-	descendant: string,
 	signal: AbortSignal,
-): Promise<boolean> {
+): Promise<string | null> {
 	try {
-		await git(
+		const { stdout } = await runGit(
 			cwd,
-			["merge-base", "--is-ancestor", ancestor, descendant],
+			["config", "--get", "gitbutler.project.targetref"],
 			signal,
 		);
-		return true;
+		const value = stdout.trim();
+		return value === "" ? null : value;
 	} catch (error) {
 		signal.throwIfAborted();
-		// edge case: `merge-base --is-ancestor` exits 1 for a rejected pair and uses other codes for real failures.
+		// edge case: the key only exists once GitButler recorded a target.
 		if (error instanceof Error && "code" in error && error.code === 1)
-			return false;
+			return null;
+		throw error;
+	}
+}
+
+async function currentBranch(
+	cwd: string,
+	signal: AbortSignal,
+): Promise<string | null> {
+	try {
+		return (
+			await git(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"], signal)
+		).trim();
+	} catch (error) {
+		signal.throwIfAborted();
+		// edge case: a detached HEAD has no branch to prefer.
+		if (error instanceof Error && "code" in error && error.code === 1)
+			return null;
 		throw error;
 	}
 }
 
 /**
- * Turn a repository path and branch/commit request into the scope the review pane renders.
- * @param cwd - repository root, or a directory inside it.
- * @param target - requested repository, branch, and optional commit.
+ * Identify the branch a presented commit belongs to, for the pane's branch context.
+ * @param repository - repository root.
+ * @param sha - the presented commit.
+ * @param repo - catalog view of the repository, supplying branch baselines.
+ * @param butler - GitButler inspection result for the repository.
+ * @param configured - `gitbutler.project.targetref`, when present.
  * @param signal - cancellation for every Git read.
- * @returns the branch scope with a resolved baseline and commit page entry.
+ * @returns the branch ref and its baseline, or null when no admissible branch exists.
  */
-export async function resolveReviewScope(
+async function anchorBranch(
+	repository: string,
+	sha: string,
+	repo: GitRepository,
+	butler: ButlerInspection,
+	configured: string | null,
+	signal: AbortSignal,
+): Promise<{ ref: string; base: string } | null> {
+	const excluded = targetRefs(
+		repo.target,
+		repo.baselines,
+		butler.kind === "ready" ? butler.target : null,
+		configured,
+	);
+	const baseOf = (ref: string): { ref: string; base: string } | null => {
+		if (isButlerRef(ref) || excluded.has(ref)) return null;
+		const branch = repo.branches.find((item) => item.ref === ref);
+		return branch === undefined || branch.base === null
+			? null
+			: { ref: branch.ref, base: branch.base };
+	};
+	if (butler.kind === "ready") {
+		for (const stack of butler.stacks)
+			for (const branch of stack.branches)
+				if (branch.commits.some((commit) => commit.commitId === sha)) {
+					const anchored = baseOf(`refs/heads/${branch.name}`);
+					if (anchored !== null) return anchored;
+				}
+	}
+	// plain Git, or a commit that no applied stack owns
+	const containing = (
+		await git(
+			repository,
+			[
+				"for-each-ref",
+				"--sort=-committerdate",
+				"--format=%(refname)",
+				"--contains",
+				sha,
+				"refs/heads",
+			],
+			signal,
+		)
+	)
+		.split("\n")
+		.filter(Boolean);
+	const candidates = containing.filter(
+		(ref) => !isButlerRef(ref) && !excluded.has(ref),
+	);
+	const current = await currentBranch(repository, signal);
+	if (current !== null) {
+		const currentRef = `refs/heads/${current}`;
+		// A commit made on the target branch has no work-branch context; do not guess another
+		// branch that merely also contains it, because "All commits" there is merged history.
+		if (excluded.has(currentRef) && containing.includes(currentRef))
+			return null;
+		if (candidates.includes(currentRef)) return baseOf(currentRef);
+	}
+	const preferred = candidates[0];
+	if (preferred === undefined) return null;
+	return baseOf(preferred);
+}
+
+/**
+ * Turn one commit request into the scope the review pane renders.
+ * @param cwd - repository root, or a directory inside it.
+ * @param target - requested repository and commit.
+ * @param signal - cancellation for every Git read.
+ * @returns a branch-anchored commit review, or a bare commit review when no branch qualifies.
+ */
+export async function resolveCommitReview(
 	cwd: string,
 	target: ReviewTarget,
 	signal: AbortSignal,
-): Promise<ResolvedReviewScope> {
+): Promise<PresentedReviewScope> {
 	const repository = (
 		await git(cwd, ["rev-parse", "--show-toplevel"], signal)
 	).trim();
-	const repo = await readRepository(repository, signal);
-	const known = repo.branches.find(
-		(item) => item.ref === target.branch || item.label === target.branch,
-	);
-	let ref: string;
-	let label: string;
-	let base: string;
-	if (known === undefined) {
-		// edge case: branches hidden by the review list's age or GitButler filters still exist in Git.
-		ref = target.branch.startsWith("refs/heads/")
-			? target.branch
-			: `refs/heads/${target.branch}`;
-		label = branchLabel(ref);
-		try {
-			await resolveCommit(repository, ref, signal);
-		} catch {
-			signal.throwIfAborted();
-			const names = repo.branches.slice(0, 20).map((item) => item.label);
-			throw new Error(
-				`Unknown branch "${target.branch}" in ${repository}. Available: ${names.length === 0 ? "none" : names.join(", ")}`,
-			);
-		}
-		base = repo.target ?? "";
-	} else {
-		ref = known.ref;
-		label = known.label;
-		base = known.base ?? repo.target ?? "";
-	}
-	if (base === "")
-		throw new Error(
-			`Cannot compare "${label}" without a baseline; set a remote HEAD or choose a baseline in the review toolbar`,
-		);
-	const scope = {
-		kind: "branch" as const,
-		repository,
-		ref,
-		base: { kind: "manual" as const, ref: base },
-	};
-	if (target.commit === undefined)
-		return { ...scope, revision: { kind: "all-commits" } };
 	const sha = await resolveCommit(repository, target.commit, signal);
-	if (!(await isAncestor(repository, sha, ref, signal)))
-		throw new Error(
-			`Commit "${target.commit}" is not an ancestor of "${label}"`,
-		);
+	const [commit, butler, configured] = await Promise.all([
+		readCommit(repository, sha, signal),
+		inspectButler(repository, signal),
+		targetConfig(repository, signal),
+	]);
+	const repo = await repositoryFrom(repository, butler, signal);
+	const anchor = await anchorBranch(
+		repository,
+		sha,
+		repo,
+		butler,
+		configured,
+		signal,
+	);
+	if (anchor === null) return { kind: "commit", repository, commit };
 	return {
-		...scope,
-		revision: {
-			kind: "commit",
-			commit: await readCommit(repository, sha, signal),
-		},
+		kind: "branch",
+		repository,
+		ref: anchor.ref,
+		base: { kind: "manual", ref: anchor.base },
+		revision: { kind: "commit", commit },
 	};
 }
 
@@ -419,7 +602,7 @@ export async function listCommits(
 	signal: AbortSignal,
 ): Promise<GitCommitPage> {
 	assert(Number.isSafeInteger(offset) && offset >= 0, "Invalid commit offset");
-	const butler = await readButler(cwd, signal);
+	const butler = await inspectButler(cwd, signal);
 	const name = branch.startsWith("refs/heads/")
 		? branch.slice("refs/heads/".length)
 		: branch;
@@ -440,6 +623,9 @@ export async function listCommits(
 				hasMore: owned.commits.length > offset + COMMIT_PAGE_SIZE,
 			};
 	}
+	// A stale review can name a branch that no longer exists: nothing to list.
+	if (!(await refExists(cwd, branch, signal)))
+		return { commits: [], hasMore: false };
 	const [sha, baseline] = await Promise.all([
 		resolveCommit(cwd, branch, signal),
 		resolveCommit(cwd, base, signal),
@@ -567,6 +753,161 @@ async function worktreeFile(repository: string, path: string) {
 	return { contents: await readFile(filename), mode: stat.mode };
 }
 
+function gitBlobId(content: Buffer, indexId: string): string {
+	// edge case: the object format decides the hash, and the index id length reveals it.
+	return createHash(indexId.length === 64 ? "sha256" : "sha1")
+		.update(`blob ${content.length}\0`)
+		.update(content)
+		.digest("hex");
+}
+
+function countChangedLines(before: Buffer, after: Buffer) {
+	// edge case: git reports binary files as `-`, which the model stores as zero.
+	if (before.includes(0) || after.includes(0))
+		return { addedLines: 0, deletedLines: 0 };
+	// Rows after the two file-header rows always start with " ", "+", "-" or "@@".
+	const rows = createUnifiedDiff(
+		"file",
+		before.toString("utf8"),
+		after.toString("utf8"),
+	)
+		.split("\n")
+		.slice(2);
+	return {
+		addedLines: rows.filter((r) => r.startsWith("+")).length,
+		deletedLines: rows.filter((r) => r.startsWith("-")).length,
+	};
+}
+
+async function countAgainstIndex(
+	repository: string,
+	indexId: string,
+	after: Buffer,
+	signal: AbortSignal,
+) {
+	try {
+		return countChangedLines(await blob(repository, indexId, signal), after);
+	} catch {
+		signal.throwIfAborted();
+		// edge case: a blob over the read cap must not fail the whole view; show the file uncounted.
+		return { addedLines: 0, deletedLines: 0 };
+	}
+}
+
+function indexMode(mode: number): string {
+	if ((mode & 0o170000) === 0o120000) return "120000";
+	return mode & 0o111 ? "100755" : "100644";
+}
+
+async function tracksFileMode(repository: string, signal: AbortSignal) {
+	try {
+		const { stdout } = await runGit(
+			repository,
+			["config", "--bool", "--get", "core.fileMode"],
+			signal,
+		);
+		return stdout.trim() !== "false";
+	} catch (error) {
+		signal.throwIfAborted();
+		// edge case: exit code 1 means the key is unset, and git then tracks the executable bit.
+		if (error instanceof Error && "code" in error && error.code === 1)
+			return true;
+		throw error;
+	}
+}
+
+/**
+ * Tracked worktree changes against the index, computed without `git diff`.
+ * Compares raw bytes, so a file a clean filter or autocrlf would normalise can show as changed.
+ */
+async function unstagedTrackedChanges(
+	repository: string,
+	signal: AbortSignal,
+): Promise<GitFileDiff[]> {
+	const [listing, fileMode] = await Promise.all([
+		git(repository, ["ls-files", "-v", "--stage", "-z"], signal),
+		tracksFileMode(repository, signal),
+	]);
+	const entries = listing
+		.split("\0")
+		.filter(Boolean)
+		.map((record) => {
+			const tab = record.indexOf("\t");
+			const [tag, mode, id] = record.slice(0, tab).split(" ");
+			return { tag, mode, id, path: record.slice(tab + 1) };
+		})
+		// edge case: git diff ignores skip-worktree (`S`) and assume-unchanged (lowercase) entries,
+		// and submodule entries are directories in the worktree.
+		.filter(
+			(entry) =>
+				entry.tag === entry.tag.toUpperCase() &&
+				entry.tag !== "S" &&
+				entry.mode !== "160000",
+		);
+	const diffs: GitFileDiff[] = [];
+	const batch = 64;
+	for (let i = 0; i < entries.length; i += batch) {
+		signal.throwIfAborted();
+		const found = await Promise.all(
+			entries.slice(i, i + batch).map(async (entry) => {
+				const path = entry.path;
+				let file: Awaited<ReturnType<typeof worktreeFile>>;
+				try {
+					file = await worktreeFile(repository, path);
+				} catch (error) {
+					if (
+						error instanceof Error &&
+						"code" in error &&
+						(error.code === "ENOENT" || error.code === "ENOTDIR")
+					)
+						file = { contents: null, mode: 0 };
+					else
+						return {
+							path,
+							status: "modified" as const,
+							addedLines: 0,
+							deletedLines: 0,
+						};
+				}
+				if (file.contents === null)
+					return {
+						path,
+						status: "deleted" as const,
+						...(await countAgainstIndex(
+							repository,
+							entry.id,
+							Buffer.alloc(0),
+							signal,
+						)),
+					};
+				if (gitBlobId(file.contents, entry.id) === entry.id) {
+					const modeChanged = fileMode && indexMode(file.mode) !== entry.mode;
+					return modeChanged
+						? {
+								path,
+								status: "modified" as const,
+								addedLines: 0,
+								deletedLines: 0,
+							}
+						: null;
+				}
+				return {
+					path,
+					status: "modified" as const,
+					...(await countAgainstIndex(
+						repository,
+						entry.id,
+						file.contents,
+						signal,
+					)),
+				};
+			}),
+		);
+		for (const file of found) if (file !== null) diffs.push(file);
+	}
+	return diffs;
+}
+
 async function workingChanges(
 	repository: string,
 	kind: "staged" | "unstaged",
@@ -588,8 +929,12 @@ async function workingChanges(
 	const args =
 		kind === "staged"
 			? ["diff", "--cached", ...(before === null ? [] : [before])]
-			: ["diff"];
-	const diffs = await fileMetadata(repository, args, signal);
+			: [];
+	// edge case: `git diff` on the worktree runs repo-configured clean filters, so compare in Node.
+	const diffs =
+		kind === "staged"
+			? await fileMetadata(repository, args, signal)
+			: await unstagedTrackedChanges(repository, signal);
 	const contents = new Map<string, Buffer | null>();
 	const identities: [string, number, string | null][] = [];
 	if (kind === "unstaged") {
@@ -674,11 +1019,15 @@ export async function compare(
 			summary: summary(diffs),
 		};
 	}
-	const branch = await resolveCommit(repository, comparison.branch, signal);
 	let before: string | null;
 	let after: string;
 	let target: string;
 	if (comparison.kind === "branch") {
+		if (!(await refExists(repository, comparison.branch, signal)))
+			throw new Error(
+				`Branch "${comparison.branch.replace(/^refs\/heads\//, "")}" no longer exists; pick a single commit instead.`,
+			);
+		const branch = await resolveCommit(repository, comparison.branch, signal);
 		const base = await resolveCommit(repository, comparison.base, signal);
 		before = (
 			await git(repository, ["merge-base", base, branch], signal)
@@ -687,11 +1036,6 @@ export async function compare(
 		target = comparison.base;
 	} else {
 		after = await resolveCommit(repository, comparison.commit, signal);
-		await git(
-			repository,
-			["merge-base", "--is-ancestor", after, branch],
-			signal,
-		);
 		const parents = (
 			await git(
 				repository,
@@ -715,12 +1059,16 @@ async function blob(
 	object: string,
 	signal: AbortSignal,
 ): Promise<Buffer> {
-	const { stdout } = await execute("git", ["cat-file", "blob", object], {
-		cwd: repository,
-		signal,
-		encoding: "buffer",
-		maxBuffer: 10 * 1024 * 1024,
-	});
+	const { stdout } = await execute(
+		"git",
+		gitArgs(["cat-file", "blob", object]),
+		{
+			cwd: repository,
+			signal,
+			encoding: "buffer",
+			maxBuffer: 10 * 1024 * 1024,
+		},
+	);
 	return stdout;
 }
 

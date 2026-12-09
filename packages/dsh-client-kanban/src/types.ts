@@ -28,7 +28,10 @@ export interface KanbanRecord {
 	readonly prompt?: string;
 	readonly pinnedAt?: number;
 	readonly links: readonly Readonly<z.infer<typeof kanbanLinkSchema>>[];
-	readonly lastActivityAt?: number;
+	/** Start time of the newest turn; the Kanban list sorts by this so running sessions hold their row. */
+	readonly lastTurnStartedAt?: number;
+	/** End time of the newest turn; bounds the recent-review app badge. */
+	readonly lastTurnEndedAt?: number;
 }
 
 export interface KanbanState {
@@ -42,10 +45,14 @@ export interface KanbanState {
 	readonly links: KanbanRecord["links"];
 	readonly initialized: boolean;
 	readonly deleted: boolean;
-	readonly lastActivityAt?: number;
+	readonly lastTurnStartedAt?: number;
+	readonly lastTurnEndedAt?: number;
 }
 
 export const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Cards the Done lane mounts; the header count still reports the full number. */
+export const DONE_LANE_VISIBLE_LIMIT = 30;
 
 export const kanbanPayloadSchema = z.discriminatedUnion("action", [
 	z.object({

@@ -147,33 +147,32 @@ export function foldKanbanEvent(
 			return rest;
 		}
 	}
-	if (event.type === "assistant/message" || event.type === "user/message") {
+	if (event.type === "turn/start") {
 		if (state.deleted) return state;
-		const eventTime = typeof event.time === "number" ? event.time : undefined;
-		const nextActivity =
-			eventTime !== undefined && eventTime > (state.lastActivityAt ?? 0)
-				? eventTime
-				: state.lastActivityAt;
-
-		if (event.type === "user/message") {
-			// edge case: user messages clear manual lane placement when execution resumes
-			if (
-				state.initialized &&
-				(state.doneAt !== undefined ||
-					state.heldAt !== undefined ||
-					state.reviewAt !== undefined)
-			) {
-				const { doneAt: _, heldAt: __, reviewAt: ___, ...rest } = state;
-				return nextActivity !== state.lastActivityAt
-					? { ...rest, lastActivityAt: nextActivity }
-					: rest;
-			}
+		const eventTime = event.time;
+		if (eventTime === undefined || eventTime <= (state.lastTurnStartedAt ?? 0))
+			return state;
+		return { ...state, lastTurnStartedAt: eventTime };
+	}
+	if (event.type === "turn/end") {
+		if (state.deleted) return state;
+		const eventTime = event.time;
+		if (eventTime === undefined || eventTime <= (state.lastTurnEndedAt ?? 0))
+			return state;
+		return { ...state, lastTurnEndedAt: eventTime };
+	}
+	if (event.type === "user/message") {
+		if (state.deleted) return state;
+		// edge case: user messages clear manual lane placement when execution resumes
+		if (
+			state.initialized &&
+			(state.doneAt !== undefined ||
+				state.heldAt !== undefined ||
+				state.reviewAt !== undefined)
+		) {
+			const { doneAt: _, heldAt: __, reviewAt: ___, ...rest } = state;
+			return rest;
 		}
-
-		if (nextActivity !== state.lastActivityAt) {
-			return { ...state, lastActivityAt: nextActivity };
-		}
-		return state;
 	}
 	return state;
 }

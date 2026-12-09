@@ -41,13 +41,36 @@ Install with `dsh plugin --profile <profile> add @lukstei/dsh-yaml-workflow`. Th
       config: {}
 ```
 
-No config fields. Required services (`inject`): `commands`, `sessionProjections`, `subagents`, `tools`, `skills`. The web client bundle (`./client`) renders the workflow card, step, print, error, and list nodes in the chat.
+Required services (`inject`): `commands`, `sessionProjections`, `subagents`, `tools`, `skills`, `agents`, `workingDirectory`. The web client bundle (`./client`) renders the workflow card, step, print, error, and list nodes in the chat.
+
+### Config
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `modelShortcuts` | mapping of short name to `<llmProvider>/<model>[:thinking]` | `{}` | Short names usable wherever a subagent step names a model. |
+
+```yaml
+- insert:
+    - id: dsh-workflow-runner
+      name: '@lukstei/dsh-yaml-workflow'
+      config:
+        modelShortcuts:
+          fast: deepseek/deepseek-chat
+          smart: acp-codex-acp/gpt-6.1-sol:high
+```
+
+- A shortcut replaces the model token: `subagent: "fast"`, `subagent: "@reviewer/fast"`, `subagent: "fast:low"`, or `subagent: { model: fast }`. It supplies the LLM provider, model, and (when the value has one) the reasoning effort.
+- Values must name an LLM provider and a model. They cannot set an agent `preset` or use the reserved `inherit` route. Shortcut names use letters, digits, `.`, `_`, or `-`, and cannot be `inherit`, `fork`, or `spawn`.
+- A step's own `llmProvider` and `thinking` win over the shortcut's. `preset` and the subagent `provider` (`spawn`, `fork`, `acp`) stay on the step.
+- An unknown short name is treated as a plain model id, so workflows that use no shortcuts behave as before.
+- Shortcuts resolve when a step starts, so a config edit affects queued, paused, and resumed runs.
+- Invalid config fails the plugin load with one error listing every bad entry: the plugin does not start, so its commands, tools, and skill are absent.
 
 ### Plugin dependencies
 
 Server-side and client-side entries.
 
-**Server-side** (`inject`: `commands`, `sessionProjections`, `subagents`, `tools`, `skills`):
+**Server-side** (`inject`: `commands`, `sessionProjections`, `subagents`, `tools`, `skills`, `agents`, `workingDirectory`):
 
 | Plugin / service | Required? | Provided by | Effect without it |
 |---|---|---|---|
@@ -55,6 +78,8 @@ Server-side and client-side entries.
 | `sessionProjections` | Required | @deepseek-ai/dsh-session-projection | Plugin stays pending; never applies. |
 | `subagents` | Required | @deepseek-ai/dsh-subagent | Plugin stays pending; never applies. |
 | `tools`, `skills` | Required | @deepseek-ai/dsh-tools, @deepseek-ai/dsh-skill | Plugin stays pending; never applies. |
+| `agents` | Required | @deepseek-ai/dsh-agent | Plugin stays pending; never applies. |
+| `workingDirectory` | Required | @deepseek-ai/dsh-working-directory | Plugin stays pending; never applies. |
 | `agentPresets` | Optional | @deepseek-ai/dsh-agent-preset-registry | `ctx.get('agentPresets')` at validation. Absent: any step with `preset` fails validation (`'agentPresets' service is unavailable`). Steps without `preset` are unaffected. |
 | `llm` | Optional | @deepseek-ai/dsh-llm | `ctx.get('llm')` at validation. Absent: steps setting `llmProvider`/`model`/`thinking` fail validation (`'llm' service is unavailable`); other steps unaffected. |
 
@@ -72,7 +97,7 @@ Used by: nothing.
 | Command | Purpose |
 |---|---|
 | `/wf <workflow.yaml> [key=value ...] [instructions]` | Run a workflow. |
-| `/wf-resume [instructions]` | Resume a paused or interrupted workflow. |
+| `/wf-resume [instructions]` | Resume a paused workflow, or retry the step that failed. |
 | `/wf-abort` | Discard the active or paused workflow. |
 | `/wf-list` | List workflows in project and user directories. |
 | `/wf-validate <workflow.yaml> [key=value ...] [instructions]` | Validate without running. |
@@ -83,7 +108,7 @@ Used by: nothing.
 - **Arguments:** `key=value`, quoted when the value has whitespace (`env=production tag="v1.0.0"`).
 - **Trailing text** after the path and arguments maps to the `instructions` argument. If the workflow declares no `instructions` argument, trailing text is an argument error.
 - **Validation up front:** file existence, YAML syntax, required arguments, choice options, and template coverage are checked before the command is accepted, including while another workflow runs. Invalid requests return an error immediately.
-- **Queueing:** an accepted command returns "Workflow queued" and records a request in the session. Requests run FIFO by command arrival, after the active workflow completes or is discarded and finishes cleanup. A paused workflow holds the queue. With no active workflow, execution waits for the agent to be idle. Chat shows "Workflow queued" with the submitted command until the request starts or fails, including in restored history.
+- **Queueing:** an accepted command returns "Workflow queued" and records a request in the session. Requests run FIFO by command arrival, after the active workflow completes or is discarded and finishes cleanup. A paused workflow (gate, interruption, or failure) holds the queue until you resume or discard it. With no active workflow, execution waits for the agent to be idle. Chat shows "Workflow queued" with the submitted command until the request starts or fails, including in restored history.
 - **Queued file changes:** a pending request keeps the invocation, not the YAML or resolved defaults. The file is reloaded and validated when the request starts, so edits made while waiting apply. A missing or invalid file produces an error notification and the next request proceeds.
 - **Session title:** the workflow `title` (or `name` when no `title`) sets the session title if unset. `{{args.*}}` is supported.
 - **Copy:** the workflow card copies the original invocation without inserted defaults or derived arguments. Copy is disabled for historical runs whose input was not recorded.
@@ -97,7 +122,8 @@ Used by: nothing.
 #### `/wf-resume`
 
 - Rebuilds the workflow document, invocation arguments, and step index from session events.
-- After an interruption, the resumed step gets a `<workflow-resume>` notice telling the agent to inspect existing state and not redo completed work. Resuming from a review gate does not add it.
+- After an interruption or a failure, the resumed step gets a `<workflow-resume>` notice telling the agent to inspect existing state and not redo completed work. Resuming from a review gate does not add it.
+- A failed step is retried at the same index, so completed earlier steps and their recorded outputs are reused. Finished subagents of a parallel wave are not re-run; a failed subagent continues in its own child session when its provider allows it, and starts over otherwise.
 - Optional trailing instructions are passed to the resumed step.
 - If a prompt is in progress, resumption waits until the agent is idle.
 - Returns "Workflow resume accepted" and the workflow continues; follow it in the workflow card. Cancelling the submitting request after acceptance does not cancel the workflow. Use Stop to pause or `/wf-abort` to discard.
@@ -110,7 +136,7 @@ Used by: nothing.
 
 #### `/wf-abort`
 
-Marks the workflow `aborted` in the session event log, appends a discarded `wf-step` notice to the chat, shows the discarded status on the command card, and removes the Resume and Discard buttons from the composer toolbar.
+Marks the workflow `aborted` in the session event log, appends a discarded `wf-step` notice to the chat, shows the discarded status on the command card, and removes the Retry and Discard buttons from the composer toolbar. An explicit abort drops the stored failure payload and wave progress, so the Retry button disappears and the run offers no further retry control. `/wf-resume` still resumes an aborted run at its current step, as it always could.
 
 #### `/wf-list`
 
@@ -297,9 +323,16 @@ More: [examples/](https://github.com/lukstei/dsh-plugins/tree/master/packages/ds
 The client card shows the state recorded in the session log:
 
 - `running`: a step is executing.
-- `paused`: stopped at a `gate`, or interrupted. Continue with `/wf-resume` or the Resume button.
+- `paused`: stopped at a `gate`, interrupted, or failed. Continue with `/wf-resume` or the toolbar button. A failure keeps `pauseReason: "failed"` and the error text; the button reads **Retry**.
 - `completed`: all steps finished.
-- `aborted`: discarded with `/wf-abort` or the Discard button, or cancelled by signal.
+- `aborted`: discarded with `/wf-abort` or the Discard button, or cancelled by signal. Pre-upgrade runs recorded a failure as `aborted` with an error; those still show **Retry** and can be discarded.
+
+**Failure handling.** A step that fails stops the workflow at that step instead of continuing:
+
+- A prompt turn that ends in an error, at the output-token limit, or blocked before it ran fails the step. An interrupted turn is not a failure.
+- A subagent that ends with `error`, `max-tokens`, or `refusal` fails the step, even when the step declares no outputs.
+- Missing or unwritten declared outputs fail the step after the usual retries.
+- The failed step is retried in place; earlier steps and their outputs stay. Parallel subagent steps keep the results of every item that finished, so a retry re-runs only the failed items.
 
 -----
 
@@ -315,7 +348,8 @@ Functional core, imperative shell. Pure modules (`types.ts`, `parser.ts`, `boole
 
 | File | Role |
 |---|---|
-| `src/index.ts` | Plugin entry: projection `workflow`, skill, tools, five commands, `session/event` listener that starts pending workflows on `command/done`. |
+| `src/index.ts` | Plugin entry: projection `workflow`, skill, tools, five commands, per-Agent tool offers (`AgentToolRegistry`), `session/event` listener that starts pending workflows on `command/done`. |
+| `src/config.ts` | Plugin config schema (`modelShortcuts`) and startup validation. |
 | `src/runner.ts` | Request, validation, execution, resume, abort, list. |
 | `src/effects.ts` | `DshWorkflowEffectContext`: workflow lookup, file reads, scratch dir, event append. |
 | `src/transitions.ts` | Pure step transitions, pause/abort, state folding, projection. |
@@ -326,7 +360,7 @@ Functional core, imperative shell. Pure modules (`types.ts`, `parser.ts`, `boole
 
 ### Persisted state
 
-Workflow progress is stored as `command/run` + `command/done` pairs named `wf-event` (`WORKFLOW_EVENT_NAME`). The immutable workflow document and invocation are written once in an `init` event; later events carry only step index, status, gate, outputs, and errors. Title changes use `session/title`. The session projection `workflow` (state version 1) holds `status` (`idle`, `running`, `paused`, `aborted`, `completed`), `runId`, `stepIndex`, `skillInvoked`. Resume reconstructs everything from events.
+Workflow progress is stored as `command/run` + `command/done` pairs named `wf-event` (`WORKFLOW_EVENT_NAME`). The immutable workflow document and invocation are written once in an `init` event; later events carry only step index, status, pause reason, gate, outputs, wave progress, and errors. Title changes use `session/title`. The session projection `workflow` (state version 1) holds `status` (`idle`, `running`, `paused`, `aborted`, `completed`), `runId`, `stepIndex`, `skillInvoked`. Resume reconstructs everything from events.
 
 ### Validation rules
 
@@ -339,6 +373,7 @@ Run by `/wf`, `/wf-validate`, `wf_validate`, and when a queued request starts:
 - `foreach` must reference a declared `list` output.
 - Choice mappings are exhaustive, reference valid choices, and do not collide.
 - A step cannot declare both `output` and `outputs`; `output` and `foreach` are subagent-only.
+- Configured `modelShortcuts` are validated when the plugin loads: every value must be `<llmProvider>/<model>[:thinking]`, without a preset and without `inherit`.
 
 ### Outputs
 
@@ -363,7 +398,9 @@ Run by `/wf`, `/wf-validate`, `wf_validate`, and when a queued request starts:
   - `@reviewer/deepseek-reasoner`, `@reviewer/deepseek-reasoner:high`, `@reviewer/acp-codex-acp/gpt-6.1-sol:medium`
   - templated: `"{{args.effort}}"`, `"@reviewer/{{args.model}}:{{args.thinking}}"`
 - Object: `{ provider?, llmProvider?, preset?, model?, thinking? }`. `model: inherit` (or a template resolving to it) equals the `inherit` shorthand. Omitting `model` inherits the parent's provider and model. `inherit` is reserved and cannot name a model.
+- Shortcuts from the plugin config stand in for `[llmProvider/]model[:thinking]`: `subagent: "@reviewer/fast"`, `subagent: "fast"`, or `subagent: { model: fast }` expands to the configured provider, model, and reasoning effort.
 - Subagents run autonomously. Their output is not injected into later prompt steps unless referenced with `{{outputs.<name>}}`.
+- Every subagent prompt carries a `<rules>` block that forbids intermediate messages (no progress updates, partial results, questions, or acknowledgements) and tells the subagent to put the complete result in its final reply. The result is taken from that reply and the declared outputs only. This is an instruction, not enforcement.
 
 #### `foreach`
 
@@ -412,11 +449,11 @@ Workflow files, arguments, and model output (via `save_output`) are untrusted in
 
 #### What the model sees
 
-Each prompt step is sent as one message: a `[STEP n OF m: <name>]` header, a `<workflow-info>` block (workflow name, step number), optional `<workflow-resume>`, optional `<user-instructions>`, optional `<output-requirements>`, `<step-instructions>` with the interpolated prompt, and `<rules>` (do only this step, conclude when done, do not anticipate later steps). Output requirements name each output and how to produce it: file path to write, or `save_output` with `name` and value (JSON array string for lists). Failed output verification sends a retry prompt, up to 3 times. `print` steps are not sent to the model.
+Each prompt step is sent as one message: a `[STEP n OF m: <name>]` header, a `<workflow-info>` block (workflow name, step number), optional `<workflow-resume>`, optional `<user-instructions>`, optional `<output-requirements>`, `<step-instructions>` with the interpolated prompt, and `<rules>` (do only this step, conclude when done, do not anticipate later steps). Output requirements name each output and how to produce it: file path to write, or `save_output` with `name` and value (JSON array string for lists). Failed output verification sends a retry prompt, up to 3 times. `print` steps are not sent to the model. A subagent step instead sends the interpolated prompt, a `<rules>` block (work as an autonomous step, send no intermediate messages, deliver the complete result in the final reply), and then the optional `<output-requirements>` block. Retrying a failed subagent sends only a `<workflow-continuation>` block (the previous stop reason and the diagnostic) to the same child session when the provider supports continuable children, so it continues instead of repeating finished work; otherwise the step's original prompt starts a fresh child.
 
 #### Token effect
 
-One message per prompt step, plus up to 3 retry messages per step when outputs are missing. Print steps and gates cost nothing.
+One message per prompt step, plus up to 3 retry messages per step when outputs are missing. Subagent steps send one message per activation. Print steps and gates cost nothing.
 
 #### KV Cache effect
 
@@ -440,7 +477,7 @@ Static catalog entry; the body extends the conversation.
 
 #### What the model sees
 
-Two tools with `{ success, message }` results. `save_output` appears only while a workflow is `running`; `wf_validate` once a workflow has started or the skill was loaded.
+Two tools with `{ success, message }` results. `save_output` appears only while a workflow is `running`; `wf_validate` once a workflow has started or the skill was loaded. The plugin updates each Agent's tool offer when the Agent is created and on every Session event, so the next model step sees it; a tool withdrawn while a step runs fails that step's unstarted calls to it.
 
 #### Token effect
 

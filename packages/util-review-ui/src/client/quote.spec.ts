@@ -1,6 +1,13 @@
+// @vitest-environment happy-dom
 import { writeClipboard } from "@deepseek-ai/dsh-client-ui-primitives";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { formatQuoteContent, quoteToComposer } from "./quote.ts";
+import {
+	displayQuotePath,
+	formatQuoteContent,
+	numberDiffRows,
+	quoteOf,
+	quoteToComposer,
+} from "./quote.ts";
 
 vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	writeClipboard: vi.fn().mockResolvedValue(true),
@@ -13,9 +20,8 @@ beforeEach(() => {
 describe("formatQuoteContent", () => {
 	it("includes explicit lines and path in header and chip text", () => {
 		const formatted = formatQuoteContent({
-			path: "src/utils.ts",
-			lines: "14–20",
 			text: "const a = 1;\nconst b = 2;",
+			source: { path: "src/utils.ts", lines: "14–20" },
 		});
 
 		expect(formatted.chipText).toBe(
@@ -28,8 +34,8 @@ describe("formatQuoteContent", () => {
 
 	it("omits line label when lines is undefined without inventing lines", () => {
 		const formatted = formatQuoteContent({
-			path: "src/main.ts",
 			text: "preventDefault();",
+			source: { path: "src/main.ts" },
 		});
 
 		expect(formatted.chipText).toBe("**src/main.ts**\npreventDefault();");
@@ -40,8 +46,8 @@ describe("formatQuoteContent", () => {
 
 	it("trims trailing newline from text to avoid trailing empty quote line", () => {
 		const formatted = formatQuoteContent({
-			path: "src/config.json",
 			text: '{\n  "key": "value"\n}\n',
+			source: { path: "src/config.json" },
 		});
 
 		expect(formatted.markdownText).toBe(
@@ -66,9 +72,8 @@ describe("quoteToComposer", () => {
 
 		quoteToComposer(
 			{
-				path: "packages/app/index.ts",
-				lines: "42",
 				text: 'console.log("hello");',
+				source: { path: "packages/app/index.ts", lines: "42" },
 			},
 			inputActions,
 		);
@@ -95,9 +100,8 @@ describe("quoteToComposer", () => {
 
 		quoteToComposer(
 			{
-				path: "packages/app/index.ts",
-				lines: "42",
 				text: 'console.log("hello");',
+				source: { path: "packages/app/index.ts", lines: "42" },
 			},
 			inputActions,
 		);
@@ -132,9 +136,8 @@ describe("quoteToComposer", () => {
 
 		quoteToComposer(
 			{
-				path: "packages/app/index.ts",
-				lines: "10",
 				text: "return false;",
+				source: { path: "packages/app/index.ts", lines: "10" },
 			},
 			inputActions,
 		);
@@ -163,9 +166,8 @@ describe("quoteToComposer", () => {
 
 		quoteToComposer(
 			{
-				path: "packages/app/index.ts",
-				lines: "10",
 				text: "return false;",
+				source: { path: "packages/app/index.ts", lines: "10" },
 			},
 			inputActions,
 		);
@@ -202,9 +204,8 @@ describe("quoteToComposer", () => {
 
 		quoteToComposer(
 			{
-				path: "packages/app/index.ts",
-				lines: "10",
 				text: "return false;",
+				source: { path: "packages/app/index.ts", lines: "10" },
 			},
 			inputActions,
 		);
@@ -233,9 +234,8 @@ describe("quoteToComposer", () => {
 
 		quoteToComposer(
 			{
-				path: "packages/app/index.ts",
-				lines: "10",
 				text: "fallback to clipboard;",
+				source: { path: "packages/app/index.ts", lines: "10" },
 			},
 			inputActions,
 		);
@@ -245,4 +245,140 @@ describe("quoteToComposer", () => {
 		);
 		expect(persistDraft).not.toHaveBeenCalled();
 	});
+});
+
+function source(kind: string, rows: readonly string[]): HTMLElement[] {
+	document.body.innerHTML = `<div data-quote="${kind}" data-quote-path="a.ts"></div>`;
+	return rows.map((text) => {
+		const row = document.createElement("span");
+		row.className = "line";
+		row.textContent = text;
+		document.body.firstElementChild?.append(row);
+		return row;
+	});
+}
+
+function pickRange(first: HTMLElement, last = first) {
+	const range = document.createRange();
+	range.setStart(first, 0);
+	range.setEnd(last, last.childNodes.length);
+	return range;
+}
+
+function pick(first: HTMLElement, last = first) {
+	return quoteOf(pickRange(first, last), "x", undefined).source;
+}
+
+describe("quoteOf", () => {
+	it("quotes plain text outside a source", () => {
+		document.body.innerHTML = "<p>hello</p>";
+		const range = document.createRange();
+		range.selectNodeContents(document.body);
+		expect(quoteOf(range, "hello", "/w")).toEqual({ text: "hello" });
+	});
+
+	it("numbers code rows and gives rendered markdown no lines", () => {
+		const code = source("code", ["a", "b", "c"]);
+		expect(pick(code[1], code[2])).toEqual({ path: "a.ts", lines: "2–3" });
+		expect(pick(source("markdown", ["a"])[0])).toEqual({ path: "a.ts" });
+	});
+
+	it("reports file lines from the hunk headers of a diff", () => {
+		const rows = source("diff", [
+			"--- a/a.ts",
+			"+++ b/a.ts",
+			"@@ -8,3 +12,3 @@",
+			" keep",
+			"-gone",
+			"+new",
+			" tail",
+			"@@ -40,1 +44,0 @@",
+			"-dropped",
+		]);
+		expect(
+			[
+				pick(rows[5]),
+				pick(rows[4]),
+				pick(rows[3], rows[6]),
+				pick(rows[8]),
+				pick(rows[0], rows[2]),
+			].map((found) => found?.lines),
+		).toEqual(["13", "old 9", "12–14", "old 40", undefined]);
+	});
+
+	it("numbers added and deleted files", () => {
+		const added = source("diff", ["@@ -0,0 +1,2 @@", "+a", "+b"]);
+		expect(pick(added[1], added[2])?.lines).toBe("1–2");
+		const deleted = source("diff", ["@@ -1,2 +0,0 @@", "-a", "-b"]);
+		expect(pick(deleted[1], deleted[2])?.lines).toBe("old 1–2");
+	});
+
+	it("drops the marker column only when every picked row is unchanged", () => {
+		const rows = source("diff", [
+			"@@ -39,3 +39,3 @@",
+			" - Hint mode",
+			" - Hotkey",
+			"+added",
+		]);
+		const quoted = (text: string, first: HTMLElement, last = first) =>
+			quoteOf(pickRange(first, last), text, undefined);
+		expect(quoted(" - Hint mode", rows[1])).toEqual({
+			text: "- Hint mode",
+			source: { path: "a.ts", lines: "39" },
+		});
+		expect(quoted(" - Hint mode\n - Hotkey", rows[1], rows[2]).text).toBe(
+			"- Hint mode\n- Hotkey",
+		);
+		expect(quoted(" - Hotkey\n+added", rows[2], rows[3]).text).toBe(
+			" - Hotkey\n+added",
+		);
+	});
+});
+
+it("numbers diff rows by file line and leaves headers blank", () => {
+	const rows = source("diff", [
+		"--- a/a.ts",
+		"@@ -35,3 +35,3 @@",
+		" keep",
+		"-old",
+		"+new",
+		"\\ No newline at end of file",
+		"@@ -99,1 +100,1 @@",
+		" far",
+	]);
+	numberDiffRows(document.body.firstElementChild as Element);
+	expect(rows.map((row) => row.getAttribute("data-file-line"))).toEqual([
+		null,
+		null,
+		"35",
+		"36",
+		"36",
+		null,
+		null,
+		"100",
+	]);
+});
+
+it("shortens only paths inside the workspace", () => {
+	expect(
+		["/w/src/a.ts", "/other/a.ts", "src/a.ts"].map((path) =>
+			displayQuotePath("/w", path),
+		),
+	).toEqual(["src/a.ts", "/other/a.ts", "src/a.ts"]);
+});
+
+it("shortens a source path against the folder the quote goes to", () => {
+	document.body.innerHTML = `<div data-quote="code" data-quote-path="/b/src/a.ts"><span class="line">x</span></div>`;
+	const range = pickRange(document.querySelector("span") as HTMLElement);
+	expect(
+		["/b", "/a", undefined].map((cwd) => quoteOf(range, "x", cwd).source?.path),
+	).toEqual(["src/a.ts", "/b/src/a.ts", "/b/src/a.ts"]);
+});
+
+it("shortens backslash paths and keeps outside ones as spelled", () => {
+	expect(
+		["C:\\w\\src\\a.ts", "C:\\other\\a.ts"].map((path) =>
+			displayQuotePath("C:\\w", path),
+		),
+	).toEqual(["src/a.ts", "C:\\other\\a.ts"]);
 });

@@ -1,0 +1,51 @@
+{
+	"latestRun": {
+		"workflow": {
+			"name": "Subagent Stop Reason Failure",
+			"args": {},
+			"steps": [
+				{
+					"kind": "subagent",
+					"name": "Refused Subagent",
+					"prompt": "Do the work",
+					"config": {
+						"provider": "spawn"
+					},
+					"output": "result"
+				},
+				{
+					"kind": "print",
+					"name": "Step 2",
+					"text": "Result: {{outputs.result}}"
+				}
+			]
+		},
+		"invocation": {
+			"targetPath": "workflow.yaml",
+			"rawInput": "workflow.yaml",
+			"resolvedArgs": {},
+			"runId": "test-session-run"
+		},
+		"state": {
+			"stepIndex": 0,
+			"status": "paused",
+			"waveProgress": {
+				"0": {
+					"failed": {
+						"_": {
+							"childId": "mock-child-0",
+							"stopReason": "refusal",
+							"message": "policy declined"
+						}
+					}
+				}
+			},
+			"pauseReason": "failed",
+			"error": "1 of 1 subagent step(s) failed: Step 1 of 2: Refused Subagent (refusal: policy declined)"
+		}
+	},
+	"lastResult": {
+		"kind": "error",
+		"text": "Workflow execution failed at step 1/2: 1 of 1 subagent step(s) failed: Step 1 of 2: Refused Subagent (refusal: policy declined). Fix the cause, then press Retry or run /wf-resume"
+	}
+}

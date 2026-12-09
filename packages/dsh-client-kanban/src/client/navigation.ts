@@ -1,94 +1,60 @@
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import type {
+	ISessionTabs,
+	SessionTabsState,
+} from "@lukstei/dsh-client-session-tabs/client-contract";
+import { createOpenedStore } from "./opened-sessions.ts";
+
+type ShownSnapshot = Pick<SessionTabsState, "selectedId" | "native">;
+
+const NO_SESSION: ShownSnapshot = { selectedId: undefined, native: false };
 
 /**
- * Purpose: Keep optional navigation scoped to one Kanban activation.
+ * Purpose: Keep optional Session Tabs navigation scoped to one Kanban activation.
  * Contract:
- * - Inputs: Native workspace session navigation.
- * - Outputs: Observable membership and replaceable navigation actions.
+ * - Inputs: Native workspace session navigation; `connect` swaps in the session workspace.
+ * - Outputs: Observable shown session, opened sessions and the actions Kanban needs.
  * - Throws / Errors: Navigation errors propagate.
  */
 export function createNavigation(open: (id: SessionId) => void) {
-	const empty: {
-		sessionIds: readonly SessionId[];
-		focusedSessionId: SessionId | undefined;
-		maximizedSessionId: SessionId | undefined;
-		suspended: boolean;
-	} = {
-		sessionIds: [],
-		focusedSessionId: undefined,
-		maximizedSessionId: undefined,
-		suspended: false,
-	};
-	const base = {
-		getSnapshot: () => empty,
-		openSession: open,
-		openLinkedSession: (_ownerId: SessionId, id: SessionId) => open(id),
-		toggleSession: open,
-		removeSession: (_id: SessionId) => {},
-		startTask: open,
-		toggleMaximize: (_id: SessionId) => {},
-		setHoveredSession: (_id: SessionId | undefined) => {},
-	};
-	let current = base;
+	let current: ISessionTabs | undefined;
 	const listeners = new Set<() => void>();
+	const opened = createOpenedStore();
 	const notify = () => {
 		for (const listener of listeners) listener();
 	};
-	const toggleSession = (id: SessionId) => {
-		const { maximizedSessionId } = current.getSnapshot();
-		if (maximizedSessionId !== undefined && maximizedSessionId !== id) {
-			current.toggleMaximize(maximizedSessionId);
-		}
-		current.toggleSession(id);
-	};
-	const startTask = (id: SessionId) => {
-		current.startTask(id);
-	};
-	const focusSession = (id: SessionId) => {
-		const snapshot = current.getSnapshot();
-		if (snapshot.maximizedSessionId === id && !snapshot.suspended) return;
-		if (snapshot.sessionIds.length > 0 && !snapshot.sessionIds.includes(id)) {
-			toggleSession(id);
-		} else {
-			current.openSession(id);
-		}
-	};
-	const maximizeSession = (id: SessionId) => {
-		focusSession(id);
-		const snapshot = current.getSnapshot();
-		if (snapshot.sessionIds.length > 1 && snapshot.maximizedSessionId !== id) {
-			current.toggleMaximize(id);
-		}
+	const select = (id: SessionId) => {
+		if (current === undefined) open(id);
+		else current.select(id);
 	};
 	return {
-		getSnapshot: () => current.getSnapshot(),
+		getSnapshot: (): ShownSnapshot =>
+			current === undefined ? NO_SESSION : current.getSnapshot(),
 		subscribe: (listener: () => void) => {
 			listeners.add(listener);
 			return () => {
 				listeners.delete(listener);
 			};
 		},
-		openSession: (id: SessionId) => current.openSession(id),
-		openLinkedSession: (ownerId: SessionId, id: SessionId) =>
-			current.openLinkedSession(ownerId, id),
-		focusSession,
-		maximizeSession,
-		toggleSession,
-		removeSession: (id: SessionId) => current.removeSession(id),
-		setHoveredSession: (id: SessionId | undefined) =>
-			current.setHoveredSession(id),
-		startTask,
-		toggleMaximize: (id: SessionId) => current.toggleMaximize(id),
-		connect: (
-			integration: typeof base,
-			subscribe: (cb: () => void) => () => void,
-		) => {
-			current = integration;
-			const off = subscribe(notify);
+		select,
+		opened,
+		close: (id: SessionId) => {
+			// the workspace picks the next row while this one is still listed
+			current?.close(id);
+			opened.remove((entry) => entry === id);
+		},
+		/** A collected link opens over its owner's pane. */
+		openLinked: (ownerId: SessionId, id: SessionId) => {
+			if (current === undefined) open(id);
+			else current.open(ownerId, { kind: "session", target: id });
+		},
+		connect: (tabs: ISessionTabs) => {
+			current = tabs;
+			const off = tabs.subscribe(notify);
 			notify();
 			return () => {
 				off();
-				current = base;
+				current = undefined;
 				notify();
 			};
 		},

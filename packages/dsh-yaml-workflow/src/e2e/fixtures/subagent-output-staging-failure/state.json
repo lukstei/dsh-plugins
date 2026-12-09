@@ -37,12 +37,23 @@
 		},
 		"state": {
 			"stepIndex": 0,
-			"status": "aborted",
+			"status": "paused",
+			"waveProgress": {
+				"0": {
+					"failed": {
+						"_": {
+							"stopReason": "validation",
+							"message": "Step 1 subagent file output 'report' returned path 'wrong-path.md', expected 'expected.md'"
+						}
+					}
+				}
+			},
+			"pauseReason": "failed",
 			"error": "Step 1 subagent file output 'report' returned path 'wrong-path.md', expected 'expected.md'"
 		}
 	},
 	"lastResult": {
 		"kind": "error",
-		"text": "Workflow execution failed at step 1/2: Step 1 subagent file output 'report' returned path 'wrong-path.md', expected 'expected.md'"
+		"text": "Workflow execution failed at step 1/2: Step 1 subagent file output 'report' returned path 'wrong-path.md', expected 'expected.md'. Fix the cause, then press Retry or run /wf-resume"
 	}
 }

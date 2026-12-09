@@ -15,6 +15,7 @@ import type {
 import { CommandId } from "@deepseek-ai/dsh-commands";
 import type { Session, SessionEvent } from "@deepseek-ai/dsh-session";
 import type { ToolDefinition } from "@deepseek-ai/dsh-tools";
+import type { AgentToolRegistry } from "@deepseek-ai/dsh-tools/pipeline";
 import { expect, test, vi } from "vitest";
 import { WorkflowTestRunner } from "./e2e/test-runner.ts";
 import {
@@ -22,7 +23,14 @@ import {
 	foldWorkflowState,
 	initialWorkflowRunSummary,
 } from "./fold.ts";
-import { apply, inject, name, WORKFLOW_EVENT_NAME } from "./index.ts";
+import {
+	apply,
+	Config,
+	inject,
+	name,
+	WORKFLOW_EVENT_NAME,
+	type WorkflowConfig,
+} from "./index.ts";
 import { executeWorkflow } from "./runner.ts";
 import type { WorkflowRunSummary } from "./types.ts";
 
@@ -38,7 +46,8 @@ test("plain Node imports the built JavaScript package entry", () => {
 		const plugin = await import("@lukstei/dsh-yaml-workflow");
 		assert.equal(plugin.name, "dsh-workflow-runner");
 		assert.equal(typeof plugin.apply, "function");
-		assert.deepEqual(plugin.inject, ["commands", "sessionProjections", "subagents", "tools", "skills"]);
+		assert.equal(typeof plugin.Config, "function");
+		assert.deepEqual(plugin.inject, ["commands", "sessionProjections", "subagents", "tools", "skills", "agents", "workingDirectory"]);
 	`,
 		],
 		{
@@ -96,13 +105,15 @@ function createMockContext() {
 				registeredCommands.set(cmd.name, cmd);
 			},
 		},
+		agents: { list: () => [], get: () => undefined },
+		workingDirectory: {
+			get: (session: { header: { cwd: string } }) => session.header.cwd,
+		},
 		tools: {
-			register(
-				tool: ToolDefinition,
-				opts?: { when?: (ctx: { agent?: unknown }) => boolean },
-			) {
-				registeredTools.set(tool.name, tool);
-				if (opts) registeredToolOpts.set(tool.name, opts);
+			include(registry: AgentToolRegistry) {
+				offered = registry;
+				for (const tool of registry.getAll())
+					registeredTools.set(tool.name, tool);
 			},
 		},
 		sessionProjections: {
@@ -136,9 +147,14 @@ function createMockContext() {
 		},
 		emit() {},
 		on(
-			_event: string,
+			event: string,
 			listener: (session: Session, event: SessionEvent) => void,
 		) {
+			if (event === "agent/created") {
+				// type-safe: the mock dispatches by event name, and this name carries the agent payload.
+				onAgentCreated = listener as unknown as typeof onAgentCreated;
+				return () => {};
+			}
 			listeners.add(listener);
 			return () => {
 				listeners.delete(listener);
@@ -146,16 +162,19 @@ function createMockContext() {
 		},
 	};
 
-	const registeredToolOpts = new Map<
-		string,
-		{ when?: (ctx: { agent?: unknown }) => boolean }
-	>();
+	let offered: AgentToolRegistry;
+	let onAgentCreated: (payload: { agent: Agent }) => void;
 
 	return {
 		ctx,
 		registeredCommands,
 		registeredTools,
-		registeredToolOpts,
+		offeredTo(session: unknown): string[] {
+			// type-safe: tool offering reads only the Agent's Session.
+			const agent = { session } as Agent;
+			onAgentCreated({ agent });
+			return offered.getAll(agent).map((tool) => tool.name);
+		},
 		sessionStates,
 		getRegisteredSkill: () => registeredSkill,
 		logs,
@@ -170,18 +189,39 @@ function createMockContext() {
 
 test("plugin metadata exports", () => {
 	assert.equal(name, "dsh-workflow-runner");
+	// edge case: the shipped plugin row uses an empty config, so the default must materialize.
+	assert.deepEqual(Config({} as WorkflowConfig), { modelShortcuts: {} });
 	assert.deepEqual(inject, [
 		"commands",
 		"sessionProjections",
 		"subagents",
 		"tools",
 		"skills",
+		"agents",
+		"workingDirectory",
 	]);
+});
+
+test("apply does not start when the model shortcut config is invalid", async () => {
+	const { ctx, registeredCommands, registeredTools, getRegisteredSkill } =
+		createMockContext();
+
+	await assert.rejects(
+		() =>
+			apply(ctx as unknown as Context, {
+				modelShortcuts: { fast: "deepseek-chat" },
+			}),
+		/Invalid config for dsh-workflow-runner:\n- modelShortcuts\.fast: expected '<llmProvider>\/<model>\[:thinking\]'/,
+	);
+
+	assert.equal(registeredCommands.size, 0);
+	assert.equal(registeredTools.size, 0);
+	assert.equal(getRegisteredSkill(), null);
 });
 
 test("apply registers commands and tool", async () => {
 	const { ctx, registeredCommands, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 
 	assert.ok(registeredCommands.has("wf"));
 	assert.ok(registeredCommands.has("wf-resume"));
@@ -196,14 +236,14 @@ test("apply throws when injected tools service is missing", async () => {
 	const { ctx } = createMockContext();
 	const ctxNoTools = { ...ctx, tools: undefined };
 	await assert.rejects(
-		async () => apply(ctxNoTools as unknown as Context),
+		async () => apply(ctxNoTools as unknown as Context, { modelShortcuts: {} }),
 		TypeError,
 	);
 });
 
 test("save_output tool: render helper returns formatted text", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
@@ -215,22 +255,12 @@ test("save_output tool: render helper returns formatted text", async () => {
 });
 
 test("save_output tool: when admission guard admits only actively running workflows", async () => {
-	const { ctx, registeredToolOpts } = createMockContext();
-	await apply(ctx as unknown as Context);
-
-	const opts = registeredToolOpts.get("save_output");
-	assert.ok(opts?.when);
+	const { ctx, offeredTo } = createMockContext();
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 
 	// Inactive session: false
 	const inactiveSession = { id: "sess-inactive", snapshotEvents: () => [] };
-	assert.equal(
-		opts.when({
-			agent: {
-				session: inactiveSession as unknown as Session,
-			} as unknown as Agent,
-		}),
-		false,
-	);
+	assert.equal(offeredTo(inactiveSession).includes("save_output"), false);
 
 	// Active running session: true
 	const activeSession = {
@@ -258,19 +288,12 @@ test("save_output tool: when admission guard admits only actively running workfl
 			},
 		],
 	};
-	assert.equal(
-		opts.when({
-			agent: {
-				session: activeSession as unknown as Session,
-			} as unknown as Agent,
-		}),
-		true,
-	);
+	assert.equal(offeredTo(activeSession).includes("save_output"), true);
 });
 
 test("plugin registers embedded skill", async () => {
 	const { ctx, getRegisteredSkill } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 
 	const skill = getRegisteredSkill() as {
 		name: string;
@@ -284,22 +307,12 @@ test("plugin registers embedded skill", async () => {
 });
 
 test("wf_validate tool: when admission guard admits on skill invocation or workflow activity", async () => {
-	const { ctx, registeredToolOpts } = createMockContext();
-	await apply(ctx as unknown as Context);
-
-	const opts = registeredToolOpts.get("wf_validate");
-	assert.ok(opts?.when);
+	const { ctx, offeredTo } = createMockContext();
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 
 	// 1. Inactive session: false
 	const inactiveSession = { id: "sess-inactive", snapshotEvents: () => [] };
-	assert.equal(
-		opts.when({
-			agent: {
-				session: inactiveSession as unknown as Session,
-			} as unknown as Agent,
-		}),
-		false,
-	);
+	assert.equal(offeredTo(inactiveSession).includes("wf_validate"), false);
 
 	// 2. Session with skill tool call: true
 	const skillSession = {
@@ -314,14 +327,7 @@ test("wf_validate tool: when admission guard admits on skill invocation or workf
 			},
 		],
 	};
-	assert.equal(
-		opts.when({
-			agent: {
-				session: skillSession as unknown as Session,
-			} as unknown as Agent,
-		}),
-		true,
-	);
+	assert.equal(offeredTo(skillSession).includes("wf_validate"), true);
 
 	// 3. Session with wf slash command: true
 	const commandSession = {
@@ -336,14 +342,7 @@ test("wf_validate tool: when admission guard admits on skill invocation or workf
 			},
 		],
 	};
-	assert.equal(
-		opts.when({
-			agent: {
-				session: commandSession as unknown as Session,
-			} as unknown as Agent,
-		}),
-		true,
-	);
+	assert.equal(offeredTo(commandSession).includes("wf_validate"), true);
 
 	// 4. Session with active running workflow: true
 	const runningSession = {
@@ -371,19 +370,12 @@ test("wf_validate tool: when admission guard admits on skill invocation or workf
 			},
 		],
 	};
-	assert.equal(
-		opts.when({
-			agent: {
-				session: runningSession as unknown as Session,
-			} as unknown as Agent,
-		}),
-		true,
-	);
+	assert.equal(offeredTo(runningSession).includes("wf_validate"), true);
 });
 
 test("save_output tool execute: fails when agent session is missing", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
@@ -400,7 +392,7 @@ test("save_output tool execute: fails when agent session is missing", async () =
 
 test("save_output tool execute: fails when no active workflow run exists", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
 
@@ -425,7 +417,7 @@ test("save_output tool execute: fails when no active workflow run exists", async
 
 test("save_output tool execute: fails when workflow is not running", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
 
@@ -486,7 +478,7 @@ test("save_output tool execute: fails when workflow is not running", async () =>
 
 test("save_output tool execute: fails when current step declares no outputs", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
 
@@ -547,7 +539,7 @@ test("save_output tool execute: fails when current step declares no outputs", as
 
 test("save_output tool execute: fails when output name is undeclared or non-string", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
 
@@ -617,7 +609,7 @@ test("save_output tool execute: fails when output name is undeclared or non-stri
 
 test("save_output tool execute: successfully saves output and appends events", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
 
@@ -702,7 +694,7 @@ test("save_output tool execute: successfully saves output and appends events", a
 
 test("save_output tool execute: validates and saves list outputs with bounds", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
 
@@ -878,7 +870,7 @@ test("save_output tool execute: validates and saves list outputs with bounds", a
 		    "value": "not-json",
 		    "verified": {
 		      "kind": "error",
-		      "text": "Workflow execution failed at step 1/2: Step 1 output verification failed after 3 attempts",
+		      "text": "Workflow execution failed at step 1/2: Step 1 output verification failed after 3 attempts. Fix the cause, then press Retry or run /wf-resume",
 		    },
 		  },
 		  {
@@ -897,7 +889,7 @@ test("save_output tool execute: validates and saves list outputs with bounds", a
 		    "value": ""text"",
 		    "verified": {
 		      "kind": "error",
-		      "text": "Workflow execution failed at step 1/2: Step 1 output verification failed after 3 attempts",
+		      "text": "Workflow execution failed at step 1/2: Step 1 output verification failed after 3 attempts. Fix the cause, then press Retry or run /wf-resume",
 		    },
 		  },
 		  {
@@ -919,7 +911,7 @@ test("save_output tool execute: validates and saves list outputs with bounds", a
 		    "value": "["a",1]",
 		    "verified": {
 		      "kind": "error",
-		      "text": "Workflow execution failed at step 1/2: Step 1 output verification failed after 3 attempts",
+		      "text": "Workflow execution failed at step 1/2: Step 1 output verification failed after 3 attempts. Fix the cause, then press Retry or run /wf-resume",
 		    },
 		  },
 		  {
@@ -938,7 +930,7 @@ test("save_output tool execute: validates and saves list outputs with bounds", a
 		    "value": "[]",
 		    "verified": {
 		      "kind": "error",
-		      "text": "Workflow execution failed at step 1/2: Step 1 output verification failed after 3 attempts",
+		      "text": "Workflow execution failed at step 1/2: Step 1 output verification failed after 3 attempts. Fix the cause, then press Retry or run /wf-resume",
 		    },
 		  },
 		  {
@@ -1006,7 +998,7 @@ test("save_output tool execute: validates and saves list outputs with bounds", a
 		    "value": "["a","b","c","d"]",
 		    "verified": {
 		      "kind": "error",
-		      "text": "Workflow execution failed at step 1/2: Step 1 output verification failed after 3 attempts",
+		      "text": "Workflow execution failed at step 1/2: Step 1 output verification failed after 3 attempts. Fix the cause, then press Retry or run /wf-resume",
 		    },
 		  },
 		  {
@@ -1050,7 +1042,7 @@ test("save_output tool execute: validates and saves list outputs with bounds", a
 
 test("/wf command: returns validation error for missing workflow file", async () => {
 	const { ctx, registeredCommands } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 	const wfCmd = registeredCommands.get("wf");
 	assert.ok(wfCmd);
 
@@ -1072,7 +1064,7 @@ test("/wf command: returns validation error for missing workflow file", async ()
 
 test("/wf command: validates and records a request on success", async () => {
 	const { ctx, registeredCommands, publish } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 	const wfCmd = registeredCommands.get("wf");
 	assert.ok(wfCmd);
 
@@ -1139,7 +1131,7 @@ test("/wf command: validates and records a request on success", async () => {
 
 test("/wf-resume and /wf-abort command handlers invoke corresponding workflows", async () => {
 	const { ctx, registeredCommands } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 
 	const resumeCmd = registeredCommands.get("wf-resume");
 	assert.ok(resumeCmd);
@@ -1189,7 +1181,7 @@ test.each(["complete", "stop", "fail"] as const)(
 	"/wf-resume acknowledges before prompt settlement and survives request cancellation: %s",
 	async (outcome) => {
 		const { ctx, registeredCommands, publish } = createMockContext();
-		await apply(ctx as unknown as Context);
+		await apply(ctx as unknown as Context, { modelShortcuts: {} });
 		const resume = registeredCommands.get("wf-resume");
 		assert.ok(resume);
 		const runner = new WorkflowTestRunner({
@@ -1268,11 +1260,7 @@ test.each(["complete", "stop", "fail"] as const)(
 			await vi.waitFor(() =>
 				assert.equal(
 					foldWorkflowState(runner.events)?.state.status,
-					outcome === "complete"
-						? "completed"
-						: outcome === "stop"
-							? "paused"
-							: "aborted",
+					outcome === "complete" ? "completed" : "paused",
 				),
 			);
 		} finally {
@@ -1284,7 +1272,7 @@ test.each(["complete", "stop", "fail"] as const)(
 
 test("wf_validate tool: render helper returns formatted text", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 
 	const tool = registeredTools.get("wf_validate");
 	assert.ok(tool);
@@ -1297,7 +1285,7 @@ test("wf_validate tool: render helper returns formatted text", async () => {
 
 test("wf_validate tool execute: fails when agent session is missing", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 
 	const tool = registeredTools.get("wf_validate");
 	assert.ok(tool);
@@ -1314,7 +1302,7 @@ test("wf_validate tool execute: fails when agent session is missing", async () =
 
 test("wf_validate tool execute: validates workflow target and returns diagnostics", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context);
+	await apply(ctx as unknown as Context, { modelShortcuts: {} });
 
 	const tool = registeredTools.get("wf_validate");
 	assert.ok(tool);

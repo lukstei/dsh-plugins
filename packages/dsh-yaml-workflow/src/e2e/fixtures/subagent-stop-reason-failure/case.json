@@ -1,0 +1,27 @@
+{
+	"actions": [
+		{
+			"type": "execute",
+			"targetPath": "workflow.yaml"
+		}
+	],
+	"behavior": {
+		"subagent": {
+			"failures": {
+				"0": {
+					"stopReason": "refusal",
+					"diagnostic": "policy declined"
+				}
+			}
+		}
+	},
+	"expectedState": {
+		"status": "paused",
+		"stepIndex": 0,
+		"pauseReason": "failed"
+	},
+	"expectedResult": {
+		"kind": "error",
+		"textPattern": "refusal: policy declined"
+	}
+}

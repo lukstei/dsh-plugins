@@ -3,6 +3,7 @@ import type {} from "@deepseek-ai/dsh-api-remotes/client";
 import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/client";
 import type {} from "@deepseek-ai/dsh-api-session-controller/remote";
 import type { SessionPendingInteraction } from "@deepseek-ai/dsh-client-ui-session/client";
+import type {} from "@deepseek-ai/dsh-client-ui-session-status/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { syncAppBadge } from "./badge.ts";
 import type {} from "./contract.ts";
@@ -16,6 +17,7 @@ export const inject = [
 	"remote.session",
 	"sessions",
 	"uiSession",
+	"uiSession.sessionStatus",
 ] as const;
 
 export const STOP_NOTIFICATION_DEBOUNCE_MS = 3000;

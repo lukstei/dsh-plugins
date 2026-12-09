@@ -1,0 +1,30 @@
+{
+	"actions": [
+		{
+			"type": "execute",
+			"targetPath": "workflow.yaml"
+		},
+		{
+			"type": "resume"
+		}
+	],
+	"behavior": {
+		"subagent": {
+			"continuationSupport": "unsupported",
+			"failures": {
+				"0": {
+					"stopReason": "error",
+					"diagnostic": "transient upstream failure"
+				}
+			}
+		}
+	},
+	"expectedState": {
+		"status": "completed",
+		"stepIndex": 2
+	},
+	"expectedResult": {
+		"kind": "success",
+		"textPattern": "Completed workflow \\(2 steps\\)"
+	}
+}

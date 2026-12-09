@@ -183,6 +183,7 @@ function createMockStateNode(
 	status: "running" | "paused" | "aborted" | "completed",
 	targetPath = "build.yml --clean",
 	gate?: string,
+	failure?: string,
 ): ChatNode<"wf-state"> {
 	const steps = gate
 		? [{ kind: "prompt" as const, name: "Step 1", prompt: "gate step", gate }]
@@ -202,6 +203,9 @@ function createMockStateNode(
 			state: {
 				stepIndex: 0,
 				status,
+				...(failure === undefined
+					? {}
+					: { pauseReason: "failed" as const, error: failure }),
 			},
 		},
 	};
@@ -287,6 +291,20 @@ export const AllVariants: Story = () => (
 						"paused",
 						"deploy.yml --env=production",
 						"Approval required before rollout",
+					)}
+				/>
+			</div>
+
+			<div>
+				<div style={{ fontSize: "11px", opacity: 0.5, marginBottom: "4px" }}>
+					Failed
+				</div>
+				<WorkflowCommandCard
+					node={createMockStateNode(
+						"paused",
+						"deploy.yml --env=production",
+						undefined,
+						"provider returned 500 after 3 attempts",
 					)}
 				/>
 			</div>

@@ -6,9 +6,10 @@ import type {} from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type {} from "@deepseek-ai/dsh-client-ui-layout/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type {} from "@deepseek-ai/dsh-client-ui-session/client";
+import type {} from "@deepseek-ai/dsh-client-ui-session-status/client";
 import type {} from "@deepseek-ai/dsh-client-ui-sidebar/client";
 import type {} from "@deepseek-ai/dsh-client-ui-workspace/client";
-import type {} from "@lukstei/dsh-client-split-view/client-contract";
+import type {} from "@lukstei/dsh-client-session-tabs/client-contract";
 
 export type {
 	IWorkspaces,
@@ -32,6 +33,13 @@ declare module "@deepseek-ai/dsh-api-session-controller/client" {
 
 declare module "@deepseek-ai/dsh-client-ui-slots" {
 	interface SlotMap {
-		"kanban.preview": { kind: "single"; scope: "session" };
+		"kanban.preview": {
+			kind: "single";
+			scope: "session";
+			owner: {
+				readonly jump: import("./KanbanMatchJump.tsx").KanbanJump | undefined;
+				readonly history: import("@deepseek-ai/dsh-api-session-controller/client").ISession;
+			};
+		};
 	}
 }

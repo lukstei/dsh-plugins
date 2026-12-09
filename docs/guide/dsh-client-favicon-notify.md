@@ -61,7 +61,7 @@ None needed; defaults work. Neither package has options. See the [favicon README
 ## Works with
 
 - Kanban ([`@lukstei/dsh-client-kanban`](/guide/dsh-client-kanban)) supplies the review count. Without it the tab icon shows running and waiting sessions only, and the app badge counts waiting sessions only.
-- PWA ([`@lukstei/dsh-client-pwa`](/guide/dsh-client-pwa)) makes DSH installable, which the app-icon badge needs.
+- Installing DSH as a web app (using DSH's built-in PWA support) is needed for the app-icon badge.
 - Requires the web client; the two packages work independently of each other.
 
 ## Good to know

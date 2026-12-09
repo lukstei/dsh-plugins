@@ -41,13 +41,13 @@ Install with `dsh plugin --profile <profile> add @lukstei/dsh-schedule-script`. 
       config: {}
 ```
 
-The plugin has no config fields. Required services (`inject`): `commands`, `sessionProjections`, `tools`, `skills`, `schedule`. The web client bundle (`./client`) needs `slots`, `remote`, `remote.schedule`.
+The plugin has no config fields. Required services (`inject`): `commands`, `sessionProjections`, `tools`, `skills`, `schedule`, `agents`, `workingDirectory`. The web client bundle (`./client`) needs `slots`, `remote`, `remote.schedule`.
 
 ### Plugin dependencies
 
 Server-side and client-side entries.
 
-**Server-side** (`inject`: `commands`, `sessionProjections`, `tools`, `skills`, `schedule`):
+**Server-side** (`inject`: `commands`, `sessionProjections`, `tools`, `skills`, `schedule`, `agents`, `workingDirectory`):
 
 | Plugin / service | Required? | Provided by | Effect without it |
 |---|---|---|---|
@@ -56,6 +56,8 @@ Server-side and client-side entries.
 | `tools` | Required | @deepseek-ai/dsh-tools | Plugin stays pending; never applies. No schedule tools. |
 | `skills` | Required | @deepseek-ai/dsh-skill | Plugin stays pending; never applies. The `schedule-script` skill is not registered. |
 | `schedule` | Required | @deepseek-ai/dsh-schedule | Plugin stays pending; never applies. No automation tasks to create, list or delete. |
+| `agents` | Required | @deepseek-ai/dsh-agent | Plugin stays pending; never applies. |
+| `workingDirectory` | Required | @deepseek-ai/dsh-working-directory | Plugin stays pending; never applies. |
 
 **Client-side** (`inject`: `slots`, `remote`, `remote.schedule`):
 
@@ -137,7 +139,7 @@ Usage: `runner-cli.ts <scriptPath> <inputPath> <outputPath>`. Output is `{ succe
 
 | File | Role |
 |---|---|
-| `src/index.ts` | Plugin entry: projection, skill, tools, `agent/pre-step` hook, schedule verification and cleanup. |
+| `src/index.ts` | Plugin entry: projection, skill, tools and per-Agent tool offers (`AgentToolRegistry`), `agent/pre-step` hook, schedule verification and cleanup. |
 | `src/executor.ts` | `executeScript`: writes `input.json` in a temp dir (`dsh-script-*`), spawns `process.execPath src/runner-cli.ts <script> <in> <out>` with the session `cwd` and an abort signal, reads `output.json`. Timeout is reported as `Script execution timed out after <n>ms`. |
 | `src/runner-cli.ts` | Imports the script, calls `main`, validates the result, writes the output file. |
 | `src/parser.ts` | Schedule prompt payload and reminder-batch parsing and formatting. |
@@ -189,7 +191,7 @@ Static catalog entry. The skill body extends the conversation after the load.
 
 #### What the model sees
 
-Both tools are hidden until the session has loaded the skill, run a script, or has a script path recorded. Tool admission is resolved at turn boundaries, so they appear on the turn after the skill load. Results are a single message line (the test result also carries `state`, `prompt`, `error`, `stop`, `duration_ms`). When a script returns a `prompt`, the model receives it in place of the reminder batch message, prefixed `[Scheduled Task: <path>]`.
+Both tools are hidden until the session has loaded the skill, run a script, or has a script path recorded. The plugin updates each Agent's tool offer when the Agent is created and on every Session event, so they appear from the model step after the skill load. Results are a single message line (the test result also carries `state`, `prompt`, `error`, `stop`, `duration_ms`). When a script returns a `prompt`, the model receives it in place of the reminder batch message, prefixed `[Scheduled Task: <path>]`.
 
 #### Token effect
 

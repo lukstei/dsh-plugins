@@ -8,15 +8,13 @@ The most used controls. The full tables are in each plugin's "Controls & gesture
 
 | Where | Gesture | Result | Plugin |
 |---|---|---|---|
-| Kanban board card | click | Open the session (with split view: add or focus the pane and maximize it) | [kanban](/guide/dsh-client-kanban) |
+| Kanban board card | click | Open the session | [kanban](/guide/dsh-client-kanban) |
 | Kanban board card | drag to a lane | Move it; To Do to Active starts the agent | [kanban](/guide/dsh-client-kanban) |
-| Kanban sidebar session row | click | Open the session (with split view: add or focus the pane) | [kanban](/guide/dsh-client-kanban) |
-| Kanban sidebar session row | double click | Maximize the pane, or restore the split layout | [kanban](/guide/dsh-client-kanban) |
-| Kanban sidebar session row | Cmd/Ctrl + click | Add the session to the split or remove it | [kanban](/guide/dsh-client-kanban) |
-| Split view pane header | double click | Toggle full screen for the pane | [split view](/guide/dsh-client-split-view) |
-| Split view pane header | drag onto another pane | Reorder panes | [split view](/guide/dsh-client-split-view) |
-| Split view session link | click | Show the linked session as an overlay on the pane | [split view](/guide/dsh-client-split-view) |
-| Split view overlay | `Esc` | Close the overlay | [split view](/guide/dsh-client-split-view) |
+| Kanban sidebar session row | click | Open the session in the workspace | [kanban](/guide/dsh-client-kanban) |
+| Kanban sidebar row or toolbar (not live) | `×` in the dot's place | Close the opened session | [session workspace](/guide/dsh-client-session-tabs) |
+| Kanban sidebar row | `⌘`/`Ctrl` + up/down arrow | Show the next/previous row while a session is on screen | [kanban](/guide/dsh-client-kanban) |
+| Session link in a window | click | Stack the linked session over the current one | [session workspace](/guide/dsh-client-session-tabs) |
+| Focused prompt field, or the only visible one | `F3` | Label the visible sentences, then type a label to quote it | [quote hints](/guide/dsh-client-hint-quote) |
+| Window | `Esc` | Close the top window | [session workspace](/guide/dsh-client-session-tabs) |
 | Handoff gauge beside send | click | Run `/handoff` on the same model | [handoff](/guide/dsh-session-handoff) |
 | Composer | `/wf <file>` | Run a YAML workflow | [workflow](/guide/dsh-yaml-workflow) |
-| Composer | `/copy-transcript` | Open the session transcript copy card | [debug](/guide/dsh-debug) |

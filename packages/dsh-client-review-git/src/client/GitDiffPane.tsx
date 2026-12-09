@@ -4,7 +4,7 @@ import styles, {
 	cssText,
 } from "@lukstei/util-review-ui/client/GitDiffPane.module.css";
 import type {
-	BranchReviewScope,
+	ReviewScope,
 	ReviewSelection,
 } from "@lukstei/util-review-ui/types";
 import {
@@ -24,10 +24,10 @@ import { useReviewViewState } from "./useReviewViewState.ts";
 type Api = TypertRemoteNamespace<"workspaceReview">;
 
 export function GitDiffPane(
-	props: Pick<ScopeStandardProps<"session">, "sessionId"> &
+	props: Pick<ScopeStandardProps<"session">, "sessionId" | "useSessions"> &
 		Partial<Pick<ScopeStandardProps<"session">, "inputActions">> & {
 			api: Api;
-			scope?: BranchReviewScope;
+			scope?: ReviewScope;
 		},
 ): ReactNode {
 	return <ReviewPane key={props.sessionId} {...props} />;
@@ -37,8 +37,10 @@ function ReviewPane({
 	sessionId,
 	api,
 	inputActions,
+	useSessions,
 	scope: initialScope,
 }: Parameters<typeof GitDiffPane>[0]) {
+	const cwd = useSessions((state) => state.byId[sessionId]?.cwd);
 	const [revision, setRevision] = useState(0);
 	const reviewState = useReviewViewState(sessionId, initialScope);
 	const {
@@ -150,6 +152,7 @@ function ReviewPane({
 								sessionId={sessionId}
 								selection={selection}
 								inputActions={inputActions}
+								cwd={cwd}
 								isExpanded={reviewState.isPathExpanded}
 								onToggleExpanded={reviewState.setPathExpanded}
 								initialScrollTop={reviewState.scrollTop}
@@ -171,6 +174,7 @@ function Comparison({
 	sessionId,
 	selection,
 	inputActions,
+	cwd,
 	isExpanded,
 	onToggleExpanded,
 	initialScrollTop,
@@ -183,6 +187,7 @@ function Comparison({
 	sessionId: string;
 	selection: ReviewSelection;
 	inputActions?: Parameters<typeof GitDiffPane>[0]["inputActions"];
+	cwd: string | undefined;
 	isExpanded?: (path: string) => boolean;
 	onToggleExpanded?: (path: string, expanded: boolean) => void;
 	initialScrollTop?: number;
@@ -239,6 +244,7 @@ function Comparison({
 					api={api}
 					sessionId={sessionId}
 					inputActions={inputActions}
+					cwd={cwd}
 					isExpanded={isExpanded}
 					onToggleExpanded={onToggleExpanded}
 					initialScrollTop={initialScrollTop}

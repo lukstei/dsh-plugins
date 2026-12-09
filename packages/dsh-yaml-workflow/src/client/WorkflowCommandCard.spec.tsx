@@ -214,3 +214,39 @@ describe("getPausedGateDetails", () => {
 		assert.equal(resEmbedded?.gate, "Verify prod cluster");
 	});
 });
+
+describe("failed workflow card", () => {
+	it("shows the failure, the failed step and a retry hint", () => {
+		const run: WorkflowRun = {
+			workflow: {
+				args: {},
+				steps: [
+					{ kind: "prompt", name: "Plan", prompt: "plan" },
+					{ kind: "prompt", name: "Implement", prompt: "implement" },
+				],
+			},
+			invocation: {
+				targetPath: "test.yaml",
+				runId: "r1",
+				resolvedArgs: {},
+			},
+			state: {
+				stepIndex: 1,
+				status: "paused",
+				pauseReason: "failed",
+				error: "provider returned 500",
+			},
+		};
+
+		const html = renderToStaticMarkup(
+			<WorkflowCommandCard node={createNode(run)} />,
+		);
+		assert.match(html, /dsh-wf-badge-failed/);
+		assert.match(
+			html,
+			/Failed at Step 2 of 2: Implement: provider returned 500/,
+		);
+		assert.match(html, /Press Retry to run this step again/);
+		assert.match(html, /data-state="failed"/);
+	});
+});

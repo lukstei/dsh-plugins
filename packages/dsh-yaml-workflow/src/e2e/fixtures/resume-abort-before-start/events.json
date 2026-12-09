@@ -90,7 +90,7 @@
 		"data": {
 			"commandId": "wf-state-9",
 			"name": "wf-event",
-			"args": "{\"action\":\"state\",\"stepIndex\":1,\"status\":\"aborted\",\"pauseReason\":\"gate\",\"runId\":\"test-session-run\",\"sessionId\":\"test-session\"}",
+			"args": "{\"action\":\"state\",\"stepIndex\":1,\"status\":\"aborted\",\"runId\":\"test-session-run\",\"sessionId\":\"test-session\"}",
 			"source": {
 				"kind": "user"
 			}

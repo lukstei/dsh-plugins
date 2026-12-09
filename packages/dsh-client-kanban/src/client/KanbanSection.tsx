@@ -9,6 +9,8 @@ export interface KanbanSectionProps {
 	readonly lane: KanbanLane;
 	readonly title: string;
 	readonly sessions: readonly SessionSummary[];
+	/** Caps the mounted cards; the header pill still shows `sessions.length`. */
+	readonly visibleLimit?: number;
 	readonly selectedSessionId?: SessionId;
 	readonly isPreparing?: boolean;
 	readonly activeDragSourceLane?: KanbanLane;
@@ -37,6 +39,7 @@ export function KanbanSection({
 	lane,
 	title,
 	sessions,
+	visibleLimit,
 	selectedSessionId,
 	isPreparing = false,
 	activeDragSourceLane,
@@ -91,6 +94,9 @@ export function KanbanSection({
 	};
 
 	const isEmpty = sessions.length === 0 && !isPreparing;
+	const visibleSessions =
+		visibleLimit === undefined ? sessions : sessions.slice(0, visibleLimit);
+	const hiddenCount = sessions.length - visibleSessions.length;
 
 	return (
 		<div
@@ -158,7 +164,7 @@ export function KanbanSection({
 				{sessions.length === 0 && !isPreparing ? (
 					<div className="dsh-kanban-empty">No sessions</div>
 				) : (
-					sessions.map((session) => (
+					visibleSessions.map((session) => (
 						<KanbanCard
 							key={session.id}
 							session={session}
@@ -173,6 +179,11 @@ export function KanbanSection({
 							onTogglePin={onTogglePin}
 						/>
 					))
+				)}
+				{hiddenCount > 0 && (
+					<div className="dsh-kanban-hidden-note">
+						Showing {visibleSessions.length} of {sessions.length}
+					</div>
 				)}
 			</div>
 		</div>

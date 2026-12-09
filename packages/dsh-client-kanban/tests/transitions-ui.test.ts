@@ -18,6 +18,7 @@ import {
 	type KanbanPaneInjected,
 } from "../src/client/KanbanPane.tsx";
 import { KanbanSection } from "../src/client/KanbanSection.tsx";
+import { KanbanSearchViewStore } from "../src/client/search-state.ts";
 import { deriveKanbanBoard } from "../src/client/store.ts";
 import { useKanban } from "../src/client/use-kanban.ts";
 import type { KanbanLane } from "../src/types.ts";
@@ -137,6 +138,7 @@ test.each([
 				value: { items: [] },
 			}),
 			searchResultLimit: 20,
+			searchViewStore: new KanbanSearchViewStore(),
 			selectPanel: () => {},
 			selectSession: () => {},
 			openSessionLink: () => {},

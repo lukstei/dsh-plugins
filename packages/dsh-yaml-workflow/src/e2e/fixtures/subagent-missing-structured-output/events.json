@@ -52,7 +52,7 @@
 		"data": {
 			"commandId": "wf-state-5",
 			"name": "wf-event",
-			"args": "{\"action\":\"state\",\"stepIndex\":0,\"status\":\"aborted\",\"error\":\"Step 1 subagent structured output 'findings' is missing or empty\",\"runId\":\"test-session-run\",\"sessionId\":\"test-session\"}",
+			"args": "{\"action\":\"state\",\"stepIndex\":0,\"status\":\"paused\",\"waveProgress\":{\"0\":{\"failed\":{\"_\":{\"stopReason\":\"validation\",\"message\":\"Step 1 subagent structured output 'findings' is missing or empty\"}}}},\"pauseReason\":\"failed\",\"error\":\"Step 1 subagent structured output 'findings' is missing or empty\",\"runId\":\"test-session-run\",\"sessionId\":\"test-session\"}",
 			"source": {
 				"kind": "user"
 			}

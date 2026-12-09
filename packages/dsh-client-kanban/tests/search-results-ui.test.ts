@@ -8,11 +8,21 @@ import { KanbanSessionPreview } from "../src/client/KanbanSessionPreview.tsx";
 
 const hooks = vi.hoisted(() => ({
 	states: [] as unknown[],
+	refs: [] as { current: unknown }[],
 	cursor: 0,
 	jsx: vi.fn((type: unknown, props: unknown) => ({ type, props })),
 }));
 
 vi.mock("react", () => ({
+	useCallback: (callback: unknown) => callback,
+	useRef: (current: unknown) => {
+		const index = hooks.cursor++;
+		const existing = hooks.refs[index];
+		if (existing !== undefined) return existing;
+		const ref = { current };
+		hooks.refs[index] = ref;
+		return ref;
+	},
 	useState: <T>(initial: T | (() => T)) => {
 		const index = hooks.cursor++;
 		if (index === hooks.states.length) {
@@ -31,6 +41,7 @@ vi.mock("react", () => ({
 		];
 	},
 }));
+vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({}));
 vi.mock("react/jsx-dev-runtime", () => ({
 	jsxDEV: hooks.jsx,
 	Fragment: Symbol.for("react.fragment"),
@@ -77,68 +88,87 @@ function hasElementWithClass(classFragment: string): boolean {
 
 beforeEach(() => {
 	hooks.states.length = 0;
+	hooks.refs.length = 0;
 	hooks.cursor = 0;
 	hooks.jsx.mockClear();
 });
 
 describe("KanbanSearchResults UI", () => {
-	test("toggles Matching messages collapse and individual match excerpt expansion", () => {
-		const render = () => {
-			hooks.cursor = 0;
-			hooks.jsx.mockClear();
-			return KanbanSearchResults({
-				hits: [{ session, lane: "review", snippet: "first\n  line\tmatch" }],
-				query: "match",
-				focusedId: sessionId,
-				matches: {
-					loading: false,
-					loadingMore: false,
-					hasMore: true,
-					onLoadMore: vi.fn(),
-					items: [
-						{
-							seq: 7,
-							type: "assistant/message",
-							time: 1_700_000_000_000,
-							snippet: "line one\n  line two match",
-						},
-					],
-				},
-				preview: null,
-				onFocus: vi.fn(),
-				onOpen: vi.fn(),
-			});
-		};
+	const props = (
+		matches: ComponentProps<typeof KanbanSearchResults>["matches"],
+		onJump = vi.fn(),
+	): ComponentProps<typeof KanbanSearchResults> => ({
+		hits: [{ session, lane: "review", snippet: "first\n  line\tmatch" }],
+		query: "match",
+		focusedId: sessionId,
+		matches,
+		preview: null,
+		onFocus: vi.fn(),
+		onOpen: vi.fn(),
+		onJump,
+		initialScrollTop: 0,
+		onResultsScroll: vi.fn(),
+	});
+	const loaded = {
+		loading: false,
+		loadingMore: false,
+		hasMore: true,
+		onLoadMore: vi.fn(),
+		items: [
+			{
+				seq: 7,
+				type: "assistant/message" as const,
+				time: 1_700_000_000_000,
+				snippet: "line one\n  line two match",
+			},
+		],
+	};
+	const render = (value: ComponentProps<typeof KanbanSearchResults>) => {
+		hooks.cursor = 0;
+		hooks.jsx.mockClear();
+		KanbanSearchResults(value);
+	};
+	const resultsListProps = (): ComponentProps<"ul"> => {
+		const list = hooks.jsx.mock.calls.find(
+			([type, value]) =>
+				type === "ul" &&
+				(value as ComponentProps<"ul">).className === "dsh-kanban-results",
+		);
+		assert(list);
+		return list[1] as ComponentProps<"ul">;
+	};
 
-		render();
-		expect(hasElementWithClass("dsh-kanban-preview-loading")).toBe(true);
+	test("keeps the row snippet until the matches arrive, then swaps once", () => {
+		render(props({ ...loaded, loading: true, items: [], hasMore: false }));
+		expect(hasElementWithClass("dsh-kanban-result-snippet")).toBe(true);
+		expect(hasElementWithClass("dsh-kanban-preview-matches")).toBe(false);
+
+		render(props(loaded));
+		expect(hasElementWithClass("dsh-kanban-result-snippet")).toBe(false);
 		expect(hasElementWithClass("dsh-kanban-preview-matches-list")).toBe(true);
-		expect(
-			findButton("dsh-kanban-preview-matches-toggle")["aria-expanded"],
-		).toBe(true);
+	});
 
-		const matchButton = findButton("dsh-kanban-preview-match ");
-		expect(matchButton["aria-expanded"]).toBe(false);
-		assert(matchButton.onClick);
-		matchButton.onClick({} as never);
+	test("a match click only jumps; the toggle collapses the list", () => {
+		const onJump = vi.fn();
+		render(props(loaded, onJump));
+		const row = hooks.jsx.mock.calls.find(
+			([, value]) =>
+				(value as ComponentProps<"button">).className ===
+				"dsh-kanban-preview-match",
+		);
+		assert(row);
+		const click = (row[1] as ComponentProps<"button">).onClick;
+		assert(click);
+		click({} as never);
+		expect(onJump).toHaveBeenCalledWith(7);
+		expect(hooks.states).toEqual([undefined]);
 
-		render();
-		expect(
-			findButton("dsh-kanban-preview-match is-expanded")["aria-expanded"],
-		).toBe(true);
-		expect(
-			hasElementWithClass("dsh-kanban-preview-match-snippet is-expanded"),
-		).toBe(true);
-
-		const toggleButton = findButton("dsh-kanban-preview-matches-toggle");
-		assert(toggleButton.onClick);
-		toggleButton.onClick({} as never);
-
-		render();
-		expect(
-			findButton("dsh-kanban-preview-matches-toggle")["aria-expanded"],
-		).toBe(false);
+		const toggle = findButton("dsh-kanban-preview-matches-toggle").onClick;
+		assert(toggle);
+		toggle({} as never);
+		render(props(loaded, onJump));
 		expect(hasElementWithClass("dsh-kanban-preview-matches-list")).toBe(false);
+		expect(hasElementWithClass("dsh-kanban-result-snippet")).toBe(true);
 	});
 
 	test("renders empty-state clear button when no results match", () => {
@@ -151,13 +181,42 @@ describe("KanbanSearchResults UI", () => {
 			preview: null,
 			onFocus: vi.fn(),
 			onOpen: vi.fn(),
+			onJump: vi.fn(),
 			onClear,
+			initialScrollTop: 0,
+			onResultsScroll: vi.fn(),
 		});
 		expect(hasElementWithClass("dsh-kanban-results-empty")).toBe(true);
 		const clearButton = findButton("dsh-kanban-btn-prepare");
 		assert(clearButton.onClick);
 		clearButton.onClick({} as never);
 		expect(onClear).toHaveBeenCalledOnce();
+	});
+
+	test("restores the saved scroll offset and reports scrolling", () => {
+		const onResultsScroll = vi.fn();
+		render({ ...props(loaded), initialScrollTop: 140, onResultsScroll });
+		const listProps = resultsListProps();
+		assert(typeof listProps.ref === "function");
+		const node = { scrollTop: 0 } as unknown as HTMLUListElement;
+		listProps.ref(node);
+		expect(node.scrollTop).toBe(140);
+		assert(listProps.onScroll);
+		listProps.onScroll({ currentTarget: { scrollTop: 212 } } as never);
+		expect(onResultsScroll).toHaveBeenCalledWith(212);
+
+		// a re-attached callback must not move a list the user has since scrolled
+		render({ ...props(loaded), initialScrollTop: 0, onResultsScroll });
+		const reattached = resultsListProps();
+		assert(typeof reattached.ref === "function");
+		reattached.ref(node);
+		expect(node.scrollTop).toBe(140);
+
+		// a new query mounts a new list, which starts at the new offset
+		const fresh = { scrollTop: 99 } as unknown as HTMLUListElement;
+		reattached.ref(fresh);
+		expect(fresh.scrollTop).toBe(0);
+		expect(node.scrollTop).toBe(140);
 	});
 });
 
@@ -185,7 +244,12 @@ describe("KanbanSessionPreview", () => {
 
 		expect(renderFactorySlot).toHaveBeenCalledWith(
 			"conversation.content",
-			{ variant: "embedded", phase: "active", hero: false },
+			{
+				variant: "embedded",
+				phase: "active",
+				hero: false,
+				onWorkspaceSelected: expect.any(Function),
+			},
 			{ slots: { views: expect.any(Function) } },
 		);
 

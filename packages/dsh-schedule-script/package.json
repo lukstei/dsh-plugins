@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-schedule-script",
-	"version": "0.2.2-rc.5.21",
+	"version": "0.2.3-alpha.4.1",
 	"description": "Background script executor and prompt loop for DSH",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -65,6 +65,7 @@
 		"@deepseek-ai/dsh-session": "*",
 		"@deepseek-ai/dsh-session-projection": "*",
 		"@deepseek-ai/dsh-tools": "*",
+		"@deepseek-ai/dsh-working-directory": "*",
 		"react": "*",
 		"react-dom": "*",
 		"zod": "*"
@@ -83,6 +84,7 @@
 		"@deepseek-ai/dsh-session": "catalog:",
 		"@deepseek-ai/dsh-session-projection": "catalog:",
 		"@deepseek-ai/dsh-tools": "catalog:",
+		"@deepseek-ai/dsh-working-directory": "catalog:",
 		"@ladle/react": "catalog:",
 		"@types/node": "catalog:",
 		"@types/react": "catalog:",

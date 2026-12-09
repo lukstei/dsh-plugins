@@ -18,7 +18,11 @@ export const FullReviewWorkspace: Story = () => {
 				overflow: "hidden",
 			}}
 		>
-			<GitDiffPane sessionId={"session-demo" as SessionId} api={api} />
+			<GitDiffPane
+				sessionId={"session-demo" as SessionId}
+				useSessions={(select) => select({ byId: {} } as never)}
+				api={api}
+			/>
 		</div>
 	);
 };

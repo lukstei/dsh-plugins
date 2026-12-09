@@ -1,5 +1,10 @@
-import { Menu } from "@deepseek-ai/dsh-client-ui-primitives";
+import {
+	IconLinkOutlineRegular,
+	Menu,
+} from "@deepseek-ai/dsh-client-ui-primitives";
+import type { PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import type {} from "@lukstei/dsh-client-session-tabs/client-contract";
 import { sessionLinkId } from "@lukstei/util-review-ui/session-link";
 import { useState } from "react";
 import type { KanbanRecord } from "../types.ts";
@@ -14,9 +19,11 @@ import type { KanbanRecord } from "../types.ts";
 export function SessionLinks({
 	links,
 	onOpenSession,
+	triggerClassName,
 }: {
 	readonly links: KanbanRecord["links"];
 	readonly onOpenSession: (id: SessionId) => void;
+	readonly triggerClassName: string;
 }) {
 	const [open, setOpen] = useState(false);
 	return (
@@ -45,7 +52,7 @@ export function SessionLinks({
 				anchor={
 					<button
 						type="button"
-						className="dsh-inflight-btn-action dsh-session-links-trigger"
+						className={`${triggerClassName} dsh-session-links-trigger`}
 						aria-label={`Session links (${links.length})`}
 						title="Session links"
 						aria-haspopup="menu"
@@ -59,23 +66,38 @@ export function SessionLinks({
 							event.stopPropagation();
 						}}
 					>
-						<svg
-							width="14"
-							height="14"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="2"
-							strokeLinecap="round"
-							strokeLinejoin="round"
-							aria-hidden="true"
-						>
-							<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-							<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-						</svg>
+						<IconLinkOutlineRegular size={14} />
 					</button>
 				}
 			/>
 		)
+	);
+}
+
+/** The link menu of the session whose title it follows; session links open from that title. */
+export function TitleSessionLinks({
+	sessionId,
+	useSessions,
+	openSession,
+	openLink,
+}: Pick<
+	PropsRuntime<"sessionTabs.title.suffix">,
+	"sessionId" | "useSessions" | "openSession"
+> & {
+	readonly openLink: (id: SessionId, open: (id: SessionId) => void) => void;
+}) {
+	const record = useSessions((state) => {
+		const summary = state.byId[sessionId];
+		if (summary === undefined || summary.projectionValues === undefined)
+			return undefined;
+		return summary.projectionValues.kanban;
+	});
+	if (record === undefined || record === null) return null;
+	return (
+		<SessionLinks
+			links={record.links}
+			onOpenSession={(id) => openLink(id, openSession)}
+			triggerClassName="dsh-tabs-icon-btn dsh-pin"
+		/>
 	);
 }

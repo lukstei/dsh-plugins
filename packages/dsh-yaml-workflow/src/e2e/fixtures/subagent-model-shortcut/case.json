@@ -1,0 +1,20 @@
+{
+	"actions": [
+		{
+			"type": "execute",
+			"targetPath": "workflow.yaml"
+		}
+	],
+	"modelShortcuts": {
+		"fast": "openai/invalid-model"
+	},
+	"expectedResult": {
+		"kind": "error",
+		"textPattern": "Model 'invalid-model' is not valid"
+	},
+	"expectedEvents": {
+		"actions": [],
+		"noErrors": true,
+		"commandCount": 0
+	}
+}

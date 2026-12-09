@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-client-favicon",
-	"version": "0.2.2-rc.5.21",
+	"version": "0.2.3-alpha.4.1",
 	"description": "Browser favicon status badges for DeepSeek Harness",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -47,7 +47,8 @@
 			"immediately": true,
 			"inject": [
 				"@deepseek-ai/dsh-api-session-controller",
-				"@deepseek-ai/dsh-client-ui-session"
+				"@deepseek-ai/dsh-client-ui-session",
+				"@deepseek-ai/dsh-client-ui-session-status"
 			]
 		}
 	},
@@ -55,6 +56,7 @@
 		"@deepseek-ai/cordis": "catalog:",
 		"@deepseek-ai/dsh-api-session-controller": "catalog:",
 		"@deepseek-ai/dsh-client-ui-session": "catalog:",
+		"@deepseek-ai/dsh-client-ui-session-status": "catalog:",
 		"@deepseek-ai/dsh-session": "catalog:",
 		"@types/node": "catalog:",
 		"tsdown": "catalog:",
@@ -64,7 +66,8 @@
 	"peerDependencies": {
 		"@deepseek-ai/cordis": "*",
 		"@deepseek-ai/dsh-api-session-controller": "*",
-		"@deepseek-ai/dsh-client-ui-session": "*"
+		"@deepseek-ai/dsh-client-ui-session": "*",
+		"@deepseek-ai/dsh-client-ui-session-status": "*"
 	},
 	"license": "MIT",
 	"repository": {

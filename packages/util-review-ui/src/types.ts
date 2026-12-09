@@ -19,6 +19,13 @@ export type GitCommit = {
 	date: string;
 };
 
+/** A single commit that has no admissible branch anchor to review it in. */
+export type CommitReviewScope = {
+	kind: "commit";
+	repository: string;
+	commit: GitCommit;
+};
+
 export type ReviewScope =
 	| {
 			kind: "branch";
@@ -27,25 +34,30 @@ export type ReviewScope =
 			base: { kind: "automatic" } | { kind: "manual"; ref: string };
 			revision: { kind: "all-commits" } | { kind: "commit"; commit: GitCommit };
 	  }
+	| CommitReviewScope
 	| { kind: "uncommitted"; repository: string; stage: "staged" | "unstaged" };
 
 export type BranchReviewScope = Extract<ReviewScope, { kind: "branch" }>;
 
-/** A branch scope whose baseline is already resolved to a concrete ref. */
-export type ResolvedReviewScope = Omit<BranchReviewScope, "base"> & {
-	base: { kind: "manual"; ref: string };
-};
+/** What the presentation tool publishes: one commit, branch-anchored when a branch qualifies. */
+export type PresentedReviewScope =
+	| (Omit<BranchReviewScope, "base" | "revision"> & {
+			base: { kind: "manual"; ref: string };
+			revision: { kind: "commit"; commit: GitCommit };
+	  })
+	| CommitReviewScope;
 
 export type ReviewSelection =
 	| (Omit<BranchReviewScope, "base"> & {
 			base: string;
 	  })
+	| CommitReviewScope
 	| Extract<ReviewScope, { kind: "uncommitted" }>;
 
+/** One commit in one repository, as requested through the presentation tool. */
 export interface ReviewTarget {
 	repository: string;
-	branch: string;
-	commit?: string;
+	commit: string;
 }
 
 export type ReviewCatalog =
@@ -89,7 +101,7 @@ export interface GitCommitPage {
 
 export type GitComparison =
 	| { kind: "branch"; branch: string; base: string }
-	| { kind: "commit"; branch: string; commit: string }
+	| { kind: "commit"; commit: string }
 	| { kind: "staged" }
 	| { kind: "unstaged" };
 

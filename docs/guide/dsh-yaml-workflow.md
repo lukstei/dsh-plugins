@@ -19,7 +19,8 @@ description: Rerun a multi-step routine from a YAML file.
 - Takes typed arguments (`string`, `choice`, `bool`) so one file covers several variants.
 - Supports conditionals, `print` steps that cost no tokens, and subagent steps that fan out over a list.
 - Pauses at review gates until you resume, with optional feedback for the next step.
-- Keeps run state in the session, so a paused or interrupted run can be resumed after a restart.
+- Stops at a failed step instead of skipping ahead, and retries that step without redoing finished work.
+- Keeps run state in the session, so a paused, interrupted or failed run can be resumed after a restart.
 
 ## How to use
 
@@ -28,6 +29,7 @@ description: Rerun a multi-step routine from a YAML file.
 3. Start it with `/wf <file> key=value ...`. Text after the arguments becomes the `instructions` argument.
 4. Follow progress in the workflow card in the chat.
 5. When a gate pauses the run, optionally type feedback in the prompt box, then click **Resume**. Click **Discard** to drop the run.
+6. When a step fails, the run pauses at that step. Fix the cause and click **Retry**; finished steps and finished subagents are kept.
 
 ```text
 /wf review wait=true
@@ -59,7 +61,7 @@ Step types at a glance (full schema in the [README](https://github.com/lukstei/d
 | Prompt | `prompt: "..."` or a bare string | Sends the prompt and waits for the agent to finish |
 | Print | `print: "..."` | Writes a message to the chat, no model call |
 | Gate-only | `gate: "..."` | The gate text is the prompt, then the run pauses |
-| Subagent | `subagent: true` or a model string, plus `output` | Runs the prompt in a subagent and stores its last message |
+| Subagent | `subagent: true` or a model string, plus `output` | Runs the prompt in a subagent and stores its final reply; the subagent is told not to send interim messages |
 | Foreach | `subagent` plus `foreach: "{{outputs.list}}"` | One subagent per list item, run concurrently |
 | Conditional | `if: "{{args.flag}}"` on any step | Skips the step when the condition is false |
 
@@ -69,8 +71,10 @@ Run states shown on the workflow card:
 |---|---|---|
 | `running` | Running... | A step is executing |
 | `paused` | ❚❚ Paused | Stopped at a gate or interrupted; resume or discard |
+| `paused` (failed) | ✕ Failed | A step failed; the card names the step and the error. Retry or discard |
 | `completed` | ✓ Done | All steps finished |
-| `aborted` | ✕ Aborted or ✕ Failed | Discarded, cancelled, or stopped by an error |
+| `aborted` | ✕ Aborted | Discarded or cancelled |
+| `aborted` with a stored error (older runs) | ✕ Failed | A failure recorded before the failed-pause state existed; **Retry** and **Discard** both work |
 
 ## Controls & gestures
 
@@ -79,7 +83,7 @@ Run states shown on the workflow card:
 | Where | Gesture | Result |
 |---|---|---|
 | Composer | slash command `/wf <file> [key=value ...] [instructions]` | Queues and runs a workflow |
-| Composer | slash command `/wf-resume [instructions]` | Resumes a paused or interrupted workflow; instructions go to the resumed step |
+| Composer | slash command `/wf-resume [instructions]` | Resumes a paused workflow or retries the failed step; instructions go to the resumed step |
 | Composer | slash command `/wf-abort` | Discards the active or paused workflow |
 | Composer | slash command `/wf-list` | Lists valid workflows in `.agents/wf` and `~/.agents/wf` with their parameters |
 | Composer | slash command `/wf-validate <file> [key=value ...]` | Checks a workflow without running it |
@@ -92,13 +96,24 @@ Run states shown on the workflow card:
 |---|---|---|
 | Composer toolbar **Resume** button (only while paused) | click | Sends `/wf-resume`; any text in the prompt box is sent as feedback and the draft clears once accepted |
 | Composer toolbar **Resume** button | hover | Tooltip names the gate and the next step |
+| Composer toolbar **Retry** button (only after a failure) | click | Sends `/wf-resume` to re-run the failed step; any text in the prompt box is sent as feedback |
+| Composer toolbar **Retry** button | hover | Tooltip names the failed step and the last error |
 | Workflow card, command path | hover | Tooltip shows the full path |
 
 :::
 
 ## Settings you might change
 
-None needed; defaults work. The plugin has no config fields. The full workflow schema (arguments, outputs, subagent shorthand, `foreach`) is in the [package README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-yaml-workflow#readme).
+`modelShortcuts` maps short names to full subagent model routes. It is empty by default.
+
+```yaml
+config:
+  modelShortcuts:
+    fast: deepseek/deepseek-chat
+    smart: acp-codex-acp/gpt-6.1-sol:high
+```
+
+A subagent step can then write `subagent: "@reviewer/fast"` or `subagent: "fast"`; the shortcut supplies the LLM provider, model and optional reasoning effort, while the step's own `llmProvider`, `thinking` and `preset` are kept. Values need a provider (`<llmProvider>/<model>[:thinking]`) and cannot set a preset or `inherit`; an invalid entry stops the plugin from loading. The full workflow schema (arguments, outputs, subagent shorthand, `foreach`) is in the [package README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-yaml-workflow#readme).
 
 ## Works with
 
@@ -108,7 +123,13 @@ None needed; defaults work. The plugin has no config fields. The full workflow s
 ## Good to know
 
 - A pending request keeps the command, not the YAML. The file is reloaded when the request starts, so edits made while it waits apply.
-- Requests run one at a time in the order received; a paused workflow holds the queue.
+- Requests run one at a time in the order received; a paused or failed workflow holds the queue until you resume or discard it.
+- **When a step fails** the run pauses instead of continuing, so no later step runs on broken input:
+  - A prompt turn that ends in an error, at the output-token limit, or blocked before it ran fails the step; a turn you stopped is a pause, not a failure.
+  - A subagent that ends with `error`, `max-tokens` or `refusal` fails the step, even when the step declares no outputs.
+  - Missing declared outputs fail the step after the built-in retries.
+- **Retry keeps progress.** The failed step runs again; earlier steps and their outputs are reused. In a parallel subagent wave, every item that finished keeps its result, so only failed items are dispatched again. A failed subagent continues in its own session when its provider allows it, so it does not start from scratch.
+- **Discard clears the failure.** `/wf-abort` or **Discard** drops the failure and the stored progress, so the **Retry** button disappears. `/wf-resume` can still resume a discarded run at its current step; the toolbar just stops offering it.
 - Arguments are validated before a run is accepted. An unresolved `{{args.*}}` fails validation before any step runs.
 - Model Experience: each prompt step is one message with step instructions and rules; print steps and gates cost no tokens. A skill catalog entry and two tools (`wf_validate`, `save_output`) are added while relevant.
 

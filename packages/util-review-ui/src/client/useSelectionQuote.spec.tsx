@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getSelectedLineSpan, useSelectionQuote } from "./useSelectionQuote.ts";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -124,6 +124,7 @@ describe("useSelectionQuote", () => {
 	afterEach(() => {
 		host.remove();
 		window.getSelection()?.removeAllRanges();
+		vi.restoreAllMocks();
 	});
 
 	function HookTestComponent({ enabled }: { enabled: boolean }) {
@@ -150,7 +151,7 @@ describe("useSelectionQuote", () => {
 		);
 	}
 
-	it("positions a valid selection quote inside a scrolled container", async () => {
+	it("positions a valid selection quote in viewport coordinates", async () => {
 		const root = createRoot(host);
 		await act(async () => {
 			root.render(<HookTestComponent enabled={true} />);
@@ -182,9 +183,8 @@ describe("useSelectionQuote", () => {
 		assert(stateEl.textContent !== "null");
 		const parsed = JSON.parse(stateEl.textContent ?? "{}");
 		expect(parsed.text).toBe("some sample");
-		expect(parsed.lines).toBe("1");
-		expect(parsed.top).toBe(240);
-		expect(parsed.left).toBe(88);
+		expect(parsed.top).toBe(0);
+		expect(parsed.left).toBe(8);
 	});
 
 	it("clears floating quote on selection collapse or clear", async () => {
@@ -252,5 +252,58 @@ describe("useSelectionQuote", () => {
 
 		assert(stateEl);
 		expect(stateEl.textContent).toBe("null");
+	});
+
+	it("follows scroll and resize, and hides once the selection leaves the viewport", async () => {
+		const rect = {
+			top: 100,
+			left: 40,
+			width: 60,
+			height: 12,
+			bottom: 112,
+			right: 100,
+			x: 40,
+			y: 100,
+			toJSON: () => ({}),
+		};
+		vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(
+			rect as DOMRect,
+		);
+
+		const root = createRoot(host);
+		await act(async () => {
+			root.render(<HookTestComponent enabled={true} />);
+		});
+
+		const line = host.querySelector(".line");
+		assert(line?.firstChild);
+		const sel = window.getSelection();
+		assert(sel);
+		const range = document.createRange();
+		range.setStart(line.firstChild, 0);
+		range.setEnd(line.firstChild, 4);
+		sel.removeAllRanges();
+		sel.addRange(range);
+
+		await act(async () => {
+			document.dispatchEvent(new Event("selectionchange"));
+		});
+		const stateEl = host.querySelector('[data-testid="quote-state"]');
+		assert(stateEl);
+		assert.equal(JSON.parse(stateEl.textContent ?? "{}").top, 68);
+
+		rect.top = 200;
+		rect.bottom = 212;
+		await act(async () => {
+			window.dispatchEvent(new Event("scroll"));
+		});
+		assert.equal(JSON.parse(stateEl.textContent ?? "{}").top, 168);
+
+		rect.top = -80;
+		rect.bottom = -68;
+		await act(async () => {
+			window.dispatchEvent(new Event("resize"));
+		});
+		assert.equal(stateEl.textContent, "null");
 	});
 });

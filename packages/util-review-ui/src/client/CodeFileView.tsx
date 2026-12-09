@@ -3,16 +3,11 @@ import {
 	CodeBlock,
 	languageForPath,
 } from "@deepseek-ai/dsh-client-ui-primitives";
-import { type ReactNode, useRef } from "react";
+import type { ReactNode } from "react";
 import styles from "./GitDiffPane.module.css";
+import { QuoteSource } from "./QuoteSource.tsx";
+import type { QuoteActions } from "./quote.ts";
 import type { LazyFileResult } from "./useLazyFile.ts";
-import { useSelectionQuote } from "./useSelectionQuote.ts";
-
-export interface CodeQuotePayload {
-	text: string;
-	path: string;
-	lines?: string;
-}
 
 export function CodeFileView({
 	path,
@@ -22,7 +17,9 @@ export function CodeFileView({
 	result,
 	onRetry,
 	extra,
-	onQuote,
+	quotePath,
+	cwd,
+	inputActions,
 }: {
 	path: string;
 	code: string | null;
@@ -31,14 +28,12 @@ export function CodeFileView({
 	result: LazyFileResult<unknown>;
 	onRetry: () => void;
 	extra?: ReactNode;
-	onQuote?: (quote: CodeQuotePayload) => void;
+	/** Absolute path of the file, for quotes taken from this view. */
+	quotePath: string;
+	/** Folder of the session `inputActions` belongs to. */
+	cwd: string | undefined;
+	inputActions?: QuoteActions;
 }): ReactNode {
-	const containerRef = useRef<HTMLDivElement>(null);
-	const { floatingQuote, clearFloatingQuote } = useSelectionQuote({
-		containerRef,
-		enabled: onQuote !== undefined,
-	});
-
 	if (result.status === "loading" || result.status === "idle") {
 		return (
 			<p className={styles.note} role="status">
@@ -58,39 +53,14 @@ export function CodeFileView({
 	}
 	if (code === null) return extra ?? null;
 
-	const handleQuote = (e: React.SyntheticEvent) => {
-		e.preventDefault();
-		if (!floatingQuote || !onQuote) return;
-		onQuote({
-			text: floatingQuote.text,
-			path,
-			lines: floatingQuote.lines,
-		});
-		clearFloatingQuote();
-	};
-
 	return (
-		<div ref={containerRef} className={styles.codeViewWrapper}>
-			{floatingQuote !== null && onQuote !== undefined && (
-				<div
-					className={styles.floatingQuote}
-					style={{
-						top: `${floatingQuote.top}px`,
-						left: `${floatingQuote.left}px`,
-					}}
-				>
-					<button
-						type="button"
-						className={styles.floatingQuoteButton}
-						onPointerDown={(e) => {
-							e.preventDefault();
-						}}
-						onClick={handleQuote}
-					>
-						Quote
-					</button>
-				</div>
-			)}
+		<QuoteSource
+			className={styles.codeViewWrapper}
+			kind={diff ? "diff" : "code"}
+			path={quotePath}
+			cwd={cwd}
+			inputActions={inputActions}
+		>
 			{extra}
 			<CodeBlock
 				code={code}
@@ -102,6 +72,6 @@ export function CodeFileView({
 				copyLabel="Copy"
 				copiedLabel="Copied!"
 			/>
-		</div>
+		</QuoteSource>
 	);
 }

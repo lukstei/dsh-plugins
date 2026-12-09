@@ -39,6 +39,8 @@ export function apply(ctx: Context): void {
 				ctx.webServer.register({
 					kind: "exact",
 					path,
+					// edge case: routes default to required auth; the script is static and holds no data.
+					auth: "anonymous",
 					handler: (_req, res) => {
 						res.writeHead(200, {
 							"content-type": "application/javascript; charset=utf-8",

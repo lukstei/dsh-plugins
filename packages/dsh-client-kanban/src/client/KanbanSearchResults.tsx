@@ -1,12 +1,14 @@
 import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
+import { findPhrase } from "../phrase.ts";
 import type { KanbanLane } from "../types.ts";
+import { KanbanLoading } from "./KanbanLoading.tsx";
 import { KanbanStatusDot } from "./KanbanStatusDot.tsx";
 import {
 	formatRelativeTime,
 	getKanbanSessionTitle,
-	getSessionRecency,
+	getSessionTurnStart,
 } from "./store.ts";
 
 export interface KanbanSearchHit {
@@ -43,26 +45,20 @@ const MATCH_ROLE_LABELS: Record<KanbanSearchEventMatch["type"], string> = {
 	"assistant/message": "Assistant",
 };
 
-const escapeRegExp = (text: string): string =>
-	text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 const normalizeSnippet = (text: string): string =>
 	text.replace(/\s+/g, " ").trim();
 
-/** Wrap every query term occurrence in <mark>; terms are literal, case-insensitive. */
+/** Wrap every occurrence of the query phrase in <mark>, matching as the host search does. */
 function highlight(text: string, query: string) {
-	const terms = query.split(/\s+/).filter((term) => term !== "");
-	if (terms.length === 0) return text;
-	const pattern = new RegExp(`(${terms.map(escapeRegExp).join("|")})`, "gi");
-	// edge case: split with one capture group puts matches at odd indexes
-	return text.split(pattern).map((part, index) =>
-		index % 2 === 1 ? (
-			// biome-ignore lint/suspicious/noArrayIndexKey: static derived text
-			<mark key={index}>{part}</mark>
-		) : (
-			part
-		),
-	);
+	const parts: ReactNode[] = [];
+	let end = 0;
+	for (const [from, to] of findPhrase(text, query)) {
+		parts.push(text.slice(end, from));
+		parts.push(<mark key={from}>{text.slice(from, to)}</mark>);
+		end = to;
+	}
+	parts.push(text.slice(end));
+	return parts;
 }
 
 function ChevronIcon({ expanded }: { readonly expanded: boolean }) {
@@ -85,10 +81,10 @@ function ChevronIcon({ expanded }: { readonly expanded: boolean }) {
 }
 
 /**
- * Purpose: Replace the board while searching with a newest-first session list beside a collapsible match disclosure and read-only conversation preview.
+ * Purpose: Replace the board while searching with a newest-first session list, the selected session's collapsible matches inside it, beside a read-only conversation preview.
  * Contract:
- * - Inputs: Ranked hits, the raw query for highlighting, the focused hit, optional per-session match list/pagination, the preview body, search/error flags, and focus/open/clear callbacks.
- * - Outputs: Focusable session rows alongside a preview pane with collapsible, expandable matching-message excerpts and an "Open session" action.
+ * - Inputs: Ranked hits, the raw query for highlighting, the focused hit, optional per-session match list/pagination, the preview body, search/first-search/error flags, focus/open/jump/clear callbacks, the results list's remembered scroll offset (`initialScrollTop`) and a scroll reporter (`onResultsScroll`).
+ * - Outputs: A spinner while searching; then focusable session rows with matching-message excerpts under the focused one (a click requests a preview jump), and a preview pane with an "Open session" action. The rows list applies `initialScrollTop` when it mounts and reports its own `scrollTop` as it scrolls.
  * - Throws / Errors: Never throws.
  */
 export function KanbanSearchResults({
@@ -98,10 +94,14 @@ export function KanbanSearchResults({
 	matches,
 	preview,
 	searching,
+	firstSearch,
 	hasError,
 	onFocus,
 	onOpen,
+	onJump,
 	onClear,
+	initialScrollTop,
+	onResultsScroll,
 }: {
 	readonly hits: readonly KanbanSearchHit[];
 	readonly query: string;
@@ -109,27 +109,42 @@ export function KanbanSearchResults({
 	readonly matches?: KanbanSessionMatches;
 	readonly preview: ReactNode;
 	readonly searching?: boolean;
+	readonly firstSearch?: boolean;
 	readonly hasError?: boolean;
 	readonly onFocus: (id: SessionId) => void;
 	readonly onOpen: (id: SessionId) => void;
+	readonly onJump: (seq: number) => void;
 	readonly onClear?: () => void;
+	readonly initialScrollTop: number;
+	readonly onResultsScroll: (scrollTop: number) => void;
 }) {
-	const [matchesExpanded, setMatchesExpanded] = useState(true);
-	const [expandedMatches, setExpandedMatches] = useState<ReadonlySet<string>>(
-		() => new Set(),
+	// edge case: keyed by query so a new search reopens the list
+	const [collapsedQuery, setCollapsedQuery] = useState<string>();
+	// edge case: the list remounts when a result opens, so its offset has to come from outside
+	const attachedResults = useRef<HTMLUListElement | null>(null);
+	const attachResults = useCallback(
+		(node: HTMLUListElement | null) => {
+			// a re-attached callback must not move a list the user has since scrolled
+			if (node === null || node === attachedResults.current) return;
+			attachedResults.current = node;
+			node.scrollTop = initialScrollTop;
+		},
+		[initialScrollTop],
 	);
-
-	const toggleMatch = (key: string) => {
-		setExpandedMatches((prev) => {
-			const next = new Set(prev);
-			if (next.has(key)) next.delete(key);
-			else next.add(key);
-			return next;
-		});
-	};
-
+	const matchesExpanded = collapsedQuery !== query;
 	if (hits.length === 0) {
-		if (searching || hasError || onClear === undefined) return null;
+		if (searching)
+			return (
+				<KanbanLoading
+					label="Searching session contents…"
+					slowNote={
+						firstSearch
+							? "Building the search index. The first search after DSH starts can take a while."
+							: undefined
+					}
+				/>
+			);
+		if (hasError || onClear === undefined) return null;
 		return (
 			<div className="dsh-kanban-results-empty">
 				<p className="dsh-kanban-results-empty-hint">
@@ -147,12 +162,81 @@ export function KanbanSearchResults({
 	}
 
 	const focused = hits.find((hit) => hit.session.id === focusedId);
-	const matchItems = matches?.items ?? [];
-	const showFallbackSnippet = matchItems.length === 0 && focused !== undefined;
-	const matchCountLabel =
-		matches && !matches.loading && matchItems.length > 0
-			? ` (${matchItems.length}${matches.hasMore ? "+" : ""})`
-			: "";
+	// edge case: the row keeps its snippet until the matches arrive, so selecting a session reflows once
+	const loaded =
+		matches !== undefined &&
+		!matches.loading &&
+		(matches.items.length > 0 || matches.error !== undefined)
+			? matches
+			: undefined;
+	const showsMatches =
+		matchesExpanded && loaded !== undefined && loaded.items.length > 0;
+	const matchList = loaded !== undefined && (
+		<div className="dsh-kanban-preview-matches">
+			<button
+				type="button"
+				className="dsh-kanban-preview-matches-toggle"
+				aria-expanded={matchesExpanded}
+				onClick={() => setCollapsedQuery(matchesExpanded ? query : undefined)}
+			>
+				<span className="dsh-kanban-preview-matches-title">
+					<ChevronIcon expanded={matchesExpanded} />
+					<span>
+						Matching messages
+						{loaded.items.length > 0 &&
+							` (${loaded.items.length}${loaded.hasMore ? "+" : ""})`}
+					</span>
+				</span>
+			</button>
+			{matchesExpanded && (
+				<div className="dsh-kanban-preview-matches-body">
+					<ul
+						className="dsh-kanban-preview-matches-list"
+						aria-label="Matching messages"
+					>
+						{loaded.items.map((match) => (
+							<li key={match.seq} className="dsh-kanban-preview-match-item">
+								<button
+									type="button"
+									className="dsh-kanban-preview-match"
+									onClick={() => onJump(match.seq)}
+								>
+									<span className="dsh-kanban-preview-match-meta">
+										<span
+											className={`dsh-kanban-preview-role is-${match.type === "user/message" ? "user" : "assistant"}`}
+										>
+											{MATCH_ROLE_LABELS[match.type]}
+										</span>
+										<span className="dsh-kanban-preview-match-time">
+											{formatRelativeTime(match.time)}
+										</span>
+									</span>
+									<span className="dsh-kanban-preview-match-snippet">
+										{highlight(normalizeSnippet(match.snippet), query)}
+									</span>
+								</button>
+							</li>
+						))}
+					</ul>
+					{loaded.error !== undefined && (
+						<div className="dsh-kanban-preview-matches-error" role="status">
+							Could not load all matches: {loaded.error}
+						</div>
+					)}
+					{loaded.hasMore && (
+						<button
+							type="button"
+							className="dsh-kanban-btn-more-matches"
+							disabled={loaded.loadingMore}
+							onClick={loaded.onLoadMore}
+						>
+							{loaded.loadingMore ? "Loading…" : "Show more matches"}
+						</button>
+					)}
+				</div>
+			)}
+		</div>
+	);
 
 	return (
 		<div className="dsh-kanban-results-layout">
@@ -163,7 +247,12 @@ export function KanbanSearchResults({
 					</span>
 					<span className="dsh-kanban-results-hint">↑↓ navigate · ↵ open</span>
 				</div>
-				<ul className="dsh-kanban-results" aria-label="Search results">
+				<ul
+					ref={attachResults}
+					className="dsh-kanban-results"
+					aria-label="Search results"
+					onScroll={(event) => onResultsScroll(event.currentTarget.scrollTop)}
+				>
 					{hits.map(({ session, lane, snippet }) => (
 						<li key={session.id}>
 							<button
@@ -180,13 +269,16 @@ export function KanbanSearchResults({
 									<span className="dsh-kanban-result-meta">
 										<KanbanStatusDot state={lane} />
 										{LANE_LABELS[lane]} ·{" "}
-										{formatRelativeTime(getSessionRecency(session))}
+										{formatRelativeTime(getSessionTurnStart(session))}
 									</span>
 								</span>
-								<span className="dsh-kanban-result-snippet">
-									{highlight(normalizeSnippet(snippet), query)}
-								</span>
+								{!(session.id === focusedId && showsMatches) && (
+									<span className="dsh-kanban-result-snippet">
+										{highlight(normalizeSnippet(snippet), query)}
+									</span>
+								)}
 							</button>
+							{session.id === focusedId && matchList}
 						</li>
 					))}
 				</ul>
@@ -203,7 +295,7 @@ export function KanbanSearchResults({
 								<span>{LANE_LABELS[focused.lane]}</span>
 								<span aria-hidden="true">·</span>
 								<span>
-									{formatRelativeTime(getSessionRecency(focused.session))}
+									{formatRelativeTime(getSessionTurnStart(focused.session))}
 								</span>
 							</span>
 						</div>
@@ -216,104 +308,8 @@ export function KanbanSearchResults({
 							<kbd className="dsh-kanban-kbd">↵</kbd>
 						</button>
 					</div>
-					<div className="dsh-kanban-preview-matches">
-						<button
-							type="button"
-							className="dsh-kanban-preview-matches-toggle"
-							aria-expanded={matchesExpanded}
-							onClick={() => setMatchesExpanded((open) => !open)}
-						>
-							<span className="dsh-kanban-preview-matches-title">
-								<ChevronIcon expanded={matchesExpanded} />
-								<span>Matching messages{matchCountLabel}</span>
-							</span>
-							{matches?.loading && (
-								<span className="dsh-kanban-preview-matches-status">
-									Loading…
-								</span>
-							)}
-						</button>
-						{matchesExpanded && (
-							<div className="dsh-kanban-preview-matches-body">
-								<ul
-									className="dsh-kanban-preview-matches-list"
-									aria-label="Matching messages"
-								>
-									{matchItems.map((match) => {
-										const matchKey = `${focused.session.id}:${match.seq}`;
-										const isExpanded = expandedMatches.has(matchKey);
-										return (
-											<li
-												key={match.seq}
-												className="dsh-kanban-preview-match-item"
-											>
-												<button
-													type="button"
-													className={`dsh-kanban-preview-match ${isExpanded ? "is-expanded" : ""}`}
-													aria-expanded={isExpanded}
-													onClick={() => toggleMatch(matchKey)}
-												>
-													<span className="dsh-kanban-preview-match-meta">
-														<span
-															className={`dsh-kanban-preview-role is-${match.type === "user/message" ? "user" : "assistant"}`}
-														>
-															{MATCH_ROLE_LABELS[match.type]}
-														</span>
-														<span className="dsh-kanban-preview-match-time">
-															{formatRelativeTime(match.time)}
-														</span>
-													</span>
-													<span
-														className={`dsh-kanban-preview-match-snippet ${isExpanded ? "is-expanded" : ""}`}
-													>
-														{highlight(
-															isExpanded
-																? match.snippet.trim()
-																: normalizeSnippet(match.snippet),
-															query,
-														)}
-													</span>
-												</button>
-											</li>
-										);
-									})}
-									{showFallbackSnippet && (
-										<li className="dsh-kanban-preview-match-item">
-											<div className="dsh-kanban-preview-match is-static">
-												<span className="dsh-kanban-preview-match-snippet">
-													{highlight(normalizeSnippet(focused.snippet), query)}
-												</span>
-											</div>
-										</li>
-									)}
-								</ul>
-								{matches?.error !== undefined && (
-									<div
-										className="dsh-kanban-preview-matches-error"
-										role="status"
-									>
-										Could not load all matches: {matches.error}
-									</div>
-								)}
-								{matches?.hasMore && (
-									<button
-										type="button"
-										className="dsh-kanban-btn-more-matches"
-										disabled={matches.loadingMore}
-										onClick={matches.onLoadMore}
-									>
-										{matches.loadingMore ? "Loading…" : "Show more matches"}
-									</button>
-								)}
-							</div>
-						)}
-					</div>
 					<div className="dsh-kanban-preview-body">
-						{preview ?? (
-							<div className="dsh-kanban-preview-loading" role="status">
-								Loading preview…
-							</div>
-						)}
+						{preview ?? <KanbanLoading label="Loading preview…" />}
 					</div>
 				</section>
 			)}

@@ -5,22 +5,41 @@ import type {
 	CommandExecution,
 } from "@deepseek-ai/dsh-commands";
 import { CommandId } from "@deepseek-ai/dsh-commands";
-import { Session } from "@deepseek-ai/dsh-session";
-import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import { buildSessionHeader, checkSessionLog } from "@deepseek-ai/dsh-session";
+import { SessionId } from "@deepseek-ai/dsh-session/types";
+import { ArraySessionData } from "@deepseek-ai/dsh-session-data";
 import type { ProjectionDefinition } from "@deepseek-ai/dsh-session-projection";
+import { Session } from "@deepseek-ai/dsh-session-store";
 import type { ToolDefinition, ToolRunContext } from "@deepseek-ai/dsh-tools";
+import type { AgentToolRegistry } from "@deepseek-ai/dsh-tools/pipeline";
 import { expect, test, vi } from "vitest";
 import { foldKanbanState } from "../src/fold.ts";
 import { apply, Config, type KanbanState } from "../src/index.ts";
 
 const link = { label: "Issue", url: "https://jira.example/ABC-1", priority: 0 };
 
+function createSession(id: string) {
+	const sessionId = SessionId(id);
+	return Session.fromData(
+		new ArraySessionData(
+			checkSessionLog(
+				sessionId,
+				buildSessionHeader(sessionId),
+				undefined,
+				undefined,
+				"snapshot",
+			),
+		),
+		{ mode: "create" },
+	);
+}
+
 async function setup(config = Config({})) {
 	const ctx = new Context();
 	let tool: ToolDefinition | undefined;
 	let command: CommandDefinition | undefined;
 	let projection: ProjectionDefinition<"kanban", KanbanState> | undefined;
-	const session = Session.create("s-links" as SessionId);
+	const session = createSession("s-links");
 	const execute = vi.fn(
 		async (
 			agent: NonNullable<ToolRunContext["agent"]>,
@@ -54,9 +73,10 @@ async function setup(config = Config({})) {
 		},
 		execute,
 	});
+	ctx.provide("agents", { list: () => [] });
 	ctx.provide("tools", {
-		register: (value: ToolDefinition) => {
-			tool = value;
+		include: (value: AgentToolRegistry) => {
+			tool = value.getAll()[0];
 		},
 	});
 	ctx.provide("sessionProjections", {
@@ -76,11 +96,11 @@ async function setup(config = Config({})) {
 	await apply(ctx, config);
 	assert(tool);
 	assert(projection);
-	// edge case: the fixture supplies the session and execution identity consumed by this tool
+	// type-safe: the fixture supplies only the session and execution identity consumed by this tool
 	const exec = {
 		agent: { session },
 		signal: new AbortController().signal,
-	} as ToolRunContext;
+	} as unknown as ToolRunContext;
 	return { tool, command, projection, session, exec, execute };
 }
 
@@ -141,7 +161,7 @@ test("registers a current-session tool and replays its canonical command events"
 	);
 	expect(state.links).toEqual([link]);
 	expect(state.initialized).toBe(false);
-	expect(projection.stateVersion).toBe(12);
+	expect(projection.stateVersion).toBe(13);
 	const checkpoint = projection.stateSchema.parse(
 		JSON.parse(JSON.stringify(state)),
 	);
@@ -155,7 +175,7 @@ test("registers a current-session tool and replays its canonical command events"
 		createdAt: session.header.createdAt,
 		links: [link],
 	});
-	const other = Session.create("other" as SessionId);
+	const other = createSession("other");
 	expect(foldKanbanState(other.header, other.snapshotEvents()).links).toEqual(
 		[],
 	);
@@ -205,7 +225,8 @@ test("disabled link tool leaves commands and projections registered", async () =
 			dispose: async () => {},
 		}),
 	);
-	ctx.provide("tools", { register: tools });
+	ctx.provide("agents", { list: () => [] });
+	ctx.provide("tools", { include: tools });
 	ctx.provide("commands", { register: commands });
 	ctx.provide("sessionProjections", { register: projections });
 	await apply(ctx, Config({ linkTool: { enabled: false } }));

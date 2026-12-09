@@ -23,6 +23,7 @@ import {
 	parseWorkflowSummary,
 	preprocessWorkflow,
 	resolveGate,
+	resolveModelShortcut,
 	resolveWorkflowArgs,
 } from "./parser.ts";
 import { validateWorkflow } from "./rules.ts";
@@ -449,6 +450,78 @@ steps:
 		});
 	});
 
+	describe("resolveModelShortcut", () => {
+		const shortcuts = {
+			fast: { llmProvider: "deepseek", model: "deepseek-chat" },
+			smart: {
+				llmProvider: "acp-codex-acp",
+				model: "gpt-6.1-sol",
+				thinking: "high",
+			},
+		};
+
+		it("expands a shortcut model into its full route", () => {
+			assert.deepEqual(
+				resolveModelShortcut({ provider: "spawn", model: "fast" }, shortcuts),
+				{
+					provider: "spawn",
+					llmProvider: "deepseek",
+					model: "deepseek-chat",
+				},
+			);
+			assert.deepEqual(
+				resolveModelShortcut(
+					{ provider: "spawn", preset: "reviewer", model: "smart" },
+					shortcuts,
+				),
+				{
+					provider: "spawn",
+					preset: "reviewer",
+					llmProvider: "acp-codex-acp",
+					model: "gpt-6.1-sol",
+					thinking: "high",
+				},
+			);
+		});
+
+		it("keeps explicit provider and thinking values over the shortcut", () => {
+			assert.deepEqual(
+				resolveModelShortcut(
+					{
+						provider: "fork",
+						llmProvider: "openai",
+						model: "smart",
+						thinking: "low",
+					},
+					shortcuts,
+				),
+				{
+					provider: "fork",
+					llmProvider: "openai",
+					model: "gpt-6.1-sol",
+					thinking: "low",
+				},
+			);
+		});
+
+		it("leaves unknown or absent model names unchanged", () => {
+			const plainModel = { provider: "spawn", model: "deepseek-reasoner" };
+			assert.equal(resolveModelShortcut(plainModel, shortcuts), plainModel);
+			const inheritedModel = { provider: "spawn", thinking: "high" };
+			assert.equal(
+				resolveModelShortcut(inheritedModel, shortcuts),
+				inheritedModel,
+			);
+		});
+
+		it("does not treat inherited object names as shortcuts", () => {
+			for (const model of ["toString", "constructor"]) {
+				const config = { provider: "spawn", model };
+				assert.equal(resolveModelShortcut(config, shortcuts), config);
+			}
+		});
+	});
+
 	it("parses subagent: true and parameterized subagent shorthand strings", () => {
 		const doc = parseWorkflowDocument(`
 steps:
@@ -728,15 +801,21 @@ steps:
 		});
 	});
 
-	it("formatSubagentPrompt formats requirements or returns raw prompt when empty", () => {
+	it("formatSubagentPrompt always adds delegation rules and formats declared requirements", () => {
 		const raw = formatSubagentPrompt({ prompt: "Do audit" });
-		assert.equal(raw, "Do audit");
+		assert.ok(raw.startsWith("Do audit"));
+		assert.ok(raw.includes("<rules>"));
+		assert.ok(
+			raw.includes("Do not send messages to the delegating agent or the user"),
+		);
+		assert.ok(raw.includes("Do not call `send_message`"));
+		assert.ok(!raw.includes("<output-requirements>"));
 
 		const emptyReqs = formatSubagentPrompt({
 			prompt: "Do audit",
 			outputRequirements: [],
 		});
-		assert.equal(emptyReqs, "Do audit");
+		assert.equal(emptyReqs, raw);
 
 		const withReqs = formatSubagentPrompt({
 			prompt: "Do audit",
@@ -758,6 +837,10 @@ steps:
 			],
 		});
 		assert.ok(withReqs.includes("Do audit"));
+		assert.ok(withReqs.includes("<rules>"));
+		assert.ok(
+			withReqs.indexOf("<rules>") < withReqs.indexOf("<output-requirements>"),
+		);
 		assert.ok(withReqs.includes("<output-requirements>"));
 		assert.ok(
 			withReqs.includes(

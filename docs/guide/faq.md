@@ -4,9 +4,21 @@ title: FAQ and safety notes
 
 # FAQ and safety notes
 
-**Is trusted-proxy login safe?** Only if a reverse proxy you control sets the header and strips it from outside requests. Anyone who can spoof that header or reach DSH from a trusted CIDR gets in. See [`dsh-client-pwa`](/guide/dsh-client-pwa).
-
 **Do scheduled scripts run in a sandbox?** No. They run with your user permissions. Read a script before you confirm it.
+
+**Which permission preset does the sandbox gate need?** The `sandbox-gate` preset: `sandbox: danger-full-access` (the gate wraps commands in its own sandbox) and `approval: ask` (so escalation approval requests are shown). Add it under the `permission` plugin's `presets` and set `defaultPreset: sandbox-gate`:
+
+```yaml
+- id: permission
+  config:
+    presets:
+      sandbox-gate:
+        sandbox: danger-full-access
+        approval: ask
+        name: Gate
+        description: Default preset for dsh-sandbox-gate
+    defaultPreset: sandbox-gate
+```
 
 **Where do scratch folders go?** Into `.agents/scratch/<session-id>` in the working directory. The plugin does not clean them up.
 

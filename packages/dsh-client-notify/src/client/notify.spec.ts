@@ -1279,12 +1279,12 @@ describe("dsh-client-notify remote injection", () => {
 			list: { getSnapshot: () => ({ byId: {} }) },
 			subagentAddress: () => undefined,
 		});
-		ctx.provide("uiSession", {
-			sessionStatus: {
-				getSnapshot: () => new Map(),
-				subscribe: () => () => {},
-			},
-		});
+		const sessionStatus = {
+			getSnapshot: () => new Map(),
+			subscribe: () => () => {},
+		};
+		ctx.provide("uiSession", { sessionStatus });
+		ctx.provide("uiSession.sessionStatus", sessionStatus);
 
 		let pluginCtx: Context | undefined;
 		await ctx.plugin({

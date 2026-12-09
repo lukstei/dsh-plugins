@@ -1,0 +1,3 @@
+- insert:
+    - id: session-tabs
+      name: '@lukstei/dsh-client-session-tabs'

@@ -1,0 +1,91 @@
+{
+	"name": "@lukstei/dsh-client-hint-quote",
+	"version": "0.2.3-alpha.4.1",
+	"description": "Vimium-style keyboard hints that quote a visible sentence into the composer",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./src/index.ts",
+	"exports": {
+		".": {
+			"types": "./src/index.ts",
+			"default": "./dist/index.js"
+		},
+		"./client": "./dist/client.js",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"src",
+		"dist",
+		"README.md",
+		"cordis.patch.yml",
+		"!src/**/*.spec.*",
+		"!src/**/*.test.*",
+		"!tests"
+	],
+	"scripts": {
+		"build": "tsdown --config tsdown.config.ts --logLevel error",
+		"dev": "tsdown --config tsdown.config.ts --watch",
+		"check": "biome check --reporter=concise .",
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run --reporter=minimal",
+		"test:watch": "vitest",
+		"test:update": "vitest run -u",
+		"verify": "pnpm --silent run check && pnpm --silent run build && pnpm --silent run typecheck && pnpm --silent run test",
+		"prepack": "pnpm run build"
+	},
+	"dsh": {
+		"bundle": {
+			"patch": "./cordis.patch.yml"
+		},
+		"client": {
+			"platform": "web",
+			"immediately": true,
+			"inject": [
+				"@deepseek-ai/dsh-client-ui-slots",
+				"@deepseek-ai/dsh-client-ui-conversation",
+				"@deepseek-ai/dsh-client-ui-renderer"
+			]
+		}
+	},
+	"dependencies": {
+		"@lukstei/util-review-ui": "workspace:*"
+	},
+	"devDependencies": {
+		"@deepseek-ai/cordis": "catalog:",
+		"@deepseek-ai/dsh-client-ui-primitives": "catalog:",
+		"@deepseek-ai/dsh-client-ui-conversation": "catalog:",
+		"@deepseek-ai/dsh-client-ui-renderer": "catalog:",
+		"@deepseek-ai/dsh-client-ui-session": "catalog:",
+		"@deepseek-ai/dsh-util-workspace-path": "catalog:",
+		"@deepseek-ai/dsh-client-ui-slots": "catalog:",
+		"@types/node": "catalog:",
+		"@types/react": "catalog:",
+		"@types/react-dom": "catalog:",
+		"happy-dom": "catalog:",
+		"react": "catalog:",
+		"react-dom": "catalog:",
+		"tsdown": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
+	},
+	"peerDependencies": {
+		"@deepseek-ai/cordis": "*",
+		"@deepseek-ai/dsh-client-ui-conversation": "*",
+		"@deepseek-ai/dsh-client-ui-primitives": "*",
+		"@deepseek-ai/dsh-client-ui-renderer": "*",
+		"@deepseek-ai/dsh-client-ui-session": "*",
+		"@deepseek-ai/dsh-util-workspace-path": "*",
+		"@deepseek-ai/dsh-client-ui-slots": "*",
+		"react": "*",
+		"react-dom": "*"
+	},
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/lukstei/dsh-plugins.git",
+		"directory": "packages/dsh-client-hint-quote"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}

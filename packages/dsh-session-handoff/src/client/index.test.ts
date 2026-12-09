@@ -61,7 +61,12 @@ interface Harness {
 	/** Hold or drop client scopes for `ids`, exactly as the object layer does. */
 	readonly retain: (ids: readonly string[]) => void;
 	readonly release: (id: string) => void;
+	/** Change which session the workspace shows. */
+	readonly show: (id: string) => void;
+	/** Sessions currently held through `sessions.retain`. */
+	readonly held: () => readonly string[];
 	readonly emit: (id: string, event: SessionEvent) => void;
+	readonly reload: (id: string, events: readonly SessionEvent[]) => void;
 	/** Decorations hung on host commands through `commandUi.decorate`. */
 	readonly ringInjects: (() => Record<string, unknown>)[];
 	readonly decorations: {
@@ -140,8 +145,12 @@ function setup(
 	});
 	ctx.provide("slots", {
 		inject: (_slot: string, factory: () => () => void) => factory(),
-		register: (spec: { inject?: () => Record<string, unknown> }) => {
-			if (spec.inject !== undefined) ringInjects.push(spec.inject);
+		register: (spec: {
+			name: string;
+			inject?: () => Record<string, unknown>;
+		}) => {
+			if (spec.name === "conversation.input.right" && spec.inject !== undefined)
+				ringInjects.push(spec.inject);
 			return () => {};
 		},
 	});
@@ -187,8 +196,11 @@ function setup(
 		sync();
 	};
 
-	ctx.provide("splitView", {
-		replaceSession: (oldId: SessionId, newId: SessionId) => {
+	let shown = SOURCE;
+	const held: string[] = [];
+	ctx.provide("sessionTabs", {
+		getSnapshot: () => ({ selectedId: shown }),
+		replace: (oldId: SessionId, newId: SessionId) => {
 			replaced.push({ oldId, newId });
 			retain([newId]);
 			release(oldId);
@@ -248,6 +260,14 @@ function setup(
 		// type-safe: test stub provides only `conversation.input` (`for` and `requestDraftInitialization`)
 	} as unknown as IConversation);
 	ctx.provide("sessions", {
+		retain: (id: string) => {
+			held.push(id);
+			return {
+				release: () => {
+					held.splice(held.indexOf(id), 1);
+				},
+			};
+		},
 		using: async (
 			id: string,
 			_options: unknown,
@@ -286,6 +306,16 @@ function setup(
 		if (set === undefined) return;
 		for (const listener of set) listener();
 	};
+	/** A reconnect: the whole event window is delivered again. */
+	const reload = (id: string, events: readonly SessionEvent[]): void => {
+		const set = listeners.get(id);
+		changes.set(id, {
+			kind: "replace",
+			entries: events.map((event) => ({ type: "event" as const, event })),
+		});
+		if (set === undefined) return;
+		for (const listener of set) listener();
+	};
 
 	const setInputState = (
 		id: string,
@@ -313,7 +343,12 @@ function setup(
 		setInputState,
 		retain,
 		release,
+		show: (id) => {
+			shown = id;
+		},
+		held: () => held,
 		emit,
+		reload,
 		ringInjects,
 		decorations,
 	};
@@ -331,7 +366,7 @@ const launchedEvent = (id: string): SessionEvent =>
 		},
 	}) as unknown as SessionEvent;
 
-test("launch replaces the source session with the launched session in split view", () => {
+test("launch replaces the source session with the launched session in the tabs", () => {
 	const harness = setup();
 	harness.retain([SOURCE]);
 
@@ -355,6 +390,35 @@ test("launch marks the source done in Kanban", async () => {
 	);
 });
 
+test("a handoff from a session that is not shown leaves its draft in place", () => {
+	const harness = setup();
+	harness.retain([SOURCE]);
+	harness.show(LAUNCHED);
+	harness.setInputState(SOURCE, { draft: "keep me" });
+
+	harness.emit(SOURCE, launchedEvent(LAUNCHED));
+
+	assert.deepEqual(harness.setDraftCalls, []);
+	assert.deepEqual(harness.draftInitializations, []);
+	assert.deepEqual(harness.replaced, [{ oldId: SOURCE, newId: LAUNCHED }]);
+});
+
+test("a running /handoff holds its source session until it settles", () => {
+	const harness = setup();
+	harness.retain([SOURCE]);
+
+	harness.emit(SOURCE, {
+		type: "command/run",
+		seq: 6,
+		time: CREATED,
+		data: { commandId: "handoff", name: "handoff" },
+	} as unknown as SessionEvent);
+	assert.deepEqual(harness.held(), [SOURCE]);
+
+	harness.emit(SOURCE, launchedEvent(LAUNCHED));
+	assert.deepEqual(harness.held(), []);
+});
+
 test("only an appended launch result replaces the pane", () => {
 	const harness = setup();
 	// `retain` replays a `replace` change for the freshly opened session.
@@ -371,6 +435,31 @@ test("only an appended launch result replaces the pane", () => {
 	harness.emit(SOURCE, launchedEvent(LAUNCHED));
 
 	assert.deepEqual(harness.replaced, [{ oldId: SOURCE, newId: LAUNCHED }]);
+});
+
+test("a reconnect that swallowed the completion still follows it", () => {
+	const harness = setup();
+	harness.retain([SOURCE]);
+	harness.emit(SOURCE, {
+		type: "command/run",
+		seq: 6,
+		time: CREATED,
+		data: { commandId: "handoff", name: "handoff" },
+	} as unknown as SessionEvent);
+
+	harness.reload(SOURCE, [launchedEvent(LAUNCHED)]);
+
+	assert.deepEqual(harness.replaced, [{ oldId: SOURCE, newId: LAUNCHED }]);
+	assert.deepEqual(harness.held(), []);
+});
+
+test("a reload does not follow a handoff that is not running", () => {
+	const harness = setup();
+	harness.retain([SOURCE]);
+
+	harness.reload(SOURCE, [launchedEvent(LAUNCHED)]);
+
+	assert.deepEqual(harness.replaced, []);
 });
 
 test("a released session stops watching", () => {

@@ -14,19 +14,15 @@ import type {
 	SnapshotSelectorHook,
 } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
-import type { SplitState } from "@lukstei/dsh-client-split-view/client-contract";
+import type { SessionTabsState } from "@lukstei/dsh-client-session-tabs/client-contract";
 import { GIT_REVIEW_TOOL } from "@lukstei/util-review-ui/review";
-import type { BranchReviewScope } from "@lukstei/util-review-ui/types";
+import type { PresentedReviewScope } from "@lukstei/util-review-ui/types";
 import contribution from "../../lib/typert.remote-client.js";
 import "./contract.ts";
 import { GitDiffPane } from "./GitDiffPane.tsx";
 import { GitReviewCard } from "./GitReviewCard.tsx";
 import { GitReviewRow } from "./GitReviewRow.tsx";
-import {
-	type GitReviewScopeOrTarget,
-	gitReviewDefinition,
-	isBranchReviewScope,
-} from "./review-turn.ts";
+import { gitReviewDefinition } from "./review-turn.ts";
 
 export const inject = [
 	"sidebarRightTabs",
@@ -41,13 +37,13 @@ function ReviewTabBody({ renderFactorySlot }: PropsRenderFactories) {
 
 function ReviewHeaderAction({
 	sessionId,
-	useSplit,
+	useTabs,
 	toggle,
-}: PropsRuntime<"split.pane.header.actions"> & {
-	useSplit: SnapshotSelectorHook<SplitState>;
+}: PropsRuntime<"sessionTabs.toolbar.actions"> & {
+	useTabs: SnapshotSelectorHook<SessionTabsState>;
 	toggle: () => void;
 }) {
-	const pressed = useSplit((state) => {
+	const pressed = useTabs((state) => {
 		const overlay = state.overlays.get(sessionId);
 		return (
 			overlay !== undefined &&
@@ -61,7 +57,7 @@ function ReviewHeaderAction({
 			<Button
 				size="sm"
 				variant="ghost"
-				className={`dsh-split-icon-btn${pressed ? " is-pressed" : ""}`}
+				className={`dsh-tabs-icon-btn dsh-pin${pressed ? " is-pressed" : ""}`}
 				aria-label={label}
 				aria-pressed={pressed}
 				onClick={toggle}
@@ -76,16 +72,12 @@ export async function apply(ctx: Context): Promise<void> {
 	ctx.effect(() => dispose);
 
 	let opener:
-		| ((sessionId: SessionId, target: GitReviewScopeOrTarget) => Promise<void>)
+		| ((sessionId: SessionId, scope: PresentedReviewScope) => void)
 		| undefined;
 
 	const reviewInjected = () => ({
-		openReview: (sessionId: SessionId, target: GitReviewScopeOrTarget) => {
-			if (opener) {
-				void opener(sessionId, target).catch((error) => {
-					console.error("[GitReview] Open review failed:", error);
-				});
-			}
+		openReview: (sessionId: SessionId, scope: PresentedReviewScope) => {
+			opener?.(sessionId, scope);
 		},
 		canOpen: () => opener !== undefined,
 	});
@@ -126,47 +118,32 @@ export async function apply(ctx: Context): Promise<void> {
 	);
 
 	ctx.plugin({
-		inject: ["splitView", "remote.workspaceReview"],
-		apply(splitCtx) {
-			opener = async (sessionId, targetOrScope) => {
-				let scope: BranchReviewScope;
-				if (isBranchReviewScope(targetOrScope)) {
-					scope = targetOrScope;
-				} else {
-					const res = await splitCtx.remote.workspaceReview.resolve(
-						sessionId,
-						targetOrScope,
-						new AbortController().signal,
-					);
-					if (!res.ok) {
-						console.error("[GitReview] Resolution failed:", res.error.message);
-						return;
-					}
-					scope = res.value;
-				}
-				splitCtx.splitView.openSlotOverlay(
-					sessionId,
-					"gitdiff.review",
-					"Workspace Review",
-					{ scope },
-					{ badge: "Review" },
-				);
+		inject: ["sessionTabs"],
+		apply(tabsCtx) {
+			opener = (sessionId, scope) => {
+				tabsCtx.sessionTabs.open(sessionId, {
+					kind: "slot",
+					slotName: "gitdiff.review",
+					title: "Workspace Review",
+					props: { scope },
+					badge: "Review",
+				});
 			};
-			splitCtx.effect(() => () => {
+			tabsCtx.effect(() => () => {
 				opener = undefined;
 			});
-			splitCtx.effect(
+			tabsCtx.effect(
 				() =>
-					splitCtx.slots.inject("split.pane.header.actions", () =>
-						splitCtx.slots.register(
+					tabsCtx.slots.inject("sessionTabs.toolbar.actions", () =>
+						tabsCtx.slots.register(
 							{
-								name: "split.pane.header.actions",
+								name: "sessionTabs.toolbar.actions",
 								id: "git-review",
 								order: 12,
 								inject: (sessionId) => ({
-									hooks: { split: splitCtx.splitView },
+									hooks: { tabs: tabsCtx.sessionTabs },
 									toggle: () => {
-										const overlay = splitCtx.splitView
+										const overlay = tabsCtx.sessionTabs
 											.getSnapshot()
 											.overlays.get(sessionId);
 										if (
@@ -174,22 +151,28 @@ export async function apply(ctx: Context): Promise<void> {
 											overlay.kind === "slot" &&
 											overlay.slotName === "gitdiff.review"
 										)
-											splitCtx.splitView.closeOverlay(sessionId);
-										else
-											splitCtx.splitView.openSlotOverlay(
+											tabsCtx.sessionTabs.closeOverlay(sessionId);
+										else {
+											// a toolbar pick starts over instead of stacking
+											tabsCtx.sessionTabs.open(
 												sessionId,
-												"gitdiff.review",
-												"Workspace Review",
-												{},
-												{ badge: "Review" },
+												{
+													kind: "slot",
+													slotName: "gitdiff.review",
+													title: "Workspace Review",
+													props: {},
+													badge: "Review",
+												},
+												{ from: 0 },
 											);
+										}
 									},
 								}),
 							},
 							ReviewHeaderAction,
 						),
 					),
-				"review: split pane action",
+				"review: tabs toolbar action",
 			);
 		},
 	});

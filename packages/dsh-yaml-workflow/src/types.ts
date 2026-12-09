@@ -138,6 +138,16 @@ export const SubagentConfigSchema = z.object({
 
 export type SubagentConfig = z.infer<typeof SubagentConfigSchema>;
 
+/** Full model route a configured shortcut expands to. */
+export interface ModelShortcutRoute {
+	readonly llmProvider: string;
+	readonly model: string;
+	readonly thinking?: string;
+}
+
+/** Configured model shortcuts keyed by their short name. */
+export type ModelShortcutMap = Readonly<Record<string, ModelShortcutRoute>>;
+
 export const FileOutputBaseSchema = z.enum(["scratch", "workspace"]);
 export type FileOutputBase = z.infer<typeof FileOutputBaseSchema>;
 
@@ -407,14 +417,46 @@ export const workflowRunSummarySchema = z.object({
 
 export type WorkflowRunSummary = z.infer<typeof workflowRunSummarySchema>;
 
+export const WaveItemResultSchema = z.object({
+	outputText: z.string().optional(),
+	structured: z.unknown().optional(),
+});
+
+export type WaveItemResult = z.infer<typeof WaveItemResultSchema>;
+
+export const WaveItemFailureSchema = z.object({
+	childId: z.string().optional(),
+	stopReason: z.string(),
+	message: z.string(),
+});
+
+export type WaveItemFailure = z.infer<typeof WaveItemFailureSchema>;
+
+/**
+ * Per-item results of one subagent step that has not finished yet, keyed by item index
+ * (`_` for a step without `foreach`). Persisted so a failed run keeps the sibling work
+ * it already paid for.
+ */
+export const WaveStepProgressSchema = z.object({
+	done: z.record(z.string(), WaveItemResultSchema).optional(),
+	failed: z.record(z.string(), WaveItemFailureSchema).optional(),
+});
+
+export type WaveStepProgress = z.infer<typeof WaveStepProgressSchema>;
+
+export const WaveProgressSchema = z.record(z.string(), WaveStepProgressSchema);
+
+export type WaveProgress = z.infer<typeof WaveProgressSchema>;
+
 export const WorkflowStateSchema = z.object({
 	stepIndex: z.number().int().nonnegative(),
 	status: WorkflowStatusSchema,
-	pauseReason: z.enum(["gate", "interrupted"]).optional(),
+	pauseReason: z.enum(["gate", "interrupted", "failed"]).optional(),
 	outputs: z
 		.record(z.string(), z.union([z.string(), z.array(z.string()).readonly()]))
 		.readonly()
 		.optional(),
+	waveProgress: WaveProgressSchema.optional(),
 	error: z.string().optional(),
 });
 
@@ -533,6 +575,8 @@ export type WorkflowEffect =
 			readonly output?: string;
 			readonly outputSchema?: ObjectJsonSchema;
 			readonly resolvedOutputPaths?: Record<string, string>;
+			/** Child session to continue instead of starting a fresh one (retry of a failed item). */
+			readonly resumeChildId?: string;
 	  }
 	| {
 			readonly type: "print";

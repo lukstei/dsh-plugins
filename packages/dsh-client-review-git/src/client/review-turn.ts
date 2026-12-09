@@ -1,34 +1,20 @@
 import type { ConversationNodeDefinition } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type {} from "@deepseek-ai/dsh-session/types";
+import { workspaceTitleOf } from "@deepseek-ai/dsh-util-workspace-path";
 import {
-	branchReviewScopeSchema,
+	branchLabel,
 	GIT_REVIEW_TOOL,
-	reviewTargetSchema,
+	presentedReviewScopeSchema,
+	reviewCommit,
+	shortSha,
 } from "@lukstei/util-review-ui/review";
-import type {
-	BranchReviewScope,
-	ReviewTarget,
-} from "@lukstei/util-review-ui/types";
-import { z } from "zod";
+import type { PresentedReviewScope } from "@lukstei/util-review-ui/types";
 import type {} from "../review-tool.ts";
 
-export const reviewScopeOrTargetSchema = z.union([
-	branchReviewScopeSchema,
-	reviewTargetSchema,
-]);
-
-export type GitReviewScopeOrTarget = BranchReviewScope | ReviewTarget;
-
-export function isBranchReviewScope(
-	scope: GitReviewScopeOrTarget,
-): scope is BranchReviewScope {
-	return "kind" in scope && scope.kind === "branch";
-}
-
-/** One successfully presented review target. */
+/** One successfully presented commit review. */
 export interface GitReviewEntry {
 	readonly id: string;
-	readonly scope: GitReviewScopeOrTarget;
+	readonly scope: PresentedReviewScope;
 }
 
 /** Turn-scoped review cards published by the presentation tool. */
@@ -45,25 +31,43 @@ declare module "@deepseek-ai/dsh-client-ui-conversation/client" {
 
 interface State {
 	readonly turn: number;
-	readonly calls: ReadonlyMap<string, ReviewTarget | null>;
+	readonly calls: ReadonlySet<string>;
 	readonly reviews: readonly GitReviewEntry[];
 }
 
-function parseTargetArgs(argsRaw: string): ReviewTarget | null {
-	try {
-		const parsed = JSON.parse(argsRaw);
-		const target = reviewTargetSchema.safeParse(parsed);
-		return target.success ? target.data : null;
-	} catch {
-		return null;
-	}
+function parseScope(value: unknown): PresentedReviewScope | null {
+	const scope = presentedReviewScopeSchema.safeParse(value);
+	return scope.success ? scope.data : null;
+}
+
+/**
+ * Branch a presented review is anchored to.
+ * @param scope - anchored or bare commit review.
+ * @returns the branch label, or undefined for a commit with no branch anchor.
+ */
+export function scopeBranchName(
+	scope: PresentedReviewScope,
+): string | undefined {
+	return scope.kind === "branch" ? branchLabel(scope.ref) : undefined;
+}
+
+/**
+ * Card subtitle for a presented review: its short SHA and where it lives.
+ * @param scope - anchored or bare commit review.
+ * @returns the short SHA followed by the branch or repository name.
+ */
+export function scopeDescription(scope: PresentedReviewScope): string {
+	const commit = reviewCommit(scope);
+	const branch = scopeBranchName(scope);
+	const where =
+		branch === undefined ? workspaceTitleOf(scope.repository) : branch;
+	return `${shortSha(commit.sha)} · ${where}`;
 }
 
 /**
  * Turn-local accumulator for presentation calls; it publishes no view Node.
- * The tool persists its target or scope on the successful `tool/result`, so a
- * resumed or replayed session rebuilds the same cards, deferring review scope
- * resolution to click time.
+ * The tool persists the resolved scope on the successful `tool/result`, so a
+ * resumed or replayed session rebuilds the same cards without host reads.
  */
 export const gitReviewDefinition: ConversationNodeDefinition<State> = {
 	kind: "git-review",
@@ -83,15 +87,6 @@ export const gitReviewDefinition: ConversationNodeDefinition<State> = {
 				return null;
 			}
 		}
-		if ((event as { type: string }).type === "git-review/presented") {
-			const data = event.data as Record<string, unknown> | null;
-			return typeof data === "object" &&
-				data !== null &&
-				"turn" in data &&
-				typeof data.turn === "number"
-				? { id: String(data.turn), role: "update" }
-				: null;
-		}
 		if (event.type === "tool/call")
 			return event.data.name === GIT_REVIEW_TOOL
 				? { id: String(event.data.turn), role: "update" }
@@ -103,7 +98,7 @@ export const gitReviewDefinition: ConversationNodeDefinition<State> = {
 	start: (_context, match) => {
 		if (match.event.type !== "turn/start")
 			throw new Error("git-review start requires turn/start");
-		return { turn: match.event.data.turn, calls: new Map(), reviews: [] };
+		return { turn: match.event.data.turn, calls: new Set(), reviews: [] };
 	},
 	update: (context, match) => {
 		const event = match.event;
@@ -111,62 +106,40 @@ export const gitReviewDefinition: ConversationNodeDefinition<State> = {
 			try {
 				const data = JSON.parse(event.data.args ?? "{}") as {
 					callId?: string;
-					target?: unknown;
+					scope?: unknown;
 				};
-				const parsed = reviewScopeOrTargetSchema.safeParse(data.target);
-				if (parsed.success) {
+				const scope = parseScope(data.scope);
+				if (scope !== null) {
 					const id = data.callId ? String(data.callId) : `review-${event.seq}`;
-					if (context.state.reviews.some((r) => r.id === id)) {
+					if (context.state.reviews.some((review) => review.id === id)) {
 						return context.state;
 					}
 					return {
 						...context.state,
-						reviews: [...context.state.reviews, { id, scope: parsed.data }],
+						reviews: [...context.state.reviews, { id, scope }],
 					};
 				}
-			} catch {}
-			return context.state;
-		}
-		if ((event as { type: string }).type === "git-review/presented") {
-			const data = event.data as {
-				callId?: string;
-				target?: unknown;
-			};
-			const parsed = reviewScopeOrTargetSchema.safeParse(data.target);
-			if (parsed.success) {
-				const id = data.callId ? String(data.callId) : `review-${event.seq}`;
-				if (context.state.reviews.some((r) => r.id === id)) {
-					return context.state;
-				}
-				return {
-					...context.state,
-					reviews: [...context.state.reviews, { id, scope: parsed.data }],
-				};
+			} catch (error) {
+				if (!(error instanceof SyntaxError)) throw error;
 			}
 			return context.state;
 		}
 		if (event.type === "tool/call") {
-			const calls = new Map(context.state.calls);
-			calls.set(
-				String(event.data.callId),
-				parseTargetArgs(event.data.arguments),
-			);
+			const calls = new Set(context.state.calls);
+			calls.add(String(event.data.callId));
 			return { ...context.state, calls };
 		}
 		if (event.type !== "tool/result") return context.state;
 		const callId = String(event.data.message.source.callId);
 		if (!context.state.calls.has(callId)) return context.state;
-		const calls = new Map(context.state.calls);
-		const argumentTarget = calls.get(callId);
+		const calls = new Set(context.state.calls);
 		calls.delete(callId);
 		if (event.data.message.isError) return { ...context.state, calls };
-		if (context.state.reviews.some((r) => r.id === callId)) {
+		if (context.state.reviews.some((review) => review.id === callId)) {
 			return { ...context.state, calls };
 		}
-		const parsed = reviewScopeOrTargetSchema.safeParse(event.data.meta);
-		const scope = parsed.success ? parsed.data : argumentTarget;
-		if (scope === null || scope === undefined)
-			return { ...context.state, calls };
+		const scope = parseScope(event.data.meta);
+		if (scope === null) return { ...context.state, calls };
 		return {
 			...context.state,
 			calls,

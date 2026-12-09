@@ -1,0 +1,7 @@
+name: Subagent Stop Reason Failure
+steps:
+  - name: Refused Subagent
+    prompt: "Do the work"
+    subagent: true
+    output: result
+  - print: "Result: {{outputs.result}}"

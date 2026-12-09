@@ -1,6 +1,6 @@
 import { Context } from "@deepseek-ai/cordis";
 import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/client";
-import type { SessionStatus } from "@deepseek-ai/dsh-client-ui-session/client";
+import type { SessionStatus } from "@deepseek-ai/dsh-client-ui-session-status/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { afterEach, expect, test, vi } from "vitest";
 import { renderFaviconBadgeUri } from "../src/client/favicon.ts";
@@ -69,15 +69,15 @@ test.each([true, false])(
 				},
 			},
 		});
-		ctx.provide("uiSession", {
-			sessionStatus: {
-				getSnapshot: () => statuses,
-				subscribe: (cb: () => void) => {
-					statusListeners.add(cb);
-					return () => statusListeners.delete(cb);
-				},
+		const sessionStatus = {
+			getSnapshot: () => statuses,
+			subscribe: (cb: () => void) => {
+				statusListeners.add(cb);
+				return () => statusListeners.delete(cb);
 			},
-		});
+		};
+		ctx.provide("uiSession", { sessionStatus });
+		ctx.provide("uiSession.sessionStatus", sessionStatus);
 		const emit = () => {
 			for (const cb of statusListeners) cb();
 		};
@@ -96,6 +96,7 @@ test.each([true, false])(
 				running: false,
 				pendingInteraction: { key: kind, kind, sessionId: child },
 				completionUnread: false,
+				completionFailed: false,
 			});
 			emit();
 			expect(links[0].href).toBe(
@@ -107,6 +108,7 @@ test.each([true, false])(
 			running: true,
 			pendingInteraction: undefined,
 			completionUnread: false,
+			completionFailed: false,
 		});
 		emit();
 		expect(links[0].href).toBe(
@@ -117,6 +119,7 @@ test.each([true, false])(
 				running: false,
 				pendingInteraction: undefined,
 				completionUnread: false,
+				completionFailed: false,
 			});
 		ctx.faviconBadge.setBadge({ reviewCount: 0 });
 		expect(links).toHaveLength(existing ? 1 : 0);
@@ -130,6 +133,7 @@ test.each([true, false])(
 			running: true,
 			pendingInteraction: undefined,
 			completionUnread: false,
+			completionFailed: false,
 		});
 		emit();
 		expect(links).toHaveLength(1);

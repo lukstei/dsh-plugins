@@ -1,0 +1,9 @@
+name: Resume Missing Structured Output
+steps:
+  - name: Scan
+    prompt: "Scan the code"
+    subagent: true
+    outputs:
+      findings:
+        type: string
+  - print: "Findings: {{outputs.findings}}"

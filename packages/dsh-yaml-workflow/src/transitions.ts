@@ -14,8 +14,10 @@ import {
 	normalizeSubagentConfig,
 	parseSubagentShorthand,
 	resolveGate,
+	resolveModelShortcut,
 } from "./parser.ts";
 import type {
+	ModelShortcutMap,
 	TransitionResult,
 	WorkflowDocument,
 	WorkflowInvocation,
@@ -40,6 +42,7 @@ export interface TransitionParams {
 	readonly instructions?: string;
 	readonly outputs?: Record<string, string | readonly string[]>;
 	readonly resolvedOutputPaths?: Record<string, string>;
+	readonly modelShortcuts: ModelShortcutMap;
 }
 
 /**
@@ -56,6 +59,7 @@ export function computeStepTransition({
 	instructions,
 	outputs,
 	resolvedOutputPaths = {},
+	modelShortcuts,
 }: TransitionParams): TransitionResult {
 	if (state.stepIndex >= doc.steps.length) {
 		return {
@@ -103,9 +107,7 @@ export function computeStepTransition({
 		};
 	}
 
-	const isResumedStep =
-		state.status === "aborted" ||
-		(state.status === "paused" && state.pauseReason === "interrupted");
+	const isResumedStep = isResumeStep(state);
 
 	switch (step.kind) {
 		case "prompt": {
@@ -230,10 +232,9 @@ export function computeStepTransition({
 				return step.config;
 			})();
 
-			const interpolatedConfig = interpolateSubagentConfig(
-				baseConfig,
-				resolvedArgs,
-				effectiveOutputs,
+			const interpolatedConfig = resolveModelShortcut(
+				interpolateSubagentConfig(baseConfig, resolvedArgs, effectiveOutputs),
+				modelShortcuts,
 			);
 
 			return {
@@ -332,6 +333,49 @@ export function applyStepPause(
 }
 
 /**
+ * Computes a state transition into the paused state after a step failed.
+ * CONTRACT:
+ * - Input: state, stepLabel, and the failure message.
+ * - Output: TransitionResult with status 'paused', pauseReason 'failed', the error text,
+ *   and a 'step_pause' effect. The step index is unchanged so a resume retries this step.
+ */
+export function applyStepFailure(
+	state: WorkflowState,
+	stepLabel: string,
+	message: string,
+): TransitionResult {
+	return {
+		nextState: {
+			...state,
+			status: "paused",
+			pauseReason: "failed",
+			error: message,
+		},
+		effect: {
+			type: "step_pause",
+			stepIndex: state.stepIndex,
+			stepLabel,
+		},
+	};
+}
+
+/**
+ * Purpose: Decides whether a resume re-runs the current step or advances past it.
+ * Contract:
+ * - Inputs: the persisted workflow state of a paused or aborted run.
+ * - Outputs: true for an interruption, a failure, or an aborted run (all retry the
+ *   current step); false for a gate pause (the gated step already completed).
+ * - Throws: None.
+ */
+export function isResumeStep(state: WorkflowState): boolean {
+	return (
+		state.status === "aborted" ||
+		(state.status === "paused" &&
+			(state.pauseReason === "interrupted" || state.pauseReason === "failed"))
+	);
+}
+
+/**
  * Computes a state transition into the aborted state upon cancellation.
  * CONTRACT:
  * - Input: state, totalSteps, isAfter flag.
@@ -342,10 +386,18 @@ export function applyAbort(
 	totalSteps: number,
 	isAfter: boolean,
 ): TransitionResult {
+	const {
+		error: _error,
+		pauseReason: _pauseReason,
+		waveProgress,
+		...rest
+	} = state;
 	return {
 		nextState: {
-			...state,
+			...rest,
 			status: "aborted",
+			// The fold merges deltas, so the clear must be explicit, not an omission.
+			...(waveProgress === undefined ? {} : { waveProgress: {} }),
 		},
 		effect: {
 			type: "abort",

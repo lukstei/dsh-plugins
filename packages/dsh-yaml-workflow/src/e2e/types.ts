@@ -3,6 +3,7 @@
  * CONTRACT: Zero runtime dependencies except pure TypeScript interfaces.
  */
 
+import type { SubagentErrorCode } from "@deepseek-ai/dsh-subagent";
 import type { SubagentConfig, WorkflowEffect } from "../types.ts";
 
 export interface PromptInterruptionBehavior {
@@ -21,6 +22,27 @@ export interface SubagentBehavior {
 	readonly errorMessage?: string;
 	readonly abortAtStepIndex?: number;
 	readonly pauseAtStepIndex?: number;
+	/** Whether the simulated provider accepts a reserved child id for a continuation. */
+	readonly continuationSupport?: "supported" | "unsupported";
+	/**
+	 * Failure of a continuation attempt (a dispatch carrying `resumeChildId`):
+	 * `resumability` is a coded `SubagentError`, `other` a plain error.
+	 */
+	readonly continuationFailure?:
+		| {
+				readonly kind: "resumability";
+				readonly code: SubagentErrorCode;
+				readonly message?: string;
+		  }
+		| { readonly kind: "other"; readonly message: string };
+	/** Provider-style failures keyed by dispatch ordinal, so a retry can succeed. */
+	readonly failures?: Record<
+		string,
+		{
+			readonly stopReason: "error" | "max-tokens" | "refusal";
+			readonly diagnostic?: string;
+		}
+	>;
 }
 
 export interface PrintInterruptionBehavior {
@@ -110,7 +132,7 @@ export type ScenarioAction =
 export interface ExpectedStateAssertion {
 	readonly status?: "running" | "paused" | "completed" | "aborted";
 	readonly stepIndex?: number;
-	readonly pauseReason?: "gate" | "interrupted";
+	readonly pauseReason?: "gate" | "interrupted" | "failed";
 	readonly outputs?: Record<string, string | readonly string[]>;
 }
 
@@ -124,6 +146,7 @@ export interface ScenarioDefinition {
 	readonly sessionId?: string;
 	readonly targetPath?: string;
 	readonly files?: Record<string, string>;
+	readonly modelShortcuts?: Record<string, string>;
 	readonly resume?: {
 		readonly instructions?: string;
 	};

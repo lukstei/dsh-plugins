@@ -28,6 +28,14 @@ function isReviewScope(val: unknown): val is ReviewScope {
 			typeof obj.ref === "string" && Boolean(obj.base) && Boolean(obj.revision)
 		);
 	}
+	if (obj.kind === "commit") {
+		const commit = obj.commit;
+		return (
+			typeof commit === "object" &&
+			commit !== null &&
+			typeof (commit as { sha?: unknown }).sha === "string"
+		);
+	}
 	return false;
 }
 
@@ -113,7 +121,10 @@ export function useReviewViewState(
 			initialState.scope.repository !== initialScope.repository ||
 			(initialState.scope.kind === "branch" &&
 				initialScope.kind === "branch" &&
-				initialState.scope.ref !== initialScope.ref));
+				initialState.scope.ref !== initialScope.ref) ||
+			(initialState.scope.kind === "commit" &&
+				initialScope.kind === "commit" &&
+				initialState.scope.commit.sha !== initialScope.commit.sha));
 
 	const [selectedRepoCwd, setSelectedRepoCwd] = useState<string | null>(() =>
 		initialScope !== undefined

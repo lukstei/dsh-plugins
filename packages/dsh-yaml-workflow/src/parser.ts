@@ -18,6 +18,7 @@ import {
 	type FormatStepPromptOptions,
 	type FormatStepPromptOutputRequirement,
 	type JsonSchemaNode,
+	type ModelShortcutMap,
 	type ObjectJsonSchema,
 	type ParsedInvocation,
 	type StepOutputDef,
@@ -54,7 +55,10 @@ export function parseWorkflowFile(content: string): WorkflowFile {
 }
 
 /** Reserved model value: the child keeps the parent's provider and model. */
-const INHERIT_MODEL = "inherit";
+export const INHERIT_MODEL = "inherit";
+
+/** Model tokens that select a subagent runner instead of a model. */
+export const RUNNER_MODEL_TOKENS = ["fork", "spawn"] as const;
 
 /**
  * Purpose: Parses concise model/subagent shorthand string [@preset/][llmProvider/]model[:thinking] or :thinking into SubagentConfig.
@@ -76,10 +80,9 @@ export function parseSubagentShorthand(shorthand: string): SubagentConfig {
 	}
 
 	if (
-		trimmed === "fork" ||
-		trimmed === "spawn" ||
-		trimmed.startsWith("fork:") ||
-		trimmed.startsWith("spawn:")
+		RUNNER_MODEL_TOKENS.some(
+			(token) => trimmed === token || trimmed.startsWith(`${token}:`),
+		)
 	) {
 		throw new Error(
 			"Runner/provider is not supported in model shorthand; configure runner on step definition",
@@ -246,6 +249,31 @@ export function interpolateSubagentConfig(
 					thinking: interpolateTemplate(config.thinking, resolvedArgs, outputs),
 				}
 			: {}),
+	};
+}
+
+/**
+ * Purpose: Expands a configured model shortcut in a subagent config.
+ * CONTRACT:
+ * - Inputs: Normalized and interpolated SubagentConfig, parsed shortcut routes.
+ * - Outputs: New SubagentConfig; unchanged when no model is set or the model is not a shortcut name.
+ * - Throws: Never; shortcut values are validated when the plugin starts.
+ */
+export function resolveModelShortcut(
+	config: SubagentConfig,
+	shortcuts: ModelShortcutMap,
+): SubagentConfig {
+	const shortcut =
+		config.model !== undefined && Object.hasOwn(shortcuts, config.model)
+			? shortcuts[config.model]
+			: undefined;
+	if (shortcut === undefined) return config;
+	const thinking = config.thinking ?? shortcut.thinking;
+	return {
+		...config,
+		llmProvider: config.llmProvider ?? shortcut.llmProvider,
+		model: shortcut.model,
+		...(thinking !== undefined ? { thinking } : {}),
 	};
 }
 
@@ -850,6 +878,29 @@ export function formatStepPrompt(options: FormatStepPromptOptions): string {
 	return sections.join("\n\n");
 }
 
+/**
+ * Purpose: Formats the message that continues a subagent whose previous attempt ended without a result.
+ * Contract:
+ * - Inputs: the previous provider stop reason and its diagnostic message.
+ * - Outputs: a `<workflow-continuation>` block asking the child to finish from its existing context.
+ */
+export function formatSubagentContinuationPrompt({
+	stopReason,
+	message,
+}: {
+	readonly stopReason: string;
+	readonly message: string;
+}): string {
+	const detail = message.length === 0 ? "" : `: ${message}`;
+	return [
+		"<workflow-continuation>",
+		`Your previous attempt at this step ended with stop reason '${stopReason}'${detail}`,
+		"Everything you already did in this session is preserved. Continue from where you left off instead of starting over.",
+		"Finish the remaining work and deliver the complete result in your final reply.",
+		"</workflow-continuation>",
+	].join("\n");
+}
+
 export interface OutputRetryMissingItem {
 	readonly name: string;
 	readonly type: "file" | "string" | "list";
@@ -1108,11 +1159,19 @@ export function buildSubagentOutputSchema(
 	};
 }
 
+const SUBAGENT_DELEGATION_RULES = [
+	"<rules>",
+	"- You are an autonomous workflow step. Do not send messages to the delegating agent or the user while you work: no progress updates, partial results, clarifying questions, or acknowledgements.",
+	"- Do not call `send_message`, even when that tool is available.",
+	"- Deliver the complete result in your final reply, including assumptions you made and any limitation or blocker you hit. A message sent separately is not part of this step's result.",
+	"</rules>",
+].join("\n");
+
 /**
- * Purpose: Formats instructions for a subagent step, including structured output requirements when declared.
+ * Purpose: Formats instructions for a subagent step: the prompt, the delegation rules, and structured output requirements when declared.
  * Contract:
  * - Inputs: interpolated prompt string and optional output requirements array.
- * - Outputs: formatted prompt text. Returns raw prompt if no output requirements.
+ * - Outputs: prompt, then the `<rules>` block, then optional `<output-requirements>`, separated by blank lines.
  */
 export function formatSubagentPrompt({
 	prompt,
@@ -1121,26 +1180,27 @@ export function formatSubagentPrompt({
 	readonly prompt: string;
 	readonly outputRequirements?: readonly FormatStepPromptOutputRequirement[];
 }): string {
-	if (!outputRequirements || outputRequirements.length === 0) {
-		return prompt;
-	}
-	const reqLines = [
-		"<output-requirements>",
-		"This step requires structured outputs adhering to the requested JSON schema:",
-	];
-	for (const req of outputRequirements) {
-		if (req.type === "file") {
-			reqLines.push(
-				`- File output '${req.name}': write the complete file content to '${req.resolvedPath}'. In the returned JSON object, set property '${req.name}' to the exact absolute file path '${req.resolvedPath}'.`,
-			);
-		} else {
-			const desc = req.description ? ` (${req.description})` : "";
-			reqLines.push(
-				`- String output '${req.name}'${desc}: in the returned JSON object, set property '${req.name}' to the output string value.`,
-			);
+	const sections = [prompt, SUBAGENT_DELEGATION_RULES];
+	if (outputRequirements && outputRequirements.length > 0) {
+		const reqLines = [
+			"<output-requirements>",
+			"This step requires structured outputs adhering to the requested JSON schema:",
+		];
+		for (const req of outputRequirements) {
+			if (req.type === "file") {
+				reqLines.push(
+					`- File output '${req.name}': write the complete file content to '${req.resolvedPath}'. In the returned JSON object, set property '${req.name}' to the exact absolute file path '${req.resolvedPath}'.`,
+				);
+			} else {
+				const desc = req.description ? ` (${req.description})` : "";
+				reqLines.push(
+					`- String output '${req.name}'${desc}: in the returned JSON object, set property '${req.name}' to the output string value.`,
+				);
+			}
 		}
+		reqLines.push("</output-requirements>");
+		sections.push(reqLines.join("\n"));
 	}
-	reqLines.push("</output-requirements>");
 
-	return `${prompt}\n\n${reqLines.join("\n")}`;
+	return sections.join("\n\n");
 }

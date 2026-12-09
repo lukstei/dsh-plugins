@@ -128,11 +128,17 @@ export function createMockApi(): TypertRemoteNamespace<"workspaceReview"> {
 			value: {
 				kind: "branch",
 				repository: "/repo/project-alpha",
-				ref: target.branch.startsWith("refs/heads/")
-					? target.branch
-					: `refs/heads/${target.branch}`,
+				ref: "refs/heads/feature/oauth",
 				base: { kind: "manual", ref: "refs/remotes/origin/main" },
-				revision: { kind: "all-commits" },
+				revision: {
+					kind: "commit",
+					commit: {
+						sha: target.commit,
+						subject: "feat: Implement PKCE code challenge verification",
+						author: "Jane Doe",
+						date: "2026-11-03T10:00:00Z",
+					},
+				},
 			},
 		}),
 		file: async () => ({

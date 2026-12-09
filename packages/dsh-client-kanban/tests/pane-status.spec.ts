@@ -3,10 +3,14 @@ import type {
 	SessionSummary,
 } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { WorkspaceSnapshot } from "@deepseek-ai/dsh-api-workspace-controller/client";
-import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session/client";
+import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session-status/client";
 import { SessionId } from "@deepseek-ai/dsh-session/types";
 import { describe, expect, it, vi } from "vitest";
-import { KanbanPaneStatus } from "../src/client/KanbanPaneStatus.tsx";
+import { CloseSessionButton } from "../src/client/CloseSessionButton.tsx";
+import {
+	KanbanPaneStatus,
+	KanbanTitleStatus,
+} from "../src/client/KanbanPaneStatus.tsx";
 import { KanbanStatusDot } from "../src/client/KanbanStatusDot.tsx";
 
 const ui = vi.hoisted(() => ({ jsx: vi.fn() }));
@@ -21,6 +25,11 @@ vi.mock("react/jsx-dev-runtime", () => ({
 		if (type === KanbanStatusDot) {
 			// edge case: JSX test instrumentation receives untyped props at its boundary
 			return KanbanStatusDot(props as Parameters<typeof KanbanStatusDot>[0]);
+		}
+		if (type === KanbanTitleStatus) {
+			return KanbanTitleStatus(
+				props as Parameters<typeof KanbanTitleStatus>[0],
+			);
 		}
 		ui.jsx(type, props);
 		return { type, props };
@@ -86,6 +95,7 @@ describe("Kanban pane indicator", () => {
 					{
 						running,
 						completionUnread: false,
+						completionFailed: false,
 						pendingInteraction: pending
 							? { kind: "approval", key: "approval", sessionId }
 							: undefined,
@@ -97,7 +107,13 @@ describe("Kanban pane indicator", () => {
 				sessionsList: store(sessions),
 				workspacesList: store(workspaces),
 				sessionStatus: store(statuses),
+				navigation: { close: () => {} },
 			});
+			// a record-less or finished session is not live, so it offers close instead
+			if (!hasRecord || blank || done) {
+				expect(ui.jsx.mock.calls.at(-1)?.[0]).toBe(CloseSessionButton);
+				return;
+			}
 			expect(ui.jsx.mock.calls.map(([, props]) => props)).toEqual([
 				{
 					className: `dsh-kanban-badge-dot is-${state}`,
@@ -112,6 +128,46 @@ describe("Kanban pane indicator", () => {
 		},
 	);
 
+	it("offers close on the main title but a Done dot in a window", () => {
+		const sessions: SessionListState = {
+			ids: [sessionId],
+			byId: {
+				[sessionId]: {
+					id: sessionId,
+					displayTitle: "Task",
+					running: false,
+					blank: false,
+					updatedAt: 0,
+					retainedBy: {},
+					projectionValues: {
+						kanban: {
+							sessionId,
+							createdAt: 0,
+							links: [],
+							doneAt: Date.now(),
+						},
+					},
+				},
+			},
+			phase: "ready",
+			projectionsBySession: {},
+		};
+		const props = {
+			sessionId,
+			sessionsList: store(sessions),
+			workspacesList: store(workspaces),
+			sessionStatus: store(new Map()),
+		};
+		ui.jsx.mockClear();
+		KanbanPaneStatus({ ...props, navigation: { close: () => {} } });
+		expect(ui.jsx.mock.calls.at(-1)?.[0]).toBe(CloseSessionButton);
+		ui.jsx.mockClear();
+		KanbanTitleStatus(props);
+		expect(ui.jsx.mock.calls.at(-1)?.[1]).toMatchObject({
+			"aria-label": "Done",
+		});
+	});
+
 	it("renders To Do when the session has no Kanban record", () => {
 		ui.jsx.mockClear();
 		const sessions: SessionListState = {
@@ -125,6 +181,7 @@ describe("Kanban pane indicator", () => {
 			sessionsList: store(sessions),
 			workspacesList: store(workspaces),
 			sessionStatus: store(new Map()),
+			navigation: { close: () => {} },
 		});
 		expect(ui.jsx.mock.calls.at(-1)?.[1]).toMatchObject({
 			className: "dsh-kanban-pane-status",

@@ -15,8 +15,9 @@
 		}
 	},
 	"expectedState": {
-		"status": "aborted",
-		"stepIndex": 1
+		"status": "paused",
+		"stepIndex": 1,
+		"pauseReason": "failed"
 	},
 	"expectedEvents": {
 		"actions": ["init", "step", "state", "step", "state", "step", "state"],

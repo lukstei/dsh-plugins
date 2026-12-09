@@ -5,15 +5,15 @@ import {
 	Tooltip,
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { TypertRemoteNamespace } from "@deepseek-ai/dsh-typert-protocol";
-import {
-	CodeFileView,
-	type CodeQuotePayload,
-} from "@lukstei/util-review-ui/client/CodeFileView.tsx";
+import { CodeFileView } from "@lukstei/util-review-ui/client/CodeFileView.tsx";
 import { createUnifiedDiff } from "@lukstei/util-review-ui/client/diff.ts";
 import { FileList } from "@lukstei/util-review-ui/client/FileList.tsx";
 import { FileReview } from "@lukstei/util-review-ui/client/FileReview.tsx";
 import styles from "@lukstei/util-review-ui/client/GitDiffPane.module.css";
-import { quoteToComposer } from "@lukstei/util-review-ui/client/quote.ts";
+import {
+	displayQuotePath,
+	quoteToComposer,
+} from "@lukstei/util-review-ui/client/quote.ts";
 import { useLazyFile } from "@lukstei/util-review-ui/client/useLazyFile.ts";
 import type { GitDiffView, GitFileDiff } from "@lukstei/util-review-ui/types";
 import { type ReactNode, useCallback, useMemo } from "react";
@@ -27,6 +27,8 @@ export function FileInspector(props: {
 		InputActions,
 		"insertQuote" | "insertText" | "captureInsertion" | "persistDraft"
 	>;
+	/** Session folder; quoted paths inside it are relative. */
+	cwd: string | undefined;
 	isExpanded?: (path: string) => boolean;
 	onToggleExpanded?: (path: string, expanded: boolean) => void;
 	initialScrollTop?: number;
@@ -35,13 +37,6 @@ export function FileInspector(props: {
 	toggleWrap: () => void;
 }): ReactNode {
 	const { wrapped, toggleWrap } = props;
-
-	const onQuote = useCallback(
-		(quote: CodeQuotePayload) => {
-			quoteToComposer(quote, props.inputActions);
-		},
-		[props.inputActions],
-	);
 
 	return (
 		<FileList
@@ -63,7 +58,6 @@ export function FileInspector(props: {
 						expanded={expanded}
 						wrapped={wrapped}
 						toggleWrap={toggleWrap}
-						onQuote={onQuote}
 					/>
 				);
 			}}
@@ -82,7 +76,8 @@ function GitFile({
 	expanded,
 	wrapped,
 	toggleWrap,
-	onQuote,
+	inputActions,
+	cwd,
 }: Parameters<typeof FileInspector>[0] & {
 	file: GitFileDiff;
 	heading: ReactNode;
@@ -90,7 +85,6 @@ function GitFile({
 	expanded: boolean;
 	wrapped: boolean;
 	toggleWrap: () => void;
-	onQuote: (quote: CodeQuotePayload) => void;
 }) {
 	const load = useCallback(
 		(signal: AbortSignal) => {
@@ -101,6 +95,7 @@ function GitFile({
 	);
 	const { result, retry } = useLazyFile(load, expanded);
 	const contents = result.value;
+	const absolutePath = `${view.snapshot.repository}/${file.path}`;
 
 	const patch = useMemo(() => {
 		if (contents === null || contents.kind !== "text") return null;
@@ -121,11 +116,13 @@ function GitFile({
 							variant="ghost"
 							aria-label={`Quote diff ${file.path}`}
 							onClick={() => {
-								if (patch !== null) {
-									onQuote({ text: patch, path: file.path });
-								} else {
-									onQuote({ text: file.path, path: file.path });
-								}
+								quoteToComposer(
+									{
+										text: patch === null ? file.path : patch,
+										source: { path: displayQuotePath(cwd, absolutePath) },
+									},
+									inputActions,
+								);
 							}}
 							icon={<IconNewChatOutlineRegular className={styles.icon} />}
 						/>
@@ -146,7 +143,9 @@ function GitFile({
 						wrapped={wrapped}
 						result={result}
 						onRetry={retry}
-						onQuote={onQuote}
+						quotePath={absolutePath}
+						cwd={cwd}
+						inputActions={inputActions}
 						extra={
 							contents !== null && contents.kind === "unavailable" ? (
 								<p className={styles.note}>

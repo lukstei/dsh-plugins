@@ -1,4 +1,0 @@
-- insert:
-    - id: client-pwa
-      name: '@lukstei/dsh-client-pwa'
-      config: {}

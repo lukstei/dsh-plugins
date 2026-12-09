@@ -3,11 +3,8 @@ layout: home
 title: "@lukstei/dsh-plugins user guide"
 hero:
   name: "@lukstei/dsh-plugins"
-  text: Run several coding agents side by side
-  tagline: Plugins for DeepSeek Harness that add a Kanban board, split view, git review and deterministic workflows and schedules.
-  image:
-    src: /assets/hero-split-view.png
-    alt: Kanban board in the sidebar, two sessions side by side, one with the git review of its changes
+  text: Run several coding agents in parallel
+  tagline: Plugins for DeepSeek Harness that add a Kanban board, a focused session workspace, git review and deterministic workflows and schedules.
   actions:
     - theme: brand
       text: Install
@@ -22,11 +19,11 @@ features:
   - title: Kanban board
     details: The sidebar lists only running sessions and those waiting for you, not every session. The board plans tasks.
     link: /guide/dsh-client-kanban
-  - title: Split view
-    details: View sessions, files, and reviews side by side.
-    link: /guide/dsh-client-split-view
+  - title: Session workspace
+    details: One session at full width, with files, reviews and related sessions stacked on top.
+    link: /guide/dsh-client-session-tabs
   - title: Git review
-    details: Review git changes next to the chat and quote lines back to the agent.
+    details: Review git changes without leaving the session and quote lines back to the agent.
     link: /guide/dsh-client-review-git
   - title: Tab icon and notifications
     details: Read agent status from a pinned tab and get alerts when an agent stops or asks.
@@ -40,7 +37,7 @@ features:
   - title: Scheduled scripts
     details: Poll something in the background without spending tokens.
     link: /guide/dsh-schedule-script
-  - title: Scratch folders, logger, transcript copy, PWA
-    details: Small utilities for notes, logs, bug reports and installing DSH as an app.
+  - title: Scratch folders and logger
+    details: Small utilities for notes and logs.
     link: /guide/dsh-scratch-dir
 ---

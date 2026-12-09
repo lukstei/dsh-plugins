@@ -7,9 +7,14 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import type { CommandResult } from "@deepseek-ai/dsh-commands";
-import type { WorkflowEffectContext } from "./effects.ts";
+import {
+	SubagentError,
+	type SubagentErrorCode,
+} from "@deepseek-ai/dsh-subagent";
+import { SubagentStepError, type WorkflowEffectContext } from "./effects.ts";
 import {
 	formatOutputRetryPrompt,
+	formatSubagentContinuationPrompt,
 	formatValidationSummary,
 	formatWorkflowList,
 	interpolateSubagentConfig,
@@ -22,6 +27,7 @@ import {
 	parseWorkflowDocument,
 	parseWorkflowSummary,
 	resolveGate,
+	resolveModelShortcut,
 	resolveWorkflowArgs,
 } from "./parser.ts";
 import { nextWorkflowRequest } from "./requests.ts";
@@ -29,13 +35,19 @@ import { formatValidationErrors, validateWorkflow } from "./rules.ts";
 import {
 	applyAbort,
 	applyGatePause,
+	applyStepFailure,
 	applyStepPause,
 	computeStepTransition,
 	foldWorkflowState,
+	isResumeStep,
 } from "./transitions.ts";
 import type {
 	SubagentConfig,
 	SubagentDispatchResult,
+	WaveItemFailure,
+	WaveItemResult,
+	WaveProgress,
+	WaveStepProgress,
 	WorkflowDocument,
 	WorkflowEffect,
 	WorkflowInvocation,
@@ -62,6 +74,18 @@ export interface ValidatedWorkflow {
 }
 
 const executingSessions = new Set<string>();
+
+/**
+ * Subagent failure codes that mean the child cannot be continued, so a retry must start over.
+ * Any other error from a continuation attempt is a real failure and must reach the caller.
+ */
+const RESUME_UNAVAILABLE_CODES: ReadonlySet<SubagentErrorCode> = new Set([
+	"NOT_CONTINUABLE",
+	"NOT_RESUMABLE",
+	"CONTINUATION_UNAVAILABLE",
+	"PERSISTENCE_UNAVAILABLE",
+	"INPUT_CLOSED",
+]);
 
 /**
  * Purpose: Validates and durably accepts a workflow command without retaining its YAML.
@@ -275,7 +299,8 @@ function extractErrorMessage(err: unknown): string {
 }
 
 /**
- * Emits aborted state, logs error, and returns CommandErrorResult on unhandled execution failure.
+ * Emits paused/failed state, logs the error, and returns CommandErrorResult on a step failure.
+ * The run stays resumable: `/wf-resume` or the Retry button re-runs the same step.
  */
 function handleExecutionFailure(
 	effects: WorkflowEffectContext,
@@ -288,13 +313,14 @@ function handleExecutionFailure(
 	const message = extractErrorMessage(err);
 	const failedStepIndex = Math.min(state.stepIndex, totalSteps - 1);
 	const displayStep = failedStepIndex + 1;
-	const { pauseReason: _pauseReason, ...cleanState } = state;
+	const failure = applyStepFailure(
+		{ ...state, stepIndex: failedStepIndex },
+		`Step ${displayStep} of ${totalSteps}`,
+		message,
+	);
 	effects.emit({
 		action: "state",
-		...cleanState,
-		stepIndex: failedStepIndex,
-		status: "aborted",
-		error: message,
+		...failure.nextState,
 		runId,
 	});
 	effects.logInfo(
@@ -302,7 +328,7 @@ function handleExecutionFailure(
 	);
 	return {
 		kind: "error",
-		text: `Workflow ${action} failed at step ${displayStep}/${totalSteps}: ${message}`,
+		text: `Workflow ${action} failed at step ${displayStep}/${totalSteps}: ${message}. Fix the cause, then press Retry or run /wf-resume`,
 	};
 }
 
@@ -463,6 +489,102 @@ function runValidationStep<T>(
 }
 
 /**
+ * One dispatchable subagent item of a wave; a `foreach` step expands to one item per list value.
+ */
+interface ActiveWaveStep {
+	readonly stepIndex: number;
+	readonly itemIndex?: number;
+	readonly totalItems?: number;
+	readonly step: Extract<WorkflowStep, { kind: "subagent" }>;
+	readonly effect: Extract<WorkflowEffect, { type: "subagent" }>;
+	readonly resolvedOutputPaths: Record<string, string>;
+}
+
+/** Progress key of one item: its list index, or `_` for a step without `foreach`. */
+function waveItemKey(item: ActiveWaveStep): string {
+	return item.itemIndex === undefined ? "_" : String(item.itemIndex);
+}
+
+function waveStepProgress(
+	waveProgress: WaveProgress,
+	item: ActiveWaveStep,
+): WaveStepProgress {
+	return waveProgress[String(item.stepIndex)] ?? {};
+}
+
+function waveDoneResult(
+	waveProgress: WaveProgress,
+	item: ActiveWaveStep,
+): WaveItemResult | undefined {
+	return waveStepProgress(waveProgress, item).done?.[waveItemKey(item)];
+}
+
+function waveFailedResult(
+	waveProgress: WaveProgress,
+	item: ActiveWaveStep,
+): WaveItemFailure | undefined {
+	return waveStepProgress(waveProgress, item).failed?.[waveItemKey(item)];
+}
+
+function recordWaveDone(
+	waveProgress: WaveProgress,
+	item: ActiveWaveStep,
+	result: SubagentDispatchResult,
+): void {
+	const current = waveStepProgress(waveProgress, item);
+	const failed = { ...(current.failed ?? {}) };
+	delete failed[waveItemKey(item)];
+	waveProgress[String(item.stepIndex)] = {
+		done: {
+			...(current.done ?? {}),
+			[waveItemKey(item)]: {
+				// edge case: only a step that publishes its reply as an output needs the text.
+				...(item.step.output !== undefined
+					? { outputText: result.outputText }
+					: {}),
+				...(result.structured !== undefined
+					? { structured: result.structured }
+					: {}),
+			},
+		},
+		...(Object.keys(failed).length > 0 ? { failed } : {}),
+	};
+}
+
+/**
+ * Purpose: Records a failed item and forgets its cached result.
+ * Contract:
+ * - Inputs: the wave progress accumulator, the item, and its failure facts.
+ * - Outputs: none; the item is marked failed and its `done` entry is removed, because a
+ *   failed attempt must never be replayed as a finished one on retry.
+ */
+function recordWaveFailed(
+	waveProgress: WaveProgress,
+	item: ActiveWaveStep,
+	failure: WaveItemFailure,
+): void {
+	const current = waveStepProgress(waveProgress, item);
+	const done = { ...(current.done ?? {}) };
+	delete done[waveItemKey(item)];
+	waveProgress[String(item.stepIndex)] = {
+		...(Object.keys(done).length > 0 ? { done } : {}),
+		failed: {
+			...(current.failed ?? {}),
+			[waveItemKey(item)]: failure,
+		},
+	};
+}
+
+function waveResultFrom(stored: WaveItemResult): SubagentDispatchResult {
+	return {
+		outputText: stored.outputText === undefined ? "" : stored.outputText,
+		...(stored.structured !== undefined
+			? { structured: stored.structured }
+			: {}),
+	};
+}
+
+/**
  * Drives sequential workflow step execution, interpreting pure state machine transitions.
  * CONTRACT:
  * - Input: effects, doc, invocation, initial state, optional signal, and instructions.
@@ -537,15 +659,6 @@ async function runWorkflowSteps({
 				waveEnd++;
 			}
 
-			interface ActiveWaveStep {
-				readonly stepIndex: number;
-				readonly itemIndex?: number;
-				readonly totalItems?: number;
-				readonly step: Extract<WorkflowStep, { kind: "subagent" }>;
-				readonly effect: Extract<WorkflowEffect, { type: "subagent" }>;
-				readonly resolvedOutputPaths: Record<string, string>;
-			}
-
 			const activeWaveSteps: ActiveWaveStep[] = [];
 			for (let idx = currentStepIndex; idx < waveEnd; idx++) {
 				// type-safe: waveEnd bounds guarantee steps[idx].kind === "subagent"
@@ -568,6 +681,7 @@ async function runWorkflowSteps({
 						instructions: pendingInstructions,
 						outputs,
 						resolvedOutputPaths: stepOutputPaths,
+						modelShortcuts: effects.modelShortcuts,
 					});
 
 					if (transition.effect.type === "skip") {
@@ -661,6 +775,7 @@ async function runWorkflowSteps({
 						instructions: pendingInstructions,
 						outputs,
 						resolvedOutputPaths: stepOutputPaths,
+						modelShortcuts: effects.modelShortcuts,
 					});
 
 					if (transition.effect.type === "skip") {
@@ -683,8 +798,11 @@ async function runWorkflowSteps({
 			}
 
 			if (activeWaveSteps.length === 0) {
+				const hadProgress = state.waveProgress !== undefined;
+				const { pauseReason: _pauseReason, ...restState } = state;
 				state = {
-					...state,
+					...restState,
+					...(hadProgress ? { waveProgress: {} } : {}),
 					stepIndex: waveEnd,
 					...(Object.keys(outputs).length > 0
 						? { outputs: { ...outputs } }
@@ -701,7 +819,58 @@ async function runWorkflowSteps({
 				continue;
 			}
 
-			for (const item of activeWaveSteps) {
+			// Local accumulator for per-item results. Every settled item lands here before the
+			// wave outcome is decided, so a failure never discards paid-for sibling work.
+			const waveProgress: WaveProgress = { ...(state.waveProgress ?? {}) };
+			const dispatchWaveItem = async (
+				item: ActiveWaveStep,
+				previous: WaveItemFailure | undefined,
+			): Promise<SubagentDispatchResult> => {
+				if (
+					previous !== undefined &&
+					previous.childId !== undefined &&
+					// A provider without continuable children gets the original prompt, not a
+					// continuation request it would reject.
+					effects.canContinueSubagent(item.effect.config)
+				) {
+					try {
+						return await effects.dispatchSubagent(
+							{
+								...item.effect,
+								promptText: formatSubagentContinuationPrompt({
+									stopReason: previous.stopReason,
+									message: previous.message,
+								}),
+								resumeChildId: previous.childId,
+							},
+							signal,
+						);
+					} catch (err: unknown) {
+						if (signal.aborted || err instanceof SubagentStepError) {
+							throw err;
+						}
+						// edge case: only a child that cannot be resumed falls back to a fresh start.
+						if (
+							!(
+								err instanceof SubagentError &&
+								RESUME_UNAVAILABLE_CODES.has(err.code)
+							)
+						) {
+							throw err;
+						}
+						effects.logInfo(
+							`Could not continue subagent child '${previous.childId}' (${err.code}): ${extractErrorMessage(err)}. Starting a fresh subagent instead.`,
+						);
+					}
+				}
+				return effects.dispatchSubagent(item.effect, signal);
+			};
+
+			const pendingItems = activeWaveSteps.filter(
+				(item) => waveDoneResult(waveProgress, item) === undefined,
+			);
+
+			for (const item of pendingItems) {
 				const stepId =
 					item.itemIndex !== undefined
 						? `wf-step-${runId}-${item.stepIndex}-${item.itemIndex}`
@@ -716,49 +885,49 @@ async function runWorkflowSteps({
 				});
 			}
 
-			const waveAbortController = new AbortController();
-			const waveSignal = AbortSignal.any([signal, waveAbortController.signal]);
+			// A cancellation or an unloaded context is not a step failure: it ends the run
+			// through the normal termination path instead of pausing at the failed step.
+			let terminalError: unknown;
+			let terminalErrorStepIndex = activeWaveSteps[0].stepIndex;
 
-			let waveResults: Array<
-				ActiveWaveStep & { readonly subagentResult: SubagentDispatchResult }
-			>;
-
-			let failingStepIndex = activeWaveSteps[0].stepIndex;
-			try {
-				waveResults = await Promise.all(
-					activeWaveSteps.map(async (item) => {
-						try {
-							const subagentResult = await effects.dispatchSubagent(
-								item.effect,
-								waveSignal,
-							);
-							return { ...item, subagentResult };
-						} catch (err: unknown) {
-							if (!waveAbortController.signal.aborted) {
-								failingStepIndex = item.stepIndex;
-							}
-							waveAbortController.abort({ kind: "error" });
-							throw err;
+			// allSettled, not all: one failing item must not cancel its siblings.
+			await Promise.allSettled(
+				pendingItems.map(async (item) => {
+					const previous = waveFailedResult(waveProgress, item);
+					try {
+						const result = await dispatchWaveItem(item, previous);
+						// The user stopped: the run is pausing, so leave this item pending for the retry.
+						if (signal.aborted) return;
+						recordWaveDone(waveProgress, item, result);
+					} catch (err: unknown) {
+						if (isAbortError(err) || isInactiveContextError(err)) {
+							terminalError = err;
+							terminalErrorStepIndex = item.stepIndex;
+							return;
 						}
-					}),
-				);
-			} catch (err: unknown) {
-				return handleWorkflowExecutionError({
-					effects,
-					state: {
-						...stateRef.current,
-						stepIndex: failingStepIndex,
-					},
-					doc,
-					signal,
-					err,
-					action: "execution",
-					runId,
-				});
-			}
+						if (signal.aborted) return;
+						recordWaveFailed(waveProgress, item, {
+							...(err instanceof SubagentStepError
+								? { childId: err.childId }
+								: {}),
+							stopReason:
+								err instanceof SubagentStepError ? err.stopReason : "error",
+							message:
+								err instanceof SubagentStepError
+									? (err.diagnostic ?? "")
+									: extractErrorMessage(err),
+						});
+					}
+				}),
+			);
 
 			if (signal.aborted) {
 				const firstActive = activeWaveSteps[0];
+				// Items that already finished stay available for the resumed attempt.
+				stateRef.current = {
+					...stateRef.current,
+					...(Object.keys(waveProgress).length > 0 ? { waveProgress } : {}),
+				};
 				return handleTermination(
 					signal,
 					effects,
@@ -770,14 +939,65 @@ async function runWorkflowSteps({
 				);
 			}
 
+			if (terminalError !== undefined) {
+				return handleWorkflowExecutionError({
+					effects,
+					state: {
+						...stateRef.current,
+						stepIndex: terminalErrorStepIndex,
+						waveProgress,
+					},
+					doc,
+					signal,
+					err: terminalError,
+					action: "execution",
+					runId,
+				});
+			}
+
+			const failedItems = activeWaveSteps
+				.map((item) => ({
+					item,
+					failure: waveFailedResult(waveProgress, item),
+				}))
+				.filter(
+					(
+						entry,
+					): entry is { item: ActiveWaveStep; failure: WaveItemFailure } =>
+						entry.failure !== undefined,
+				);
+
+			// Progress survives post-processing failures too: a retry then validates again
+			// instead of paying for the subagents twice.
+			stateRef.current = { ...stateRef.current, waveProgress };
+
+			let firstIncompleteStepIndex: number | undefined;
 			const processedStepIndices = new Set<number>();
 			for (const item of activeWaveSteps) {
 				if (processedStepIndices.has(item.stepIndex)) continue;
 				processedStepIndices.add(item.stepIndex);
 
-				const stepItems = waveResults.filter(
-					(r) => r.stepIndex === item.stepIndex,
+				const stepCandidates = activeWaveSteps
+					.filter((candidate) => candidate.stepIndex === item.stepIndex)
+					.map((candidate) => ({
+						candidate,
+						stored: waveDoneResult(waveProgress, candidate),
+					}));
+				const completeItems = stepCandidates.filter(
+					(
+						entry,
+					): entry is { candidate: ActiveWaveStep; stored: WaveItemResult } =>
+						entry.stored !== undefined,
 				);
+				if (completeItems.length !== stepCandidates.length) {
+					// Stop at the first incomplete step: later steps keep their progress for the retry.
+					firstIncompleteStepIndex = item.stepIndex;
+					break;
+				}
+				const stepItems = completeItems.map((entry) => ({
+					...entry.candidate,
+					subagentResult: waveResultFrom(entry.stored),
+				}));
 				const isForeach = item.step.foreach !== undefined;
 
 				if (isForeach) {
@@ -797,26 +1017,32 @@ async function runWorkflowSteps({
 							const collectedValues: string[] = [];
 							for (const r of stepItems) {
 								if (!isRecord(r.subagentResult.structured)) {
+									const message = `Step ${item.stepIndex + 1} subagent failed to produce required structured outputs`;
+									recordWaveFailed(waveProgress, r, {
+										stopReason: "validation",
+										message,
+									});
 									return handleExecutionFailure(
 										effects,
 										{ ...stateRef.current, stepIndex: item.stepIndex },
 										"execution",
-										new Error(
-											`Step ${item.stepIndex + 1} subagent failed to produce required structured outputs`,
-										),
+										new Error(message),
 										steps.length,
 										runId,
 									);
 								}
 								const val = r.subagentResult.structured[name];
 								if (typeof val !== "string" || val.length === 0) {
+									const message = `Step ${item.stepIndex + 1} subagent structured output '${name}' is missing or empty`;
+									recordWaveFailed(waveProgress, r, {
+										stopReason: "validation",
+										message,
+									});
 									return handleExecutionFailure(
 										effects,
 										{ ...stateRef.current, stepIndex: item.stepIndex },
 										"execution",
-										new Error(
-											`Step ${item.stepIndex + 1} subagent structured output '${name}' is missing or empty`,
-										),
+										new Error(message),
 										steps.length,
 										runId,
 									);
@@ -848,13 +1074,16 @@ async function runWorkflowSteps({
 						Object.keys(item.step.outputs).length > 0
 					) {
 						if (!isRecord(subagentResult.structured)) {
+							const message = `Step ${item.stepIndex + 1} subagent failed to produce required structured outputs`;
+							recordWaveFailed(waveProgress, singleResult, {
+								stopReason: "validation",
+								message,
+							});
 							return handleExecutionFailure(
 								effects,
 								{ ...stateRef.current, stepIndex: item.stepIndex },
 								"execution",
-								new Error(
-									`Step ${item.stepIndex + 1} subagent failed to produce required structured outputs`,
-								),
+								new Error(message),
 								steps.length,
 								runId,
 							);
@@ -866,13 +1095,16 @@ async function runWorkflowSteps({
 						for (const [name, def] of Object.entries(item.step.outputs)) {
 							const val = structured[name];
 							if (typeof val !== "string" || val.length === 0) {
+								const message = `Step ${item.stepIndex + 1} subagent structured output '${name}' is missing or empty`;
+								recordWaveFailed(waveProgress, singleResult, {
+									stopReason: "validation",
+									message,
+								});
 								return handleExecutionFailure(
 									effects,
 									{ ...stateRef.current, stepIndex: item.stepIndex },
 									"execution",
-									new Error(
-										`Step ${item.stepIndex + 1} subagent structured output '${name}' is missing or empty`,
-									),
+									new Error(message),
 									steps.length,
 									runId,
 								);
@@ -883,13 +1115,16 @@ async function runWorkflowSteps({
 							} else {
 								const expectedResolved = item.resolvedOutputPaths[name];
 								if (path.resolve(val) !== path.resolve(expectedResolved)) {
+									const message = `Step ${item.stepIndex + 1} subagent file output '${name}' returned path '${val}', expected '${expectedResolved}'`;
+									recordWaveFailed(waveProgress, singleResult, {
+										stopReason: "validation",
+										message,
+									});
 									return handleExecutionFailure(
 										effects,
 										{ ...stateRef.current, stepIndex: item.stepIndex },
 										"execution",
-										new Error(
-											`Step ${item.stepIndex + 1} subagent file output '${name}' returned path '${val}', expected '${expectedResolved}'`,
-										),
+										new Error(message),
 										steps.length,
 										runId,
 									);
@@ -963,6 +1198,35 @@ async function runWorkflowSteps({
 						};
 					}
 				}
+				// Fully processed: its results are recorded, so the retry payload can shrink.
+				delete waveProgress[String(item.stepIndex)];
+			}
+
+			if (firstIncompleteStepIndex !== undefined) {
+				const details = failedItems.map((entry) => {
+					const detail =
+						entry.failure.message.length === 0
+							? ""
+							: `: ${entry.failure.message}`;
+					return `${entry.item.effect.stepLabel} (${entry.failure.stopReason}${detail})`;
+				});
+				const message =
+					details.length > 0
+						? `${details.length} of ${activeWaveSteps.length} subagent step(s) failed: ${details.join("; ")}`
+						: `Subagent step ${firstIncompleteStepIndex + 1} did not produce a result`;
+				stateRef.current = {
+					...stateRef.current,
+					stepIndex: firstIncompleteStepIndex,
+					waveProgress,
+				};
+				return handleExecutionFailure(
+					effects,
+					stateRef.current,
+					"execution",
+					new Error(message),
+					steps.length,
+					runId,
+				);
 			}
 
 			const lastActive = activeWaveSteps[activeWaveSteps.length - 1];
@@ -972,8 +1236,11 @@ async function runWorkflowSteps({
 					lastActive.effect.gate,
 					lastActive.effect.stepLabel,
 				);
+				const hadProgress =
+					pauseTransition.nextState.waveProgress !== undefined;
 				state = {
 					...pauseTransition.nextState,
+					...(hadProgress ? { waveProgress: {} } : {}),
 					stepIndex: lastActive.stepIndex,
 					outputs: { ...outputs },
 				};
@@ -997,14 +1264,19 @@ async function runWorkflowSteps({
 				};
 			}
 
+			const hadProgress = state.waveProgress !== undefined;
+			// A completed wave runs again: the pause marker of the resumed attempt no longer applies.
+			const { pauseReason: _pauseReason, ...restState } = state;
 			state = {
-				...state,
+				...restState,
+				...(hadProgress ? { waveProgress: {} } : {}),
 				stepIndex: waveEnd,
 				status: "running",
 				outputs: { ...outputs },
 			};
 			stateRef.current = state;
-			if (state.stepIndex < steps.length) {
+			// A terminal wave with cleared progress still needs one delta to erase the stored entries.
+			if (state.stepIndex < steps.length || hadProgress) {
 				effects.emit({
 					action: "state",
 					...state,
@@ -1028,6 +1300,7 @@ async function runWorkflowSteps({
 			instructions: pendingInstructions,
 			outputs,
 			resolvedOutputPaths,
+			modelShortcuts: effects.modelShortcuts,
 		});
 
 		if (transition.effect.type === "skip") {
@@ -1368,7 +1641,7 @@ async function validateWorkflowSubagents(
 		}
 
 		const routeResult = await effects.validateSubagentRoute(
-			configToValidate,
+			resolveModelShortcut(configToValidate, effects.modelShortcuts),
 			signal,
 		);
 		if (!routeResult.valid) {
@@ -1762,12 +2035,9 @@ async function executeWorkflowResume({
 	run: WorkflowRun;
 }): Promise<CommandResult> {
 	const { workflow: doc, invocation, state } = run;
-	const isInterruptedPause =
-		state.status === "paused" && state.pauseReason === "interrupted";
-	const nextStepIndex =
-		state.status === "paused" && !isInterruptedPause
-			? state.stepIndex + 1
-			: state.stepIndex;
+	const nextStepIndex = isResumeStep(state)
+		? state.stepIndex
+		: state.stepIndex + 1;
 
 	const workflowAbortController = new AbortController();
 	const combinedSignal = signal
@@ -1880,7 +2150,11 @@ async function discardWorkflowDirect({
 			text: "Cannot discard an actively running workflow; stop execution first",
 		};
 	}
-	if (run.state.status === "completed" || run.state.status === "aborted") {
+	if (
+		run.state.status === "completed" ||
+		// edge case: a pre-upgrade failure was recorded as aborted with an error; discard clears it.
+		(run.state.status === "aborted" && run.state.error === undefined)
+	) {
 		return {
 			kind: "error",
 			text: "Workflow is not active or has already ended",

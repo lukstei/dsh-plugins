@@ -5,9 +5,7 @@
 [![CI](https://github.com/lukstei/dsh-plugins/actions/workflows/ci.yml/badge.svg)](https://github.com/lukstei/dsh-plugins/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Run several coding agents side by side in [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), spot which one needs you, and review their changes in the browser.**
-
-![Kanban board in the sidebar, two sessions side by side, one with the git review of its changes](assets/screenshots/hero-split-view.png)
+**Run several coding agents in parallel in [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), spot which one needs you, and review their changes in the browser.**
 
 **[Starter setup](#starter-setup)** · [User guide & demos](https://lukstei.github.io/dsh-plugins/) · [Standalone utilities](#standalone-utilities) · [Plugin catalog](#plugin-catalog)
 
@@ -16,9 +14,9 @@
 DeepSeek Harness (DSH) is an open-source agent harness with a web client. The starter set turns that web client into a multi-agent workspace:
 
 1. **Focus.** The [Kanban sidebar](https://lukstei.github.io/dsh-plugins/guide/dsh-client-kanban) lists only running sessions and those waiting for you, instead of every session. The board is there when you want to plan tasks.
-2. **Run in parallel.** Open sessions in [side-by-side panes](https://lukstei.github.io/dsh-plugins/guide/dsh-client-split-view).
+2. **Run in parallel.** Keep the session that needs you in focus and switch from the [Kanban sidebar](https://lukstei.github.io/dsh-plugins/guide/dsh-client-kanban); files and reviews stack on top of it.
 3. **Spot attention requests.** The [tab icon and desktop notifications](https://lukstei.github.io/dsh-plugins/guide/dsh-client-favicon-notify) tell you when an agent stops or waits for approval.
-4. **Review.** Inspect the [branch, commit, or working tree diff](https://lukstei.github.io/dsh-plugins/guide/dsh-client-review-git) beside the chat and quote lines back to the agent.
+4. **Review.** Inspect the [branch, commit, or working tree diff](https://lukstei.github.io/dsh-plugins/guide/dsh-client-review-git) without leaving the session and quote lines back to the agent.
 5. **Hand off or close.** Start a [fresh session with a brief](https://lukstei.github.io/dsh-plugins/guide/dsh-session-handoff) when context fills up, or move the card to Done.
 
 **[Read the user guide with live demos and a gesture cheat sheet →](https://lukstei.github.io/dsh-plugins/)**
@@ -35,9 +33,9 @@ Each plugin is its own npm package. Install the full starter set below, or add s
 
 ## Starter setup
 
-You need DSH and Node 24.9 or newer.
+You need DSH and Node 24.22.3 or 26.13.1 or newer.
 
-Plugin versions follow `<dsh-version>.<n>`, where `<dsh-version>` is the DSH release they target and `<n>` counts plugin releases for that target (for example, `0.2.2-rc.5.1` targets DSH `0.2.2-rc.5`). You can update `<n>` on the same DSH version, and you should upgrade DSH and the plugins together when moving to a new DSH release.
+Plugin versions follow `<dsh-version>.<n>`, where `<dsh-version>` is the DSH release they target and `<n>` counts plugin releases for that target (for example, `0.2.3-alpha.4.1` targets DSH `0.2.3-alpha.4`). You can update `<n>` on the same DSH version, and you should upgrade DSH and the plugins together when moving to a new DSH release.
 
 I do not support mixing plugin and harness versions across DSH releases, though most plugins still work across nearby `0.2.x` builds. DSH changes plugin APIs between releases, so a newer plugin can fail on an older harness and an older plugin can break on a newer one. These packages declare `*` peer ranges and omit `engines.dsh`, so `dsh plugin add` does not block a mismatch at install time. Pin a matching release with `@lukstei/<package>@<dsh-version>.<n>` if you hit a conflict or your DSH install is behind `latest`.
 
@@ -46,8 +44,9 @@ I do not support mixing plugin and harness versions across DSH releases, though 
 ```sh
 dsh plugin --profile <web|desktop> add \
   @lukstei/dsh-client-kanban \
-  @lukstei/dsh-client-split-view \
+  @lukstei/dsh-client-session-tabs \
   @lukstei/dsh-client-review-git \
+  @lukstei/dsh-client-hint-quote \
   @lukstei/dsh-client-notify \
   @lukstei/dsh-client-favicon \
   @lukstei/dsh-session-handoff
@@ -83,33 +82,28 @@ These packages work without the Kanban workspace suite. Install any of them with
 - **[Scheduled background scripts](https://lukstei.github.io/dsh-plugins/guide/dsh-schedule-script)** (`@lukstei/dsh-schedule-script`): poll a condition on an interval without spending tokens; the agent wakes only when the script returns a prompt. Scripts run with your user permissions.
 - **[Per-session scratch folders](https://lukstei.github.io/dsh-plugins/guide/dsh-scratch-dir)** (`@lukstei/dsh-scratch-dir`): a git-ignored `.agents/scratch/<session-id>` folder for plans, notes and throwaway scripts.
 - **[File and stdout logger](https://lukstei.github.io/dsh-plugins/guide/dsh-log)** (`@lukstei/dsh-log`): route logger output to stdout or files with per-logger levels.
-- **[Transcript and session ID copy](https://lukstei.github.io/dsh-plugins/guide/dsh-debug)** (`@lukstei/dsh-debug`): `/copy-transcript` and `/copy-session-id` for bug reports.
-- **[PWA and optional proxy login](https://lukstei.github.io/dsh-plugins/guide/dsh-client-pwa)** (`@lukstei/dsh-client-pwa`): install DSH as an app, optionally sign in through a trusted reverse proxy (for example Tailscale Serve).
-
-<img src="assets/screenshots/mobile.png" width="360" alt="Active DSH session on a mobile viewport">
 
 ## Plugin catalog
 
 | Plugin | Dependencies |
 | --- | --- |
-| [`@lukstei/dsh-client-kanban`](packages/dsh-client-kanban/README.md)<br>See only the sessions that need you: running ones and ones waiting for review | • **Optional:** `dsh-client-split-view` (opens panes + pane status dots)<br>• **Optional:** `dsh-client-favicon` (review ticks in tab ring)<br>• **Optional:** `dsh-client-notify` (review count in app badge) |
-| [`@lukstei/dsh-client-split-view`](packages/dsh-client-split-view/README.md)<br>View sessions, files, and reviews side by side | |
-| [`@lukstei/dsh-client-review-git`](packages/dsh-client-review-git/README.md)<br>Review git changes next to the chat | • **Required:** `git` on host<br>• **Optional:** `dsh-client-split-view` (pane-header review button + overlay) |
-| [`@lukstei/dsh-client-notify`](packages/dsh-client-notify/README.md)<br>Get desktop alerts and a chime when an agent stops or asks | • **Optional:** `dsh-client-kanban` (includes review count in badge)<br>• **Optional:** `dsh-client-pwa` (installable app for dock/home-screen badge) |
+| [`@lukstei/dsh-client-kanban`](packages/dsh-client-kanban/README.md)<br>See only the sessions that need you: running ones and ones waiting for review | • **Optional:** `dsh-client-session-tabs` (the one-session main view + status dot)<br>• **Optional:** `dsh-client-favicon` (review ticks in tab ring)<br>• **Optional:** `dsh-client-notify` (review count in app badge) |
+| [`@lukstei/dsh-client-session-tabs`](packages/dsh-client-session-tabs/README.md)<br>One session at full width, with files, reviews and related sessions stacked on top | |
+| [`@lukstei/dsh-client-review-git`](packages/dsh-client-review-git/README.md)<br>Review git changes without leaving the session | • **Required:** `git` on host<br>• **Optional:** `dsh-client-session-tabs` (toolbar review button + review window) |
+| [`@lukstei/dsh-client-notify`](packages/dsh-client-notify/README.md)<br>Get desktop alerts and a chime when an agent stops or asks | • **Optional:** `dsh-client-kanban` (includes review count in badge) |
 | [`@lukstei/dsh-client-favicon`](packages/dsh-client-favicon/README.md)<br>Read agent status from a pinned tab | • **Optional:** `dsh-client-kanban` (orange review ticks) |
-| [`@lukstei/dsh-session-handoff`](packages/dsh-session-handoff/README.md)<br>Continue a long session in a fresh one | • **Optional:** `dsh-client-split-view` (handoff ring, model picker UI, in-place session replacement; `/handoff` works on host without it) |
+| [`@lukstei/dsh-client-hint-quote`](packages/dsh-client-hint-quote/README.md)<br>Quote a visible sentence into the composer with keyboard hints | |
+| [`@lukstei/dsh-session-handoff`](packages/dsh-session-handoff/README.md)<br>Continue a long session in a fresh one | • **Optional:** `dsh-client-session-tabs` (handoff ring, model picker UI, the new session opens in place; `/handoff` works on host without it) |
 | [`@lukstei/dsh-yaml-workflow`](packages/dsh-yaml-workflow/README.md)<br>Rerun a multi-step routine from a YAML file | |
 | [`@lukstei/dsh-schedule-script`](packages/dsh-schedule-script/README.md)<br>Poll something in the background without spending tokens | |
 | [`@lukstei/dsh-scratch-dir`](packages/dsh-scratch-dir/README.md)<br>Give each session a git-ignored folder for notes and scripts | |
 | [`@lukstei/dsh-log`](packages/dsh-log/README.md)<br>Write DSH logs to stdout or files per logger | |
-| [`@lukstei/dsh-debug`](packages/dsh-debug/README.md)<br>Copy a session transcript or id for a bug report | • **Required:** DSH client with clipboard access |
-| [`@lukstei/dsh-client-pwa`](packages/dsh-client-pwa/README.md)<br>Install DSH as a PWA or sign in via a reverse proxy | • **Required (proxy login only):** authenticating HTTPS reverse proxy |
 
 Plugin names link to the technical README (config fields, service contracts). Each README starts with an "End user guide" section that links to the matching [user guide](https://lukstei.github.io/dsh-plugins/) entry.
 
 ## FAQ
 
-Safety notes (trusted-proxy login, unsandboxed scheduled scripts, scratch folders) are in the [user guide FAQ](https://lukstei.github.io/dsh-plugins/guide/faq).
+Safety notes (unsandboxed scheduled scripts, scratch folders) are in the [user guide FAQ](https://lukstei.github.io/dsh-plugins/guide/faq).
 
 ## Development
 

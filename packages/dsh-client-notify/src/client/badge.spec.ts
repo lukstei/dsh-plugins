@@ -21,15 +21,15 @@ test("app badge sums pending interactions and recent review, then clears on disp
 		subagentAddress: () => undefined,
 		list: { getSnapshot: () => ({ byId: {} }) },
 	});
-	ctx.provide("uiSession", {
-		sessionStatus: {
-			getSnapshot: () => status,
-			subscribe: (fn: () => void) => {
-				listeners.add(fn);
-				return () => listeners.delete(fn);
-			},
+	const sessionStatus = {
+		getSnapshot: () => status,
+		subscribe: (fn: () => void) => {
+			listeners.add(fn);
+			return () => listeners.delete(fn);
 		},
-	});
+	};
+	ctx.provide("uiSession", { sessionStatus });
+	ctx.provide("uiSession.sessionStatus", sessionStatus);
 	const fiber = ctx.plugin(plugin);
 	await fiber.await();
 

@@ -1,7 +1,6 @@
 import {
 	Button,
 	IconChevronDownOutlineRegular,
-	IconCloseOutlineRegular,
 	Menu,
 	type MenuEntry,
 } from "@deepseek-ai/dsh-client-ui-primitives";
@@ -13,7 +12,10 @@ import { KanbanIcon } from "./KanbanIcon.tsx";
 import { KanbanStatusDot } from "./KanbanStatusDot.tsx";
 import { classifyKanbanSession } from "./store.ts";
 
-function formatLaneLabel(lane: KanbanLane, record?: KanbanRecord): string {
+function formatLaneLabel(
+	lane: KanbanLane,
+	record: KanbanRecord | null | undefined,
+): string {
 	if (lane === "active") return "In Progress";
 	if (lane === "review") return "In Review";
 	if (lane === "done") return "Done";
@@ -99,7 +101,6 @@ export interface KanbanTransitionActions {
 	readonly unholdSession: (id: SessionId) => Promise<void>;
 	readonly markDone: (id: SessionId) => Promise<void>;
 	readonly reopen: (id: SessionId) => Promise<void>;
-	readonly closePane: (id: SessionId) => void;
 	readonly startPreparedTask: (id: SessionId, prompt: string) => Promise<void>;
 }
 
@@ -121,7 +122,6 @@ export function KanbanTransitionDropdown({
 	unholdSession,
 	markDone,
 	reopen,
-	closePane,
 	startPreparedTask,
 }: KanbanTransitionDropdownProps) {
 	const [open, setOpen] = useState(false);
@@ -131,7 +131,7 @@ export function KanbanTransitionDropdown({
 		(s) => s.pendingSubmissions.length > 0,
 	);
 	const summary = useSessions((s) => s.byId[sessionId]);
-	const record = summary?.projectionValues?.kanban as KanbanRecord | undefined;
+	const record = summary?.projectionValues?.kanban;
 
 	const fallbackRecord: KanbanRecord = {
 		sessionId,
@@ -216,24 +216,10 @@ export function KanbanTransitionDropdown({
 		return [];
 	}, [lane, isBlank]);
 
-	const items: MenuEntry[] = [
-		...laneItems,
-		...(laneItems.length > 0
-			? [{ type: "separator" as const, id: "close-separator" }]
-			: []),
-		{
-			id: "close",
-			label: (
-				<span className="dsh-kanban-transition-item">
-					<IconCloseOutlineRegular size={14} />
-					<span>Close pane</span>
-				</span>
-			),
-		},
-	];
+	const items: MenuEntry[] = laneItems;
 
-	// Subagent sessions have no Kanban lane of their own.
-	if (summary?.origin === "subagent") return null;
+	// Subagent sessions have no Kanban lane of their own, and a lane without actions has no menu.
+	if (summary?.origin === "subagent" || items.length === 0) return null;
 
 	return (
 		<Menu
@@ -252,8 +238,6 @@ export function KanbanTransitionDropdown({
 					void markDone(sessionId);
 				} else if (id === "reopen") {
 					void reopen(sessionId);
-				} else if (id === "close") {
-					closePane(sessionId);
 				} else if (id === "resume") {
 					if (isBlank && record?.prompt) {
 						void startPreparedTask(sessionId, record.prompt);
@@ -267,7 +251,7 @@ export function KanbanTransitionDropdown({
 				<Button
 					variant="ghost"
 					size="sm"
-					className={`dsh-kanban-input-chip ${open ? "is-pressed" : ""}`}
+					className={`dsh-kanban-input-chip dsh-pin${open ? " is-pressed" : ""}`}
 					title={
 						isRunning
 							? "Task is in progress"

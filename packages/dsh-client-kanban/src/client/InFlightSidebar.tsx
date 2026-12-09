@@ -1,24 +1,22 @@
 import type { WorkspaceId } from "@deepseek-ai/dsh-api-workspace-controller/client";
-import {
-	IconCloseOutlineRegular,
-	IconFullscreenOutlineRegular,
-	IconRefreshOutlineRegular,
-} from "@deepseek-ai/dsh-client-ui-primitives";
+import type { ObservableSnapshot } from "@deepseek-ai/dsh-client-store";
+import { IconRefreshOutlineRegular } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { SidebarSectionOwnerProps } from "@deepseek-ai/dsh-client-ui-sidebar/client";
 import type { InjectFace } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { KanbanLane } from "../types.ts";
+import { CloseSessionButton } from "./CloseSessionButton.tsx";
 import { KanbanIcon } from "./KanbanIcon.tsx";
 import type { KanbanPaneInjected } from "./KanbanPane.tsx";
 import { KanbanStatusDot } from "./KanbanStatusDot.tsx";
-import { SessionLinks } from "./SessionLinks.tsx";
+import type { createNavigation } from "./navigation.ts";
 import { sidebarModeStore } from "./sidebar-mode.ts";
 import {
 	formatKanbanAlertLabel,
 	formatRelativeTime,
 	getKanbanSessionTitle,
-	getSessionRecency,
+	getSessionTurnStart,
 	setStoredKanbanWorkspace,
 } from "./store.ts";
 import { useKanban } from "./use-kanban.ts";
@@ -59,20 +57,16 @@ function IconPause({ size = 14 }: { size?: number }) {
 	);
 }
 
-export interface InFlightSidebarInjected extends KanbanPaneInjected {
-	readonly navigation: {
-		readonly subscribe: (listener: () => void) => () => void;
-		readonly getSnapshot: () => {
-			readonly sessionIds: readonly SessionId[];
-			readonly focusedSessionId: SessionId | undefined;
-			readonly maximizedSessionId: SessionId | undefined;
-			readonly suspended: boolean;
-		};
-		readonly toggleSession: (id: SessionId) => void;
-		readonly removeSession: (id: SessionId) => void;
-		readonly toggleMaximize: (id: SessionId) => void;
-		readonly setHoveredSession: (id: SessionId | undefined) => void;
+export interface InFlightSidebarInjected
+	extends Omit<KanbanPaneInjected, "openSessionLink"> {
+	readonly navigation: Pick<
+		ReturnType<typeof createNavigation>,
+		"subscribe" | "getSnapshot" | "select" | "close"
+	> & {
+		readonly opened: ObservableSnapshot<ReadonlyMap<SessionId, number>>;
 	};
+	/** The session workspace is the visible panel, not the board, settings or the native view. */
+	readonly isWorkspaceOnScreen: () => boolean;
 }
 
 export type InFlightSidebarProps = SidebarSectionOwnerProps &
@@ -107,17 +101,21 @@ export function InFlightSidebar({
 	currentSessionId: _currentSessionId,
 	selectPanel,
 	selectSession,
-	openSessionLink,
 	navigation,
+	isWorkspaceOnScreen,
 	startTask,
 	markDone,
 	reopen,
 	holdSession,
 }: InFlightSidebarProps) {
 	const [now, setNow] = useState<number>(() => Date.now());
-	const splitState = useSyncExternalStore(
+	const tabsState = useSyncExternalStore(
 		navigation.subscribe,
 		navigation.getSnapshot,
+	);
+	const openedAt = useSyncExternalStore(
+		navigation.opened.subscribe,
+		navigation.opened.getSnapshot,
 	);
 
 	useEffect(() => {
@@ -134,9 +132,37 @@ export function InFlightSidebar({
 		workspacesList,
 		sessionStatus,
 		now,
-		splitState.sessionIds,
+		openedAt,
 	);
-	const { sidebarSessions, workspaceGroups, activeSessionId } = board;
+	const { sidebarSessions, workspaceGroups } = board;
+
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			const modifier = /Mac/.test(navigator.userAgent)
+				? event.metaKey
+				: event.ctrlKey;
+			if (
+				!modifier ||
+				event.altKey ||
+				event.shiftKey ||
+				event.defaultPrevented ||
+				(event.key !== "ArrowUp" && event.key !== "ArrowDown") ||
+				!isWorkspaceOnScreen()
+			)
+				return;
+			const rows = sidebarSessions.map((session) => session.id);
+			const shown = tabsState.selectedId;
+			if (shown === undefined) return;
+			const current = rows.indexOf(shown);
+			if (current === -1) return;
+			const step = event.key === "ArrowUp" ? -1 : 1;
+			event.preventDefault();
+			navigation.select(rows[(current + step + rows.length) % rows.length]);
+		};
+		// smell: capture phase so the composer's own Cmd+arrow caret handling cannot swallow the key first
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, [sidebarSessions, tabsState.selectedId, navigation, isWorkspaceOnScreen]);
 	const activeCount = board.totalCounts.running;
 	const reviewCount = board.totalCounts.inReview;
 	const alertCount = board.totalCounts.alerts;
@@ -150,22 +176,6 @@ export function InFlightSidebar({
 	const handleOpenWorkspaceKanban = (workspaceId: string) => {
 		setStoredKanbanWorkspace(workspaceId);
 		selectPanel("kanban");
-	};
-
-	const handleSelectSession = (sessionId: SessionId, e: React.MouseEvent) => {
-		if (e.detail > 1) return;
-		if (e.metaKey || e.ctrlKey) {
-			e.preventDefault();
-			navigation.toggleSession(sessionId);
-			return;
-		}
-		selectSession(sessionId);
-	};
-
-	const handleDoubleClick = (sessionId: SessionId, e: React.MouseEvent) => {
-		e.stopPropagation();
-		if (e.metaKey || e.ctrlKey) return;
-		navigation.toggleMaximize(sessionId);
 	};
 
 	if (!wide) {
@@ -217,17 +227,7 @@ export function InFlightSidebar({
 				{sidebarSessions.map((session) => {
 					const lane = board.getLane(session.id);
 					const alert = board.getAlert(session.id);
-					const isSplitActive =
-						splitState.sessionIds.length > 0 && !splitState.suspended;
-					const isInSplit =
-						isSplitActive && splitState.sessionIds.includes(session.id);
-					const isFocused =
-						splitState.sessionIds.length > 1 &&
-						!splitState.suspended &&
-						session.id === splitState.focusedSessionId;
-					const isCurrent = isSplitActive
-						? isInSplit
-						: session.id === activeSessionId;
+					const shown = tabsState.selectedId === session.id;
 					const alertLabel =
 						alert !== undefined ? formatKanbanAlertLabel(alert) : undefined;
 					const statusLabel = alertLabel ?? laneLabel(lane);
@@ -237,21 +237,17 @@ export function InFlightSidebar({
 						<button
 							key={session.id}
 							type="button"
-							aria-current={isFocused ? "true" : undefined}
+							aria-current={shown ? "true" : undefined}
 							className={`dsh-inflight-rail-session-dot ${
-								isCurrent ? "is-current" : ""
-							} ${isFocused ? "is-focused" : ""}`}
-							onClick={(e) => {
-								handleSelectSession(session.id, e);
+								shown ? "is-shown" : ""
+							}`}
+							onClick={() => {
+								selectSession(session.id);
 							}}
 							title={`${sessionTitle} (${statusLabel})`}
 							aria-label={`${sessionTitle} (${statusLabel})`}
 						>
-							{isSplitActive && splitState.maximizedSessionId === session.id ? (
-								<IconFullscreenOutlineRegular size={14} />
-							) : (
-								<KanbanStatusDot state={alert ? "alert" : lane} />
-							)}
+							<KanbanStatusDot state={alert ? "alert" : lane} />
 						</button>
 					);
 				})}
@@ -418,32 +414,14 @@ export function InFlightSidebar({
 										const lane = board.getLane(session.id);
 										const alert = board.getAlert(session.id);
 										const isInProgress = lane === "active" || session.running;
-										const isSplitActive =
-											splitState.sessionIds.length > 0 && !splitState.suspended;
-										const isInSplit =
-											isSplitActive &&
-											splitState.sessionIds.includes(session.id);
-										const isFocused =
-											splitState.sessionIds.length > 1 &&
-											!splitState.suspended &&
-											session.id === splitState.focusedSessionId;
-										const isCurrent = isSplitActive
-											? isInSplit
-											: session.id === activeSessionId;
+										const shown = tabsState.selectedId === session.id;
+										const opened = !board.liveSessionIds.has(session.id);
 										const alertLabel =
 											alert !== undefined
 												? formatKanbanAlertLabel(alert)
 												: undefined;
 										const statusTitle = alertLabel ?? laneLabel(lane);
-										const values = session.projectionValues;
-										const record =
-											values === undefined ? undefined : values.kanban;
 
-										const isMaximized =
-											isSplitActive &&
-											splitState.maximizedSessionId === session.id;
-
-										const canClosePane = isInSplit && !isMaximized;
 										const sessionTitle = getKanbanSessionTitle(
 											session,
 											group.title,
@@ -452,31 +430,15 @@ export function InFlightSidebar({
 										return (
 											<div
 												key={session.id}
-												className={`dsh-inflight-card ${isCurrent ? "is-current" : ""} ${isFocused ? "is-focused" : ""} ${alert ? "is-alert" : ""} ${canClosePane ? "has-slot-close" : ""}`}
-												onPointerEnter={() => {
-													if (isInSplit)
-														navigation.setHoveredSession(session.id);
-												}}
-												onPointerLeave={() => {
-													navigation.setHoveredSession(undefined);
-												}}
+												className={`dsh-inflight-card ${shown ? "is-shown" : ""} ${alert ? "is-alert" : ""}`}
 											>
-												{isMaximized ? (
-													<button
-														type="button"
-														aria-pressed="true"
-														className="dsh-inflight-card-slot dsh-inflight-btn-fullscreen-toggle is-active is-pressed"
-														onClick={(e) => {
-															e.stopPropagation();
-															navigation.toggleMaximize(session.id);
-														}}
-														title="Restore split layout"
-														aria-label={`Restore split layout for ${sessionTitle}`}
-													>
-														<IconFullscreenOutlineRegular size={14} />
-													</button>
-												) : (
-													<span className="dsh-inflight-card-slot">
+												<span className="dsh-inflight-card-slot">
+													{opened ? (
+														<CloseSessionButton
+															title={sessionTitle}
+															onClose={() => navigation.close(session.id)}
+														/>
+													) : (
 														<span
 															className="dsh-inflight-card-slot-status"
 															aria-hidden="true"
@@ -484,39 +446,14 @@ export function InFlightSidebar({
 														>
 															<KanbanStatusDot state={alert ? "alert" : lane} />
 														</span>
-														{canClosePane && (
-															<button
-																type="button"
-																className="dsh-inflight-btn-slot-close"
-																onClick={(e) => {
-																	e.stopPropagation();
-																	navigation.removeSession(session.id);
-																}}
-																title={`Close ${sessionTitle} in split view`}
-																aria-label={`Close ${sessionTitle} in split view`}
-															>
-																<IconCloseOutlineRegular size={14} />
-															</button>
-														)}
-													</span>
-												)}
-												<div className="dsh-inflight-card-content">
-													{record !== undefined && record !== null && (
-														<SessionLinks
-															links={record.links}
-															onOpenSession={(id) =>
-																openSessionLink(session.id, id)
-															}
-														/>
 													)}
+												</span>
+												<div className="dsh-inflight-card-content">
 													<button
 														type="button"
 														className="dsh-inflight-card-main"
-														aria-current={isFocused ? "true" : undefined}
-														onClick={(e) => handleSelectSession(session.id, e)}
-														onDoubleClick={(e) =>
-															handleDoubleClick(session.id, e)
-														}
+														aria-current={shown ? "true" : undefined}
+														onClick={() => selectSession(session.id)}
 														aria-label={`${sessionTitle} (${statusTitle})`}
 													>
 														<span className="dsh-inflight-card-title">
@@ -525,7 +462,7 @@ export function InFlightSidebar({
 													</button>
 												</div>
 												<span className="dsh-inflight-card-time">
-													{formatRelativeTime(getSessionRecency(session), now)
+													{formatRelativeTime(getSessionTurnStart(session), now)
 														.replace("just now", "now")
 														.replace(" ago", "")}
 												</span>

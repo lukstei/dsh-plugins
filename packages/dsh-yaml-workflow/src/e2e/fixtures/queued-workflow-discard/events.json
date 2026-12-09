@@ -147,7 +147,7 @@
 		"data": {
 			"commandId": "wf-state-15",
 			"name": "wf-event",
-			"args": "{\"action\":\"state\",\"stepIndex\":0,\"status\":\"aborted\",\"pauseReason\":\"gate\",\"runId\":\"e2e-queue-discard-run\",\"sessionId\":\"e2e-queue-discard\"}",
+			"args": "{\"action\":\"state\",\"stepIndex\":0,\"status\":\"aborted\",\"runId\":\"e2e-queue-discard-run\",\"sessionId\":\"e2e-queue-discard\"}",
 			"source": {
 				"kind": "user"
 			}

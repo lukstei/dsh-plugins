@@ -1,0 +1,41 @@
+{
+	"latestRun": {
+		"workflow": {
+			"name": "Resume Not Continuable",
+			"args": {},
+			"steps": [
+				{
+					"kind": "subagent",
+					"name": "Subagent",
+					"prompt": "Do the task",
+					"config": {
+						"provider": "spawn"
+					},
+					"output": "result"
+				},
+				{
+					"kind": "print",
+					"name": "Step 2",
+					"text": "Result: {{outputs.result}}"
+				}
+			]
+		},
+		"invocation": {
+			"targetPath": "workflow.yaml",
+			"rawInput": "workflow.yaml",
+			"resolvedArgs": {},
+			"runId": "test-session-run"
+		},
+		"state": {
+			"stepIndex": 2,
+			"status": "completed",
+			"outputs": {
+				"result": "Mock subagent output for Step 1 of 2: Subagent"
+			}
+		}
+	},
+	"lastResult": {
+		"kind": "success",
+		"text": "Completed workflow (2 steps)"
+	}
+}

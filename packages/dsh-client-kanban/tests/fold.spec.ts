@@ -852,37 +852,62 @@ describe("Kanban Event Folding", () => {
 		});
 	});
 
-	it("updates lastActivityAt on assistant/message and user/message events", () => {
+	it("records turn boundaries instead of streamed message times", () => {
 		const state = initialKanbanState(header);
-		const afterPrompt = foldKanbanEvent(state, {
-			type: "user/message",
+		const started = foldKanbanEvent(state, {
+			type: "turn/start",
 			time: 1500,
+			data: { turn: 1 },
+		});
+		expect(started.lastTurnStartedAt).toBe(1500);
+		expect(started.lastTurnEndedAt).toBeUndefined();
+
+		// Streaming a turn does not move the ordering key
+		const afterPrompt = foldKanbanEvent(started, {
+			type: "user/message",
+			time: 1600,
 			data: {},
 		});
-		expect(afterPrompt.lastActivityAt).toBe(1500);
-
+		expect(afterPrompt).toBe(started);
 		const afterAssistant = foldKanbanEvent(afterPrompt, {
 			type: "assistant/message",
 			time: 2500,
 			data: {},
 		});
-		expect(afterAssistant.lastActivityAt).toBe(2500);
+		expect(afterAssistant).toBe(afterPrompt);
 
-		// Ignores older events
-		const olderEvent = foldKanbanEvent(afterAssistant, {
-			type: "assistant/message",
-			time: 2000,
-			data: {},
+		const ended = foldKanbanEvent(afterAssistant, {
+			type: "turn/end",
+			time: 3000,
+			data: { turn: 1, reason: { kind: "completed" } },
 		});
-		expect(olderEvent).toBe(afterAssistant);
+		expect(ended.lastTurnStartedAt).toBe(1500);
+		expect(ended.lastTurnEndedAt).toBe(3000);
+
+		// Ignores older boundaries
+		expect(
+			foldKanbanEvent(ended, {
+				type: "turn/start",
+				time: 1400,
+				data: { turn: 0 },
+			}),
+		).toBe(ended);
+		expect(
+			foldKanbanEvent(ended, {
+				type: "turn/end",
+				time: 2900,
+				data: { turn: 0, reason: { kind: "completed" } },
+			}),
+		).toBe(ended);
 
 		// Ignores events if session is deleted
-		const deletedState = { ...afterAssistant, deleted: true };
-		const afterDeleted = foldKanbanEvent(deletedState, {
-			type: "assistant/message",
-			time: 3000,
-			data: {},
-		});
-		expect(afterDeleted).toBe(deletedState);
+		const deletedState = { ...ended, deleted: true };
+		expect(
+			foldKanbanEvent(deletedState, {
+				type: "turn/start",
+				time: 4000,
+				data: { turn: 2 },
+			}),
+		).toBe(deletedState);
 	});
 });

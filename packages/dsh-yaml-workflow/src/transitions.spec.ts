@@ -11,11 +11,13 @@ import { validateWorkflow } from "./rules.ts";
 import {
 	applyAbort,
 	applyGatePause,
+	applyStepFailure,
 	applyStepPause,
 	computeStepTransition,
 	foldWorkflowEvent,
 	foldWorkflowState,
 	initialWorkflowRunSummary,
+	isResumeStep,
 	toWorkflowRunSummaryRecord,
 } from "./transitions.ts";
 import {
@@ -45,6 +47,7 @@ steps:
 		};
 
 		const result = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state,
@@ -80,6 +83,7 @@ steps:
 		};
 
 		const result = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state,
@@ -91,7 +95,13 @@ steps:
 		if (result.effect.type === "subagent") {
 			assert.equal(result.effect.stepLabel, "Step 1 of 1: Subagent Task");
 			assert.deepEqual(result.effect.config, { provider: "spawn" });
-			assert.equal(result.effect.promptText, "Scan security for auth");
+			assert.ok(result.effect.promptText.includes("Scan security for auth"));
+			assert.ok(result.effect.promptText.includes("<rules>"));
+			assert.ok(
+				result.effect.promptText.includes(
+					"Do not send messages to the delegating agent or the user",
+				),
+			);
 			assert(!result.effect.promptText.includes("<workflow-info>"));
 			assert(!result.effect.promptText.includes("<step-instructions>"));
 		}
@@ -118,6 +128,7 @@ steps:
 		};
 
 		const result = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state,
@@ -134,9 +145,49 @@ steps:
 				model: "fast",
 				preset: "security",
 			});
-			assert.equal(result.effect.promptText, "Audit payments");
+			assert.ok(result.effect.promptText.includes("Audit payments"));
+			assert.ok(result.effect.promptText.includes("<rules>"));
 			assert(!result.effect.promptText.includes("<workflow-info>"));
 			assert(!result.effect.promptText.includes("<step-instructions>"));
+		}
+	});
+
+	it("expands a configured model shortcut in the subagent effect", () => {
+		const doc = parseWorkflowDocument(`
+name: "Shortcut Flow"
+steps:
+  - name: "Audit"
+    prompt: "Audit changes"
+    subagent: "@reviewer/fast:low"
+`);
+		const invocation: WorkflowInvocation = {
+			targetPath: "flow.yaml",
+			runId: "test-run",
+			resolvedArgs: {},
+		};
+		const state: WorkflowState = {
+			stepIndex: 0,
+			status: "running",
+		};
+
+		const result = computeStepTransition({
+			modelShortcuts: {
+				fast: { llmProvider: "deepseek", model: "deepseek-chat" },
+			},
+			doc,
+			invocation,
+			state,
+		});
+
+		assert.equal(result.effect.type, "subagent");
+		if (result.effect.type === "subagent") {
+			assert.deepEqual(result.effect.config, {
+				provider: "spawn",
+				llmProvider: "deepseek",
+				preset: "reviewer",
+				model: "deepseek-chat",
+				thinking: "low",
+			});
 		}
 	});
 
@@ -169,6 +220,7 @@ steps:
 		};
 
 		const result = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state,
@@ -208,6 +260,7 @@ steps:
 		};
 
 		const result = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state,
@@ -247,6 +300,7 @@ steps:
 		};
 
 		const result = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state,
@@ -287,6 +341,7 @@ steps:
 		};
 
 		const result = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state,
@@ -333,6 +388,7 @@ steps:
 		};
 
 		const result = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state,
@@ -373,6 +429,7 @@ steps:
 		};
 
 		const result = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state,
@@ -401,6 +458,7 @@ steps:
 		};
 
 		const result = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state,
@@ -431,6 +489,7 @@ steps:
 		};
 
 		const result = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state,
@@ -459,6 +518,7 @@ steps:
 		};
 
 		const result = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state,
@@ -487,6 +547,7 @@ steps:
 		};
 
 		const result = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state,
@@ -531,6 +592,26 @@ steps:
 		}
 	});
 
+	it("applies step failure purely and keeps the step index for a retry", () => {
+		const state: WorkflowState = {
+			stepIndex: 1,
+			status: "running",
+			outputs: { plan: "kept" },
+		};
+
+		const result = applyStepFailure(state, "Step 2 of 3: Build", "boom");
+		assert.equal(result.nextState.status, "paused");
+		assert.equal(result.nextState.pauseReason, "failed");
+		assert.equal(result.nextState.stepIndex, 1);
+		assert.equal(result.nextState.error, "boom");
+		assert.deepEqual(result.nextState.outputs, { plan: "kept" });
+		assert.equal(result.effect.type, "step_pause");
+		if (result.effect.type === "step_pause") {
+			assert.equal(result.effect.stepIndex, 1);
+			assert.equal(result.effect.stepLabel, "Step 2 of 3: Build");
+		}
+	});
+
 	it("applies abort purely", () => {
 		const state: WorkflowState = {
 			stepIndex: 1,
@@ -546,6 +627,51 @@ steps:
 			assert.equal(result.effect.totalSteps, 3);
 			assert.equal(result.effect.isAfter, false);
 		}
+	});
+
+	it("applies abort purely and clears the failure payload with an explicit progress marker", () => {
+		const state: WorkflowState = {
+			stepIndex: 1,
+			status: "paused",
+			pauseReason: "failed",
+			error: "boom",
+			waveProgress: {
+				"1": { failed: { _: { stopReason: "error", message: "x" } } },
+			},
+		};
+
+		const result = applyAbort(state, 3, false);
+		assert.equal(result.nextState.status, "aborted");
+		assert.equal(result.nextState.error, undefined);
+		assert.equal(result.nextState.pauseReason, undefined);
+		// The fold merges deltas, so the clear must be an explicit empty object.
+		assert.deepEqual(result.nextState.waveProgress, {});
+	});
+
+	it("keeps wave progress out of an abort when the run had none", () => {
+		const result = applyAbort({ stepIndex: 1, status: "running" }, 3, false);
+		assert.equal(result.nextState.waveProgress, undefined);
+	});
+
+	it("decides which pauses re-run the current step", () => {
+		assert.equal(isResumeStep({ stepIndex: 1, status: "aborted" }), true);
+		assert.equal(
+			isResumeStep({
+				stepIndex: 1,
+				status: "paused",
+				pauseReason: "interrupted",
+			}),
+			true,
+		);
+		assert.equal(
+			isResumeStep({ stepIndex: 1, status: "paused", pauseReason: "failed" }),
+			true,
+		);
+		assert.equal(
+			isResumeStep({ stepIndex: 1, status: "paused", pauseReason: "gate" }),
+			false,
+		);
+		assert.equal(isResumeStep({ stepIndex: 1, status: "running" }), false);
 	});
 
 	it("validates template variables across workflow and steps", () => {
@@ -590,6 +716,7 @@ steps:
 			status: "running",
 		};
 		const result = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state,
@@ -624,6 +751,7 @@ steps:
 
 		// Step 0 has condition 'review == smell' (false) -> should skip
 		const result0 = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state,
@@ -637,6 +765,7 @@ steps:
 
 		// Step 1 has condition 'review != smell' (true) -> should execute
 		const result1 = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state: result0.nextState,
@@ -670,6 +799,7 @@ steps:
 
 		// Step 0: solo gate with gate: false -> skips
 		const res0 = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state: { stepIndex: 0, status: "running" },
@@ -683,6 +813,7 @@ steps:
 
 		// Step 1: solo gate with gate: "{{args.wait}}" (false) -> skips
 		const res1 = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state: { stepIndex: 1, status: "running" },
@@ -699,6 +830,7 @@ steps:
 
 		// Step 2: solo gate with gate: "{{args.active_wait}}" (true) -> does NOT skip
 		const res2 = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state: { stepIndex: 2, status: "running" },
@@ -711,6 +843,7 @@ steps:
 
 		// Step 3: explicit prompt step with gate: false -> dispatches prompt without gate, not skipped
 		const res3 = computeStepTransition({
+			modelShortcuts: {},
 			doc,
 			invocation,
 			state: { stepIndex: 3, status: "running" },
@@ -730,6 +863,7 @@ steps:
 			resolvedArgs: {},
 		};
 		const completeRes = computeStepTransition({
+			modelShortcuts: {},
 			doc: { args: {}, steps: [{ kind: "prompt", name: "S1", prompt: "P1" }] },
 			invocation,
 			state: { stepIndex: 1, status: "running" },
@@ -752,6 +886,7 @@ steps:
 		assert.throws(
 			() =>
 				computeStepTransition({
+					modelShortcuts: {},
 					doc: invalidDoc,
 					invocation,
 					state: { stepIndex: 0, status: "running" },
@@ -773,6 +908,7 @@ steps:
     subagent: "{{args.preset_effort}}"
 `);
 		const shorthandTransition = computeStepTransition({
+			modelShortcuts: {},
 			doc: shorthandDoc,
 			invocation: {
 				targetPath: "shorthand.yaml",
@@ -796,6 +932,7 @@ steps:
 		}
 
 		const dynamicShorthandTransition = computeStepTransition({
+			modelShortcuts: {},
 			doc: shorthandDoc,
 			invocation: {
 				targetPath: "shorthand.yaml",
@@ -821,6 +958,7 @@ steps:
 		}
 
 		const dynamicThinkingTransition = computeStepTransition({
+			modelShortcuts: {},
 			doc: shorthandDoc,
 			invocation: {
 				targetPath: "shorthand.yaml",
@@ -845,6 +983,7 @@ steps:
 		}
 
 		const dynamicPresetTransition = computeStepTransition({
+			modelShortcuts: {},
 			doc: shorthandDoc,
 			invocation: {
 				targetPath: "shorthand.yaml",
@@ -897,6 +1036,9 @@ steps:
 		const cmdState = (data: {
 			stepIndex?: number;
 			status: string;
+			pauseReason?: string;
+			error?: string;
+			waveProgress?: Record<string, unknown>;
 			runId?: string;
 			sessionId?: string;
 		}) => ({
@@ -1052,6 +1194,75 @@ steps:
 			if (result) {
 				assert.equal(result.state.status, "completed");
 			}
+		});
+
+		it("keeps the error of a failed pause and clears it on the next running delta", () => {
+			const invocation: WorkflowInvocation = {
+				targetPath: "flow.yaml",
+				runId: "test-run",
+				resolvedArgs: {},
+			};
+			const events = [
+				cmdInit({ workflow: doc, invocation }),
+				cmdState({
+					stepIndex: 1,
+					status: "paused",
+					pauseReason: "failed",
+					error: "boom",
+					waveProgress: {
+						"1": { failed: { _: { stopReason: "error", message: "boom" } } },
+					},
+				}),
+			];
+
+			const failed = foldWorkflowState(events);
+			assert.ok(failed);
+			assert.equal(failed.state.status, "paused");
+			assert.equal(failed.state.pauseReason, "failed");
+			assert.equal(failed.state.error, "boom");
+			assert.equal(
+				failed.state.waveProgress?.["1"]?.failed?._?.stopReason,
+				"error",
+			);
+
+			const resumed = foldWorkflowState([
+				...events,
+				cmdState({ stepIndex: 1, status: "running", waveProgress: {} }),
+			]);
+			assert.ok(resumed);
+			assert.equal(resumed.state.error, undefined);
+			assert.equal(resumed.state.waveProgress, undefined);
+		});
+
+		it("drops wave progress when the abort transition is folded", () => {
+			const invocation: WorkflowInvocation = {
+				targetPath: "flow.yaml",
+				runId: "test-run",
+				resolvedArgs: {},
+			};
+			const pausedState: WorkflowState = {
+				stepIndex: 1,
+				status: "paused",
+				pauseReason: "failed",
+				error: "boom",
+				waveProgress: {
+					"1": { failed: { _: { stopReason: "error", message: "boom" } } },
+				},
+			};
+			const events = [
+				cmdInit({ workflow: doc, invocation }),
+				cmdState(pausedState),
+			];
+			const aborted = applyAbort(pausedState, doc.steps.length, false);
+			const folded = foldWorkflowState([
+				...events,
+				cmdState(aborted.nextState),
+			]);
+
+			assert.ok(folded);
+			assert.equal(folded.state.status, "aborted");
+			assert.equal(folded.state.error, undefined);
+			assert.equal(folded.state.waveProgress, undefined);
 		});
 
 		it("returns active state for an aborted workflow", () => {
@@ -1218,6 +1429,7 @@ steps:
 
 			// 1. Prompt step with wait=true -> gate pauses with step name
 			const transPromptTrue = computeStepTransition({
+				modelShortcuts: {},
 				doc: gatedDoc,
 				invocation: {
 					targetPath: "test.yaml",
@@ -1233,6 +1445,7 @@ steps:
 
 			// 2. Prompt step with wait=false -> gate is inactive (undefined)
 			const transPromptFalse = computeStepTransition({
+				modelShortcuts: {},
 				doc: gatedDoc,
 				invocation: {
 					targetPath: "test.yaml",
@@ -1248,6 +1461,7 @@ steps:
 
 			// 3. Subagent step with wait=true -> gate pauses with step name
 			const transSubTrue = computeStepTransition({
+				modelShortcuts: {},
 				doc: gatedDoc,
 				invocation: {
 					targetPath: "test.yaml",
@@ -1263,6 +1477,7 @@ steps:
 
 			// 4. Subagent step with wait=false -> gate is inactive (undefined)
 			const transSubFalse = computeStepTransition({
+				modelShortcuts: {},
 				doc: gatedDoc,
 				invocation: {
 					targetPath: "test.yaml",
@@ -1278,6 +1493,7 @@ steps:
 
 			// 5. Literal true gate -> step name
 			const transLitTrue = computeStepTransition({
+				modelShortcuts: {},
 				doc: gatedDoc,
 				invocation: {
 					targetPath: "test.yaml",
@@ -1293,6 +1509,7 @@ steps:
 
 			// 6. Literal false gate -> undefined
 			const transLitFalse = computeStepTransition({
+				modelShortcuts: {},
 				doc: gatedDoc,
 				invocation: {
 					targetPath: "test.yaml",

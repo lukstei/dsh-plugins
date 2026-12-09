@@ -1,9 +1,11 @@
+import { Buffer } from "node:buffer";
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent, ModelSelection } from "@deepseek-ai/dsh-agent";
 import type { SessionCreateValue } from "@deepseek-ai/dsh-api-session-controller";
 import type {
+	CommandId,
 	CommandInvocation,
 	CommandResult,
 } from "@deepseek-ai/dsh-commands";
@@ -11,14 +13,21 @@ import type {} from "@deepseek-ai/dsh-host-webserver";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import type {} from "@deepseek-ai/dsh-session";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import type {} from "@deepseek-ai/dsh-session-projection";
 import type { SessionLogSnapshot } from "@deepseek-ai/dsh-session-query";
-import type {} from "@deepseek-ai/dsh-session-title";
+import { truncateTitleUtf8 } from "@deepseek-ai/dsh-session-title";
 import type {} from "@deepseek-ai/dsh-working-directory";
 import type { Workspace } from "@deepseek-ai/dsh-workspace";
 import Schema from "@deepseek-ai/schemastery";
 import { scratchDirectory } from "@lukstei/dsh-scratch-dir";
+import { reviewCommit, shortSha } from "@lukstei/util-review-ui/review";
+import { z } from "zod";
 import {
+	foldParent,
+	gitReviewRuns,
 	handoffInstruction,
+	NO_PARENT,
+	type ParentState,
 	parentSessionId,
 	renderHandoff,
 	type ScratchListing,
@@ -39,11 +48,17 @@ export const inject = [
 	"sessionTitle",
 	"workspaceRegistry",
 	"llm",
+	"sessionProjections",
 ];
 
 const HANDOFF_FILE = "HANDOFF.md";
-const RESUMED_PRIORITY_BASE = -1000;
-const RESUMED_SUFFIX = " (Resumed)";
+// edge case: numbering belongs to the session-controller's client face, whose
+// `incrementedTitle` (DSH session-controller, `src/client/sessions/service.ts`)
+// keeps the parentheses and the spacing it finds.
+/** A title the fork numbering already applied, half-width, with its separator. */
+const HALF_WIDTH_NUMBER = /^(.*?)( *)\((\d+)\)$/u;
+/** The same in full-width parentheses, which stay full-width. */
+const FULL_WIDTH_NUMBER = /^(.*?)( *)（(\d+)）$/u;
 
 const tokens = (what: string) =>
 	Schema.natural().description(`${what} (tokens).`);
@@ -58,7 +73,13 @@ const limitOverride: Schema<LimitOverride> = Schema.object({
 	),
 });
 
-export const Config: Schema<LimitsConfig> = Schema.object({
+/** Validated composition config: ring limits plus the byte cap of the title service. */
+interface HandoffConfig extends LimitsConfig {
+	/** Largest title the session-title service accepts; its own `maxTitleBytes`. */
+	readonly titleMaxBytes: number;
+}
+
+export const Config: Schema<HandoffConfig> = Schema.object({
 	defaults: limitOverride.description("Applies to every model."),
 	providers: Schema.dict(limitOverride).description(
 		"Per provider id; overrides `defaults`.",
@@ -66,9 +87,39 @@ export const Config: Schema<LimitsConfig> = Schema.object({
 	models: Schema.dict(limitOverride).description(
 		'Per "provider/model"; overrides `providers`.',
 	),
+	titleMaxBytes: Schema.natural()
+		.min(8)
+		.default(80)
+		.description(
+			"UTF-8 bytes the session-title service accepts; keep it equal to that service's `maxTitleBytes`. The cap must still hold the number marker.",
+		),
 });
 
-export function apply(ctx: Context, config: LimitsConfig): void {
+export async function apply(
+	ctx: Context,
+	config: HandoffConfig,
+): Promise<void> {
+	const parentHandle = await ctx.sessionProjections.register<
+		"handoffParent",
+		ParentState
+	>({
+		key: "handoffParent",
+		stateSchema: z.object({
+			settled: z.boolean(),
+			parent: z.string().nullable(),
+		}),
+		init: () => NO_PARENT,
+		apply: foldParent,
+		wire: {
+			viewSchema: z.custom<SessionId | null>(
+				(value) => value === null || typeof value === "string",
+			),
+			// type-safe: the id was written by `handoffInstruction` from a session id
+			view: (state) => state.parent as SessionId | null,
+		},
+		stateVersion: 1,
+	});
+	ctx.effect(() => () => parentHandle.dispose());
 	ctx.on("webserver/index-inject", (table) => {
 		table.push({ kind: "global", name: CONFIG_GLOBAL, value: config });
 	});
@@ -80,7 +131,7 @@ export function apply(ctx: Context, config: LimitsConfig): void {
 		// model as a prompt and this handler never runs.
 		input: { hint: "[provider/model]" },
 		handler: (invocation: CommandInvocation): Promise<CommandResult> =>
-			handoff(ctx, invocation),
+			handoff(ctx, invocation, config),
 	});
 }
 
@@ -125,6 +176,7 @@ async function modelError(
 async function handoff(
 	ctx: Context,
 	invocation: CommandInvocation,
+	config: HandoffConfig,
 ): Promise<CommandResult> {
 	const raw = invocation.rawInput.trim();
 	// edge case: no argument keeps the source's own model, the ring's path.
@@ -165,6 +217,7 @@ async function handoff(
 			snapshot,
 			invocation.signal,
 			model,
+			config.titleMaxBytes,
 		);
 		return {
 			kind: "success",
@@ -320,7 +373,13 @@ function kanbanLinkArgs(snapshot: SessionLogSnapshot): string[] {
 				typeof parsed === "object" &&
 				parsed !== null &&
 				"action" in parsed &&
-				parsed.action === "add-link"
+				parsed.action === "add-link" &&
+				// edge case: older logs hold parent links, which the Parent button replaced
+				!(
+					"label" in parsed &&
+					typeof parsed.label === "string" &&
+					parsed.label.startsWith("Resumed from session ")
+				)
 			)
 				all.push(args);
 		} catch {
@@ -330,28 +389,31 @@ function kanbanLinkArgs(snapshot: SessionLogSnapshot): string[] {
 	return all;
 }
 
-function formatHandoffTime(date: Date): string {
-	const pad = (n: number) => String(n).padStart(2, "0");
-	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 /**
- * Priority for the new "Resumed from" link: one below every inherited one, so the
- * direct parent sorts first, then its parent, and so on.
- * @param links - Copied add-link args of the source session.
- * @returns the lowest inherited resumed-link priority minus one, or the base.
+ * Number the handed-off session the way a fork numbers its child: a title
+ * without a trailing number becomes `<title> (1)`, a numbered one gets the next
+ * number, and full-width parentheses stay full-width.
+ * @param title - Source session's title.
+ * @param maxBytes - Largest title the session-title service accepts.
+ * @returns the numbered title within `maxBytes`.
+ * @internal exported for the unit test only.
  */
-function nextResumedPriority(links: string[]): number {
-	let lowest = RESUMED_PRIORITY_BASE + 1;
-	for (const args of links) {
-		const link = JSON.parse(args) as { label: string; priority: number };
-		if (
-			link.label.startsWith("Resumed from session ") &&
-			link.priority < lowest
-		)
-			lowest = link.priority;
-	}
-	return lowest - 1;
+export function numberedTitle(title: string, maxBytes: number): string {
+	const halfWidth = HALF_WIDTH_NUMBER.exec(title);
+	const fullWidth = halfWidth === null ? FULL_WIDTH_NUMBER.exec(title) : null;
+	const match = halfWidth === null ? fullWidth : halfWidth;
+	const separator = match === null ? " " : match[2];
+	const next = match === null ? 1n : BigInt(match[3]) + 1n;
+	const marker =
+		fullWidth === null ? `${separator}(${next})` : `${separator}（${next}）`;
+	const base = match === null ? title : match[1];
+	// edge case: the service cuts titles from the end, so the base gives up the
+	// marker's bytes instead of the marker itself disappearing.
+	const room = maxBytes - Buffer.byteLength(marker);
+	// edge case: a cap too small for the marker leaves the title unnumbered rather
+	// than throwing after the new session already exists.
+	if (room < 1) return truncateTitleUtf8(title, maxBytes);
+	return `${truncateTitleUtf8(base, room).trimEnd()}${marker}`;
 }
 
 /**
@@ -365,6 +427,7 @@ function nextResumedPriority(links: string[]): number {
  * @param snapshot - Source session log, the origin of the kanban links to copy.
  * @param signal - Cancellation signal of the invoking command.
  * @param model - Model the new session starts on; the source's own when absent.
+ * @param titleMaxBytes - Largest title the session-title service accepts.
  * @returns the created session identity.
  */
 async function createBeside(
@@ -375,18 +438,62 @@ async function createBeside(
 	snapshot: SessionLogSnapshot,
 	signal: AbortSignal,
 	model: ModelSelection | undefined,
+	titleMaxBytes: number,
 ): Promise<SessionCreateValue> {
 	const selection = model === undefined ? source.model.current() : model;
 	const agentPreset = source.session.header.agentPreset;
 	// edge case: a session created by cwd alone is attached to no workspace, so it
 	// would stay out of the sidebar tree until the next Host start.
 	const workspace = workspaceOf(ctx, source.session.id);
+	signal.throwIfAborted();
 	const created = await ctx.sessionController.create(
 		workspace === undefined
 			? { cwd: ctx.workingDirectory.get(source.session), agentPreset }
 			: { workspaceId: workspace.id, agentPreset },
 	);
-	const resolved = await ctx.sessionController.resolveAgent(created.sessionId);
+	try {
+		await prepare(
+			ctx,
+			source,
+			created.sessionId,
+			targetId,
+			markdown,
+			snapshot,
+			signal,
+			selection,
+			titleMaxBytes,
+		);
+	} catch (error: unknown) {
+		// edge case: the host's New Session reuses blank sessions, so a half set up
+		// one would come back with this handoff's title and links; archived blanks
+		// are not reused.
+		try {
+			await ctx.workspaceRegistry.archiveSession(created.sessionId);
+		} catch (cleanupError: unknown) {
+			ctx
+				.logger("session-handoff")
+				.warn(
+					`could not archive the unfinished session ${created.sessionId}: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`,
+				);
+		}
+		throw error;
+	}
+	return created;
+}
+
+/** Title, board marker, links, brief and first turn of the freshly created session. */
+async function prepare(
+	ctx: Context,
+	source: Agent,
+	sessionId: SessionId,
+	targetId: string,
+	markdown: string,
+	snapshot: SessionLogSnapshot,
+	signal: AbortSignal,
+	selection: ModelSelection | undefined,
+	titleMaxBytes: number,
+): Promise<void> {
+	const resolved = await ctx.sessionController.resolveAgent(sessionId);
 	if ("error" in resolved) throw new Error(resolved.error.message);
 
 	const agent = resolved.agent;
@@ -396,21 +503,16 @@ async function createBeside(
 
 	// edge case: left to itself the session is titled from the first message it
 	// receives, which is the handoff instruction, so every handoff reads "Handoff
-	// brief"; a user title pins the derived one against automatic generation.
+	// brief"; a user title pins the derived one against automatic generation. The
+	// number keeps the old and the new session apart, the way a fork numbers its
+	// child, and the source keeps its own title.
 	const sourceTitle = ctx.sessionTitle.get(source.session);
 	ctx.sessionTitle.rename(
 		agent.session,
-		sourceTitle === undefined ? `Handoff ${targetId}` : sourceTitle.title,
+		sourceTitle === undefined
+			? `Handoff ${targetId}`
+			: numberedTitle(sourceTitle.title, titleMaxBytes),
 	);
-	if (
-		sourceTitle !== undefined &&
-		!sourceTitle.title.endsWith(RESUMED_SUFFIX)
-	) {
-		ctx.sessionTitle.rename(
-			source.session,
-			`${sourceTitle.title}${RESUMED_SUFFIX}`,
-		);
-	}
 
 	// edge case: a session the controller creates carries no kanban marker, so the
 	// board would never list it; this is the init kanban's own client sends.
@@ -423,24 +525,36 @@ async function createBeside(
 
 	// Replaying the source's add-link commands in order reproduces its link set,
 	// since the kanban fold dedupes by url.
-	const links = kanbanLinkArgs(snapshot);
-	for (const args of links) {
+	for (const args of kanbanLinkArgs(snapshot)) {
 		await ctx.commands.execute(agent, `/kanban ${args}`, [], signal);
 	}
 
-	const sourceLink = {
-		action: "add-link",
-		label: `Resumed from session ${targetId.replace(/^session-/, "").slice(0, 8)} (Handoff at ${formatHandoffTime(new Date())})`,
-		url: `dsh://sessions/${targetId}`,
-		priority: nextResumedPriority(links),
-	};
-	await ctx.commands.execute(
-		agent,
-		`/kanban ${JSON.stringify(sourceLink)}`,
-		[],
-		signal,
-	);
+	// The review plugin renders a card from the `git-review` command run alone, so
+	// copying the runs reproduces the source's cards; without that plugin they are inert.
+	// edge case: the client's conversation node rejects a card whose turn has not
+	// started, so the runs are appended at the first pre-step, after `turn/start`.
+	const reviews = gitReviewRuns(snapshot);
+	if (reviews.length > 0) {
+		const stop = ctx.on("agent/pre-step", async (input, next) => {
+			if (input.agent !== agent) return next();
+			stop();
+			for (const { callId, scope } of reviews) {
+				const commandId = `git-review-${callId}` as CommandId;
+				agent.session.append("command/run", {
+					commandId,
+					name: "git-review",
+					args: JSON.stringify({ turn: input.turn, callId, scope }),
+					source: { kind: "user" },
+				});
+				agent.session.append("command/done", {
+					commandId,
+					kind: "success",
+					text: `Git review presented: ${shortSha(reviewCommit(scope).sha)} — ${reviewCommit(scope).subject}`,
+				});
+			}
+			return next();
+		});
+	}
 
 	await deliver(ctx, agent, targetId, markdown);
-	return created;
 }

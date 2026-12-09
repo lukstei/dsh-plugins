@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
 	chmodSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -13,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { compare, readFileContents } from "../git-service.ts";
+import { compare, readCommit, readFileContents } from "../git-service.ts";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -315,4 +316,136 @@ test("stat-only changes are excluded without refreshing the index", async () => 
 		[],
 	);
 	assert.deepEqual(readFileSync(join(cwd, ".git/index")), index);
+});
+
+test("a repository config cannot make a review read run programs", async () => {
+	const { cwd, git, signal } = fixture();
+	const marker = join(cwd, "..", `${Date.now()}-executed`);
+	const script = join(cwd, "..", `${Date.now()}-hook.sh`);
+	writeFileSync(script, `#!/bin/sh\ntouch ${marker}\ncat\n`);
+	chmodSync(script, 0o755);
+	writeFileSync(join(cwd, ".gitattributes"), "*.txt filter=evil\n");
+	writeFileSync(join(cwd, "file.txt"), "head\n");
+	git("add", ".");
+	git("commit", "-m", "Initial");
+	git("config", "core.fsmonitor", script);
+	git("config", "filter.evil.clean", script);
+	git("config", "core.hooksPath", cwd);
+	writeFileSync(join(cwd, "file.txt"), "changed\n");
+	const view = await compare(cwd, { kind: "unstaged" }, signal);
+	assert.deepEqual(view.diffs, [
+		{ path: "file.txt", status: "modified", addedLines: 1, deletedLines: 1 },
+	]);
+	await compare(cwd, { kind: "staged" }, signal);
+	expect(existsSync(marker)).toBe(false);
+	rmSync(script, { force: true });
+});
+
+test("added `++` and removed `--` content lines are counted", async () => {
+	const { cwd, git, signal } = fixture();
+	writeFileSync(join(cwd, "f.txt"), "keep\n-- note\n");
+	git("add", ".");
+	git("commit", "-m", "Initial");
+	writeFileSync(join(cwd, "f.txt"), "keep\n++x\n");
+	const view = await compare(cwd, { kind: "unstaged" }, signal);
+	assert.deepEqual(view.diffs, [
+		{ path: "f.txt", status: "modified", addedLines: 1, deletedLines: 1 },
+	]);
+});
+
+test("a mode-only change is a modified file with no counted lines", async () => {
+	const { cwd, git, signal } = fixture();
+	writeFileSync(join(cwd, "run.sh"), "echo\n");
+	git("add", ".");
+	git("commit", "-m", "Initial");
+	chmodSync(join(cwd, "run.sh"), 0o755);
+	const view = await compare(cwd, { kind: "unstaged" }, signal);
+	assert.deepEqual(view.diffs, [
+		{ path: "run.sh", status: "modified", addedLines: 0, deletedLines: 0 },
+	]);
+});
+
+test("skip-worktree and assume-unchanged entries are not changes", async () => {
+	const { cwd, git, signal } = fixture();
+	writeFileSync(join(cwd, "sparse.txt"), "a\n");
+	writeFileSync(join(cwd, "frozen.txt"), "b\n");
+	git("add", ".");
+	git("commit", "-m", "Initial");
+	git("update-index", "--skip-worktree", "sparse.txt");
+	git("update-index", "--assume-unchanged", "frozen.txt");
+	rmSync(join(cwd, "sparse.txt"));
+	writeFileSync(join(cwd, "frozen.txt"), "edited\n");
+	const view = await compare(cwd, { kind: "unstaged" }, signal);
+	assert.deepEqual(view.diffs, []);
+});
+
+test("a changed file over the read cap is listed without counts", async () => {
+	const { cwd, git, signal } = fixture();
+	writeFileSync(join(cwd, "big.txt"), `${"x".repeat(11 * 1024 * 1024)}\n`);
+	git("add", ".");
+	git("commit", "-m", "Initial");
+	writeFileSync(join(cwd, "big.txt"), `${"y".repeat(11 * 1024 * 1024)}\n`);
+	const view = await compare(cwd, { kind: "unstaged" }, signal);
+	assert.deepEqual(view.diffs, [
+		{ path: "big.txt", status: "modified", addedLines: 0, deletedLines: 0 },
+	]);
+});
+
+test("a sha256 repository compares worktree files with its own hash", async () => {
+	const cwd = mkdtempSync(join(tmpdir(), "dsh-working-sha256-"));
+	directories.push(cwd);
+	const git = (...args: string[]) =>
+		execFileSync("git", args, {
+			cwd,
+			encoding: "utf8",
+			env: {
+				...process.env,
+				GIT_CONFIG_GLOBAL: "/dev/null",
+				GIT_CONFIG_NOSYSTEM: "1",
+			},
+		}).trim();
+	git("init", "--object-format=sha256", "--initial-branch=trunk");
+	git("config", "user.name", "Diff Test");
+	git("config", "user.email", "diff@example.test");
+	writeFileSync(join(cwd, "a.txt"), "one\n");
+	writeFileSync(join(cwd, "b.txt"), "two\n");
+	git("add", ".");
+	git("commit", "-m", "Initial");
+	writeFileSync(join(cwd, "b.txt"), "three\n");
+	const view = await compare(
+		cwd,
+		{ kind: "unstaged" },
+		new AbortController().signal,
+	);
+	assert.deepEqual(view.diffs, [
+		{ path: "b.txt", status: "modified", addedLines: 1, deletedLines: 1 },
+	]);
+});
+
+test("a signed commit cannot make a review read run gpg.program", async () => {
+	const { cwd, git, signal } = fixture();
+	const marker = join(cwd, "..", `${Date.now()}-gpg-executed`);
+	const script = join(cwd, "..", `${Date.now()}-gpg.sh`);
+	writeFileSync(script, `#!/bin/sh\ntouch ${marker}\n`);
+	chmodSync(script, 0o755);
+	writeFileSync(join(cwd, "f.txt"), "a\n");
+	git("add", ".");
+	git("commit", "-m", "Initial");
+	const raw = git("cat-file", "commit", "HEAD");
+	const forged = raw.replace(
+		"\n\n",
+		"\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n\n",
+	);
+	const forgedId = execFileSync(
+		"git",
+		["hash-object", "-t", "commit", "-w", "--stdin"],
+		{ cwd, input: `${forged}\n` },
+	)
+		.toString()
+		.trim();
+	git("config", "log.showSignature", "true");
+	git("config", "gpg.program", script);
+	await readCommit(cwd, forgedId, signal);
+	expect(existsSync(marker)).toBe(false);
+	rmSync(script, { force: true });
 });

@@ -147,6 +147,44 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 			);
 		});
 
+		it("labels a failed step as a retry", () => {
+			const failedRun: WorkflowRun = {
+				...multiStepRun,
+				state: {
+					stepIndex: 1,
+					status: "paused",
+					pauseReason: "failed",
+					error: "provider returned 500",
+				},
+			};
+
+			assert.deepEqual(getResumeButtonDetails(failedRun, ""), {
+				label: "Retry: Implement",
+				tooltip:
+					"Retry workflow at Implement. Last error: provider returned 500",
+			});
+			assert.deepEqual(
+				getResumeButtonDetails(failedRun, "try a smaller diff"),
+				{
+					label: "Retry with feedback: Implement",
+					tooltip:
+						"Retry workflow at Implement. Last error: provider returned 500. Feedback will be sent as user instructions.",
+				},
+			);
+		});
+
+		it("treats a pre-upgrade aborted failure as retryable", () => {
+			const legacyRun: WorkflowRun = {
+				...multiStepRun,
+				state: { stepIndex: 1, status: "aborted", error: "old failure" },
+			};
+
+			assert.equal(
+				getResumeButtonDetails(legacyRun)?.label,
+				"Retry: Implement",
+			);
+		});
+
 		it("returns undefined for aborted status so toolbar stays clean", () => {
 			const abortedRun: WorkflowRun = {
 				...multiStepRun,
@@ -239,7 +277,40 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 			assert.ok(details);
 			assert.equal(details.gate, undefined);
 			assert.equal(details.nextStepLabel, "Step 2 of 5: Implement");
-			assert.equal(details.isInterrupted, true);
+			assert.equal(details.kind, "interrupted");
+		});
+
+		it("derives the failed step for a failed pause", () => {
+			const failedRun: WorkflowRun = {
+				...multiStepRun,
+				state: {
+					stepIndex: 1,
+					status: "paused",
+					pauseReason: "failed",
+					error: "provider returned 500",
+				},
+			};
+
+			const details = getPausedGateDetails(failedRun);
+			assert.ok(details);
+			assert.equal(details.kind, "failed");
+			assert.equal(details.gate, undefined);
+			assert.equal(details.targetName, "Implement");
+			assert.equal(details.nextStepLabel, "Step 2 of 5: Implement");
+			assert.equal(details.error, "provider returned 500");
+		});
+
+		it("derives the failed step for a pre-upgrade aborted failure", () => {
+			const legacyRun: WorkflowRun = {
+				...multiStepRun,
+				state: { stepIndex: 0, status: "aborted", error: "old failure" },
+			};
+
+			const details = getPausedGateDetails(legacyRun);
+			assert.ok(details);
+			assert.equal(details.kind, "failed");
+			assert.equal(details.targetName, "Plan");
+			assert.equal(details.error, "old failure");
 		});
 
 		it("resolves templated and boolean gate values against invocation args", () => {
@@ -311,6 +382,47 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 			await sendDiscardCommand(mockCtx, testSessionId);
 			assert.equal(executedCommand, "/wf-abort");
 			assert.equal(getWorkflowState(testSessionId)?.state.status, "aborted");
+		});
+
+		it("drops the failure payload so a discarded run offers no retry", async () => {
+			const mockBinding = {
+				session: {
+					command: async () => ({ ok: true, value: { matched: true } }),
+				},
+			};
+			const mockCtx = {
+				sessions: { binding: () => mockBinding },
+			} as unknown as WorkflowClientContext;
+
+			const testSessionId = "test-session-discard-failed" as SessionId;
+			setWorkflowState(
+				testSessionId,
+				{
+					...multiStepRun,
+					state: {
+						stepIndex: 1,
+						status: "paused",
+						pauseReason: "failed",
+						error: "provider returned 500",
+						waveProgress: {
+							"1": {
+								failed: {
+									_: { stopReason: "error", message: "provider returned 500" },
+								},
+							},
+						},
+					},
+				},
+				"resume-run",
+			);
+
+			await sendDiscardCommand(mockCtx, testSessionId);
+			const discarded = getWorkflowState(testSessionId);
+			assert.equal(discarded?.state.status, "aborted");
+			assert.equal(discarded?.state.error, undefined);
+			assert.equal(discarded?.state.pauseReason, undefined);
+			assert.equal(discarded?.state.waveProgress, undefined);
+			assert.equal(getResumeButtonDetails(discarded), undefined);
 		});
 
 		it("rolls back state to paused when command dispatch fails", async () => {

@@ -8,6 +8,7 @@ import {
 import type { TypertRemoteNamespace } from "@deepseek-ai/dsh-typert-protocol";
 import styles from "@lukstei/util-review-ui/client/GitDiffPane.module.css";
 import { formatRelativeTime } from "@lukstei/util-review-ui/client/relativeTime.ts";
+import { shortSha } from "@lukstei/util-review-ui/review";
 import {
 	COMMIT_PAGE_SIZE,
 	type GitRepository,
@@ -101,10 +102,16 @@ export function ReviewToolbar({
 			? ""
 			: selection.kind === "branch"
 				? selection.ref
-				: selection.stage;
+				: selection.kind === "commit"
+					? selection.commit.sha
+					: selection.stage;
 	const selectedOption = options.find((option) => option.id === selectedId);
 	const scopeLabel =
-		selectedOption === undefined ? "Select scope" : selectedOption.label;
+		selection !== null && selection.kind === "commit"
+			? selection.commit.subject
+			: selectedOption === undefined
+				? "Select scope"
+				: selectedOption.label;
 	const selectedBaseline =
 		active === null
 			? undefined
@@ -131,7 +138,9 @@ export function ReviewToolbar({
 		);
 		if (baseline !== undefined) context = `vs ${baseline.label}`;
 	}
-	if (selection !== null && selection.kind === "uncommitted")
+	if (selection !== null && selection.kind === "commit")
+		context = shortSha(selection.commit.sha);
+	else if (selection !== null && selection.kind === "uncommitted")
 		context =
 			selection.stage === "staged" ? "HEAD → Index" : "Index → Working tree";
 
@@ -155,7 +164,7 @@ export function ReviewToolbar({
 						<Button
 							size="sm"
 							variant="ghost"
-							className={`${styles.branchButton} ${styles.secondaryControl}`}
+							className={`${styles.branchButton} ${styles.pinned} ${styles.secondaryControl}`}
 							aria-label="Repository"
 							aria-haspopup="menu"
 							aria-expanded={repoOpen}
@@ -202,7 +211,7 @@ export function ReviewToolbar({
 					<Button
 						size="sm"
 						variant="ghost"
-						className={`${styles.branchButton} ${styles.primaryControl}`}
+						className={`${styles.branchButton} ${styles.pinned} ${styles.primaryControl}`}
 						aria-label="Scope"
 						aria-haspopup="menu"
 						aria-expanded={scopeOpen}
@@ -273,7 +282,7 @@ export function ReviewToolbar({
 								<Button
 									size="sm"
 									variant="ghost"
-									className={`${styles.branchButton} ${styles.secondaryControl}`}
+									className={`${styles.branchButton} ${styles.pinned} ${styles.secondaryControl}`}
 									aria-label="Baseline"
 									aria-haspopup="menu"
 									aria-expanded={baselineOpen}
@@ -317,7 +326,7 @@ export function ReviewToolbar({
 				<Button
 					size="sm"
 					variant="ghost"
-					className={styles.refreshButton}
+					className={`${styles.refreshButton} ${styles.pinned}`}
 					aria-label="Refresh"
 					icon={<IconRefreshOutlineRegular className={styles.refreshIcon} />}
 					onClick={refresh}
@@ -415,7 +424,7 @@ function CommitPicker({
 				<Button
 					size="sm"
 					variant="ghost"
-					className={`${styles.branchButton} ${styles.secondaryControl}`}
+					className={`${styles.branchButton} ${styles.pinned} ${styles.secondaryControl}`}
 					aria-label="Commit"
 					aria-haspopup="menu"
 					aria-expanded={open}

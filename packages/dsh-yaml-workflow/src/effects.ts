@@ -12,11 +12,13 @@ import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { CommandId } from "@deepseek-ai/dsh-commands";
 import { createUserMessage, ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import type { SessionEventMap } from "@deepseek-ai/dsh-session";
-import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import { SessionId } from "@deepseek-ai/dsh-session/types";
 import type {} from "@deepseek-ai/dsh-session-title";
 import { parentAgentOptionsForDelegation } from "@deepseek-ai/dsh-subagent";
+import type {} from "@deepseek-ai/dsh-working-directory";
 import {
 	type FileOutputBase,
+	type ModelShortcutMap,
 	type SubagentConfig,
 	type SubagentDispatchResult,
 	WORKFLOW_EVENT_NAME,
@@ -28,6 +30,88 @@ import {
 	type WorkflowState,
 } from "./types.ts";
 
+/** Subagent stop reasons that mean the child never delivered its result. */
+export type SubagentFailureReason = "error" | "max-tokens" | "refusal";
+
+/**
+ * Purpose: Signals that a subagent run ended without a deliverable result.
+ * Contract:
+ * - Inputs: provider stop reason, optional diagnostic, and the durable child session id.
+ * - Outputs: An Error whose message is user-facing and whose fields let the runner
+ *   persist the failure and continue the same child on retry.
+ */
+export class SubagentStepError extends Error {
+	readonly stopReason: SubagentFailureReason;
+	readonly diagnostic: string | undefined;
+	readonly childId: string;
+
+	constructor({
+		stopReason,
+		diagnostic,
+		childId,
+	}: {
+		readonly stopReason: SubagentFailureReason;
+		readonly diagnostic: string | undefined;
+		readonly childId: string;
+	}) {
+		super(
+			diagnostic === undefined || diagnostic.length === 0
+				? `Subagent ended with stop reason '${stopReason}'`
+				: `Subagent ended with stop reason '${stopReason}': ${diagnostic}`,
+		);
+		this.name = "SubagentStepError";
+		this.stopReason = stopReason;
+		this.diagnostic = diagnostic;
+		this.childId = childId;
+	}
+}
+
+type TurnEndReason = SessionEventMap["turn/end"]["reason"];
+
+/**
+ * Purpose: Reads the reason payload of a `turn/end` session event.
+ * Contract:
+ * - Inputs: one snapshot event.
+ * - Outputs: The typed reason, or undefined for other events and reasonless legacy records.
+ */
+function readTurnEndReason(event: {
+	readonly type: string;
+	readonly data?: unknown;
+}): TurnEndReason | undefined {
+	if (event.type !== "turn/end" || event.data === undefined) return undefined;
+	// type-safe: the agent loop appends turn/end with this payload shape.
+	const data = event.data as Partial<SessionEventMap["turn/end"]>;
+	return data.reason;
+}
+
+/**
+ * Purpose: Classifies how the last turn in an event interval ended.
+ * Contract:
+ * - Inputs: session events recorded between "before followup" and "after idle".
+ * - Outputs: A failure message when that last turn ended in `error`, `max-tokens`,
+ *   or `blocked`, otherwise undefined. `whenIdle()` covers the whole agent, so only
+ *   the last turn/end in the interval describes the turn the workflow waited for.
+ */
+function lastTurnFailure(
+	events: readonly { readonly type: string; readonly data?: unknown }[],
+): string | undefined {
+	for (let i = events.length - 1; i >= 0; i--) {
+		const reason = readTurnEndReason(events[i]);
+		if (reason === undefined) continue;
+		if (reason.kind === "error") {
+			return `Agent turn failed: ${reason.error.message} (${reason.error.code})`;
+		}
+		if (reason.kind === "max-tokens") {
+			return "Agent turn reached the output-token limit (max-tokens)";
+		}
+		if (reason.kind === "blocked") {
+			return "Agent turn was blocked before it ran";
+		}
+		return undefined;
+	}
+	return undefined;
+}
+
 /**
  * PURPOSE: Abstract execution effect boundary for workflows.
  * CONTRACT:
@@ -36,6 +120,7 @@ import {
  */
 export abstract class WorkflowEffectContext {
 	abstract readonly sessionId: SessionId;
+	abstract readonly modelShortcuts: ModelShortcutMap;
 
 	/**
 	 * Resolves a workflow target path or well-known name to an existing workflow file path.
@@ -81,6 +166,15 @@ export abstract class WorkflowEffectContext {
 		| { readonly valid: true }
 		| { readonly valid: false; readonly message: string }
 	>;
+
+	/**
+	 * Reports whether the step's provider can continue an existing child session.
+	 * CONTRACT:
+	 * - Inputs: the subagent step configuration.
+	 * - Outputs: true when the provider supports reserved child ids, so a retry may
+	 *   continue the same child; false when only a fresh start is possible.
+	 */
+	abstract canContinueSubagent(config: SubagentConfig): boolean;
 
 	/** Emits informational log messages regarding workflow lifecycle */
 	abstract logInfo(message: string): void;
@@ -272,6 +366,7 @@ export interface DshWorkflowEffectContextOptions {
 	readonly ctx: Context;
 	readonly agent: Agent;
 	readonly log?: Logger;
+	readonly modelShortcuts: ModelShortcutMap;
 }
 
 /**
@@ -282,17 +377,24 @@ export interface DshWorkflowEffectContextOptions {
  */
 export class DshWorkflowEffectContext extends WorkflowEffectContext {
 	readonly sessionId: SessionId;
+	readonly modelShortcuts: ModelShortcutMap;
 	private readonly ctx: Context;
 	private readonly agent: Agent;
 	private readonly log?: Logger;
 	private activeAbortController?: AbortController;
 
-	constructor({ ctx, agent, log }: DshWorkflowEffectContextOptions) {
+	constructor({
+		ctx,
+		agent,
+		log,
+		modelShortcuts,
+	}: DshWorkflowEffectContextOptions) {
 		super();
 		this.ctx = ctx;
 		this.agent = agent;
 		this.sessionId = agent.id as SessionId;
 		this.log = log;
+		this.modelShortcuts = modelShortcuts;
 	}
 
 	watchAbort(controller: AbortController): () => void {
@@ -319,12 +421,7 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 	}
 
 	async resolveWorkflowFile(targetPath: string): Promise<string> {
-		const cwd = this.agent.session.header.cwd;
-		if (!cwd) {
-			throw new Error(
-				"Session working directory (agent.session.header.cwd) is missing",
-			);
-		}
+		const cwd = this.ctx.workingDirectory.get(this.agent.session);
 		const baseLocations = path.isAbsolute(targetPath)
 			? [targetPath]
 			: [
@@ -367,12 +464,7 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 	): Promise<
 		ReadonlyArray<{ readonly target: string; readonly content: string }>
 	> {
-		const cwd = this.agent.session.header.cwd;
-		if (!cwd) {
-			throw new Error(
-				"Session working directory (agent.session.header.cwd) is missing",
-			);
-		}
+		const cwd = this.ctx.workingDirectory.get(this.agent.session);
 		const dirPath =
 			scope === "local"
 				? path.resolve(cwd, ".agents/wf")
@@ -385,6 +477,7 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 	async dispatchPrompt(
 		effect: Extract<WorkflowEffect, { type: "prompt" }>,
 	): Promise<void> {
+		const before = this.snapshotEvents().length;
 		this.agent.followup(
 			createUserMessage({
 				content: [{ type: "text", text: effect.promptText }],
@@ -396,6 +489,10 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 			}),
 		);
 		await this.agent.whenIdle();
+		const failure = lastTurnFailure(this.snapshotEvents().slice(before));
+		if (failure !== undefined) {
+			throw new Error(failure);
+		}
 	}
 
 	async dispatchSubagent(
@@ -406,6 +503,9 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 
 		const subagentSignal = signal ?? new AbortController().signal;
 		const activation = await this.ctx.subagents.startActivation({
+			...(effect.resumeChildId !== undefined
+				? { childId: SessionId(effect.resumeChildId) }
+				: {}),
 			provider,
 			label: effect.stepLabel,
 			delivery: "caller",
@@ -437,6 +537,17 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 		if (result.stopReason === "aborted") {
 			this.activeAbortController?.abort({ kind: "pause" });
 		}
+		if (
+			result.stopReason === "error" ||
+			result.stopReason === "max-tokens" ||
+			result.stopReason === "refusal"
+		) {
+			throw new SubagentStepError({
+				stopReason: result.stopReason,
+				diagnostic: result.diagnostic,
+				childId: String(activation.childId),
+			});
+		}
 		const outputText = result.output
 			.filter(
 				(block): block is { type: "text"; text: string } =>
@@ -450,6 +561,12 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 			outputText,
 			structured: result.structured,
 		};
+	}
+
+	canContinueSubagent(config: SubagentConfig): boolean {
+		const provider = this.ctx.subagents.getProvider(config.provider ?? "spawn");
+		// Only providers with a continuable preparation accept a reserved child id.
+		return provider !== undefined && provider.prepareContinuable !== undefined;
 	}
 
 	async validateSubagentRoute(
@@ -572,12 +689,7 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 	}
 
 	resolveOutputPath(filePath: string, base: FileOutputBase): string {
-		const cwd = this.agent.session.header.cwd;
-		if (!cwd) {
-			throw new Error(
-				"Session working directory (agent.session.header.cwd) is missing",
-			);
-		}
+		const cwd = this.ctx.workingDirectory.get(this.agent.session);
 		if (base === "workspace") {
 			return path.resolve(cwd, filePath);
 		}
@@ -602,12 +714,7 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 	}
 
 	async ensureScratchDirectory(): Promise<string> {
-		const cwd = this.agent.session.header.cwd;
-		if (!cwd) {
-			throw new Error(
-				"Session working directory (agent.session.header.cwd) is missing",
-			);
-		}
+		const cwd = this.ctx.workingDirectory.get(this.agent.session);
 		const baseScratchDir = path.resolve(cwd, ".agents/scratch");
 		let baseExists = false;
 		try {

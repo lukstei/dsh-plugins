@@ -1,5 +1,61 @@
 # Changelog
 
+## v0.2.3-alpha.4.1 - 2026-12-09
+
+- **General**
+  - Breaking: the plugins now target DSH `0.2.3-alpha.4`. Upgrade DSH and the plugins together.
+  - Breaking: `@lukstei/dsh-client-split-view` is replaced by `@lukstei/dsh-client-session-tabs`. Remove the old plugin and install the new one. There are no side-by-side panes any more.
+  - Breaking: `@lukstei/dsh-client-pwa` is removed without a replacement. Installing DSH as a web app relies on DSH's built-in PWA support. Its login through a trusted reverse proxy (header and IP checks) is gone.
+  - Breaking: `@lukstei/dsh-debug` is no longer published.
+  - DSH requires Node 24.22.3 or a newer 24.x, or Node 26.13.1 or newer. The install guide says so.
+- **@lukstei/dsh-client-session-tabs** (new, replaces `dsh-client-split-view`)
+  - Shows one session at full width with a toolbar above it holding the session title, a subagent menu and other plugins' actions.
+  - Files, images, related sessions and reviews open as windows stacked over the session. Each window has its own title bar, and `Esc` closes the top one. Windows are kept per session.
+  - The toolbar shows a background-jobs pill with a menu of live and finished jobs.
+  - A session you open by hand keeps a row in the Kanban sidebar with a close button.
+  - **Back to sessions** returns from the native view.
+- **@lukstei/dsh-client-hint-quote** (new)
+  - Press `F3` to label every sentence of the agent's replies on screen, and every line of file previews and review diffs. Typing a label quotes it into the composer. `Tab` switches between sentence and paragraph targets.
+  - Selecting agent text shows a Quote button. Quotes from files and diffs carry the path and line numbers.
+- **@lukstei/dsh-client-kanban**
+  - Works with the session workspace: sidebar clicks open a session at full width, and the toolbar shows its status dot.
+  - Sessions in the sidebar are ordered by the start of their newest turn, so a running session no longer jumps around. Workspaces follow the order of the normal sidebar.
+  - A session you opened by hand stays listed with a close button. Marking a session Done or On Hold closes it and shows the next listed one.
+  - New **Scratch files** button in the session toolbar. It lists the scratch files of the shown session and of the sessions it was handed off from, and opens a file as a window.
+  - The link icon also appears after the session title. A session link opens in a window over the session.
+  - Search covers only your prompts and the agent's replies. Matching messages are listed under the focused result, and clicking one scrolls the preview to it and highlights the searched words. The search and the focused result are kept when you come back to the board.
+  - The Done lane shows its 30 topmost cards, with a `Showing 30 of N` note, so a long Done history stays fast.
+  - Sessions that lost their status after an update are filled in once, so they reappear on the board.
+  - The transition dropdown lists only lane moves. A held To Do card dropped on Active comes off hold without sending a prompt.
+  - New Session uses the first workspace instead of the most recently used one when no workspace is selected.
+- **@lukstei/dsh-client-review-git**
+  - The agent posts one review card per commit. The card shows the commit message and branch, copies either one on click, and opens that commit with its branch's commits still in the **Commit** menu.
+  - Reviews open as windows over the session, and the toolbar has a **Show git review** button.
+  - Diffs are numbered with the file's own lines. Quoted lines carry the file's line numbers.
+  - When GitButler is detected, its internal refs and the target branch are hidden from the branch list. No branch name is hardcoded.
+  - Hardening: git calls ignore repository-configured fsmonitor, hooks, pager and external protocols, and the unstaged view compares file contents without running repository-configured filters. A file that a clean filter or `autocrlf` would normalise can show as changed.
+- **@lukstei/dsh-session-handoff**
+  - The new session opens in place of the old one, and your unsent composer text moves over.
+  - The new session is numbered like a fork (`Fix search` becomes `Fix search (1)`) and the old one keeps its title. New config field `titleMaxBytes` (default 80) sets the title size limit.
+  - An up-arrow button before the new session's title opens the session it was handed off from, as a window.
+  - Git review cards of the old session appear again in the new one, and the brief lists the commits that were presented.
+  - If a handoff fails after the new session was created, that session is archived and your current session is unchanged.
+- **@lukstei/dsh-yaml-workflow**
+  - A failed step now pauses the workflow instead of continuing. Failures are a prompt turn that ends in an error, hits the output limit or is blocked, a subagent that ends with an error, a token limit or a refusal, and declared outputs that are still missing after the retries.
+  - The composer button reads **Retry** after a failure. `/wf-resume` retries the failed step, and finished steps and finished subagents are kept. A failed subagent continues in its own session when its provider allows it.
+  - Discarding a run clears its failure and the Retry button.
+  - New config `modelShortcuts` maps short names to `<llmProvider>/<model>[:thinking]`, so a step can write `subagent: "fast"`.
+  - Subagents are told not to send interim messages. Their final reply is the result.
+- **@lukstei/dsh-client-notify**
+  - The app badge counts sessions whose last turn finished in the last 30 minutes.
+  - The service worker script is served without login.
+- **@lukstei/dsh-client-favicon**
+  - The favicon badge follows the session status service of DSH.
+- **@lukstei/dsh-schedule-script**
+  - The scheduling tools appear from the model step after the skill loads, not only on the next turn.
+- **@lukstei/util-review-ui**
+  - Quotes from Markdown, code and diff views now carry the path and the file's line numbers, and paths inside the session folder are shown relative to it.
+
 ## v0.2.2-rc.5.21 - 2026-12-05
 
 - **@lukstei/dsh-client-kanban**

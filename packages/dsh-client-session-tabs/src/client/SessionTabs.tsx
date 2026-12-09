@@ -1,0 +1,1168 @@
+/**
+ * Purpose: Render the workspace toolbar and the one shown session with its overlay windows.
+ * Contract:
+ * - Inputs: PropsRuntime, PropsRenderSlots, and PropsRenderFactories from the DSH slots system.
+ * - Outputs: Toolbar row (session title, actions), the overlay stack and the conversation.
+ * - Errors: Never throws; renders nothing while no session is shown.
+ */
+import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/client";
+import type {
+	WorkspaceFileBytes,
+	WorkspaceFileText,
+} from "@deepseek-ai/dsh-api-workspace-files/types";
+import type {
+	ConversationViewsProps,
+	InputActions,
+	WorkspaceSelectedHandler,
+} from "@deepseek-ai/dsh-client-ui-conversation/client";
+import type {
+	MarkdownLabels,
+	TagTone,
+} from "@deepseek-ai/dsh-client-ui-primitives";
+import {
+	Button,
+	CodeBlock,
+	IconCheckOutlineRegular,
+	IconChevronLeftOutlineRegular,
+	IconCloseOutlineRegular,
+	IconCopyOutlineRegular,
+	isBehindModal,
+	languageForPath,
+	MarkdownDelegateProvider,
+	MarkdownText,
+	observeComposition,
+	PathLabel,
+	Tag,
+	Tooltip,
+	useClipboardCopy,
+} from "@deepseek-ai/dsh-client-ui-primitives";
+import type {
+	PropsRenderFactories,
+	PropsRenderSlots,
+	PropsRuntime,
+} from "@deepseek-ai/dsh-client-ui-slots";
+import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import type {
+	RemoteDecoded,
+	RemoteResult,
+} from "@deepseek-ai/dsh-typert-protocol";
+import {
+	isAbsoluteWorkspacePath,
+	pathPartsOf,
+	resolveWorkspacePath,
+	sessionFileAddress,
+} from "@deepseek-ai/dsh-util-workspace-path";
+import {
+	createContext,
+	useContext,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
+import { imageMimeTypeOf, previewKindOf } from "./file-preview.ts";
+import "./contract.ts";
+import { QuoteSource } from "@lukstei/util-review-ui/client/QuoteSource.tsx";
+import { ToolbarStatus } from "./SessionTitle.tsx";
+import { sessionTabsStore, type TabOverlay } from "./session-tabs-store.ts";
+
+/** Resolve a Markdown file link against the active overlay document's directory. */
+export function resolveOverlayFilePath(
+	baseDocumentPath: string,
+	targetPath: string,
+): string {
+	if (isAbsoluteWorkspacePath(targetPath)) return targetPath;
+	const raw = `${pathPartsOf(baseDocumentPath).directory}${targetPath}`.replace(
+		/\\/g,
+		"/",
+	);
+	let prefix = "";
+	let rest = raw;
+	const uncMatch = /^(\/\/[^/]+\/[^/]+)(?:\/(.*))?$/.exec(raw);
+	if (uncMatch !== null) {
+		prefix = `${uncMatch[1]}/`;
+		rest = uncMatch[2] ?? "";
+	} else if (/^[A-Za-z]:\//.test(raw)) {
+		prefix = raw.slice(0, 3);
+		rest = raw.slice(3);
+	} else if (raw.startsWith("/")) {
+		prefix = "/";
+		rest = raw.slice(1);
+	}
+	const resolved: string[] = [];
+	for (const segment of rest.split("/")) {
+		if (segment === "" || segment === ".") continue;
+		if (segment === "..") {
+			if (resolved.length > 0 && resolved[resolved.length - 1] !== "..") {
+				resolved.pop();
+			} else if (prefix === "") {
+				resolved.push("..");
+			}
+			continue;
+		}
+		resolved.push(segment);
+	}
+	return `${prefix}${resolved.join("/")}`;
+}
+
+/** English chrome for Markdown rendered inside a pane. */
+const MARKDOWN_LABELS: MarkdownLabels = {
+	code: {
+		copyLabel: "Copy",
+		copiedLabel: "Copied",
+		toolbarLabels: {
+			codeLabel: "Code",
+			wrapLabel: "Wrap",
+			unwrapLabel: "Unwrap",
+		},
+	},
+	footnotes: "Footnotes",
+};
+
+/** Host services a pane needs, supplied by the plugin's inject face. */
+export interface SessionPaneServices {
+	openWorkspace: WorkspaceSelectedHandler;
+}
+
+/** Host services the overlay occupants need, supplied by the plugin's inject face. */
+export interface TabOverlayServices extends SessionPaneServices {
+	readFile: (
+		sessionId: SessionId,
+		path: string,
+		offset: number,
+		signal: AbortSignal,
+	) => Promise<RemoteResult<WorkspaceFileText>>;
+	readBytes: (
+		sessionId: SessionId,
+		path: string,
+		signal: AbortSignal,
+	) => Promise<RemoteResult<RemoteDecoded<WorkspaceFileBytes>>>;
+	openInSidebar: (hostId: SessionId, address: string) => void;
+}
+
+type PaneHooks = Pick<
+	PropsRuntime<"sessionTabs.pane">,
+	"useSession" | "useConversation" | "useSessions"
+>;
+
+function usePanePhase(
+	sessionId: SessionId,
+	{ useSession, useConversation, useSessions }: PaneHooks,
+): { phase: "settling" | "hero" | "active"; hero: boolean } {
+	const session = useSession((value) => value);
+	const conversation = useConversation((value) => value);
+	// smell: conversation phase duplicated because client bundle cannot require non-platform plugin @deepseek-ai/dsh-client-ui-conversation; upgrade when harness exports conversationPhase in platform runtime
+	const active =
+		conversation.activeTargets.size > 0 ||
+		(!session.blank && !session.awaitingFirstTurn) ||
+		session.running;
+	const shellPhase = active
+		? "active"
+		: session.promptAttempted
+			? "engaging"
+			: "blank";
+	const summaryBlank = useSessions((state) => state.byId[sessionId]?.blank);
+	const settling =
+		shellPhase === "blank" &&
+		session.openState === "loading" &&
+		summaryBlank !== true;
+	const hero =
+		shellPhase === "blank" &&
+		(session.openState === "open" || summaryBlank === true);
+	return { phase: settling ? "settling" : hero ? "hero" : "active", hero };
+}
+
+type FilePageState =
+	| {
+			status: "markdown";
+			address: string;
+			text: string;
+			nextOffset: number | undefined;
+			/** Why the last "Load more" failed; `nextOffset` stays so it can be retried. */
+			moreError?: string;
+	  }
+	| {
+			status: "text";
+			address: string;
+			text: string;
+			nextOffset: number | undefined;
+			/** Why the last "Load more" failed; `nextOffset` stays so it can be retried. */
+			moreError?: string;
+	  };
+
+type FileViewState =
+	| { status: "loading" }
+	| FilePageState
+	| { status: "image"; url: string }
+	| { status: "failed"; message: string };
+
+/** Copies a file overlay's text; disabled until every page has loaded. */
+function CopyContentsButton({ contents }: { contents: string | undefined }) {
+	const { copied, onCopy } = useClipboardCopy(contents ?? "");
+	const label =
+		contents === undefined
+			? "Loading full file…"
+			: copied
+				? "Copied!"
+				: "Copy contents";
+	return (
+		<Tooltip label={label} portal>
+			<button
+				type="button"
+				className="dsh-tabs-overlay-icon-btn"
+				aria-label="Copy contents"
+				disabled={contents === undefined}
+				onClick={(event) => {
+					event.stopPropagation();
+					onCopy();
+				}}
+			>
+				{copied ? (
+					<IconCheckOutlineRegular size={14} />
+				) : (
+					<IconCopyOutlineRegular size={14} />
+				)}
+			</button>
+		</Tooltip>
+	);
+}
+
+/**
+ * Copies the path a file window shows. It leads the path rather than following it, so the trailing
+ * copy icon keeps meaning "the file's text"; the tooltip repeats no path the row already shows.
+ */
+function CopyPathButton({ path }: { path: string }) {
+	const { copied, onCopy } = useClipboardCopy(path);
+	return (
+		<Tooltip label={copied ? "Copied!" : "Copy path"} portal>
+			<button
+				type="button"
+				className="dsh-tabs-overlay-icon-btn"
+				data-file-path-copy
+				data-copied={copied ? "true" : undefined}
+				aria-label={copied ? "Copied path" : "Copy path"}
+				onClick={(event) => {
+					event.stopPropagation();
+					onCopy();
+				}}
+			>
+				{copied ? (
+					<IconCheckOutlineRegular size={14} />
+				) : (
+					<IconCopyOutlineRegular size={14} />
+				)}
+			</button>
+		</Tooltip>
+	);
+}
+
+const LINKED_LINE_CLASS = "dsh-tabs-linked-line";
+const MAX_LINKED_RANGE_AUTOLOAD_LINES = 200;
+
+/** Mark the 1-based line (or inclusive range) inside a CodeBlock container and return the first line element. */
+export function syncLinkedLineHighlight(
+	container:
+		| { querySelectorAll(selector: string): ArrayLike<Element> }
+		| null
+		| undefined,
+	line: number | undefined,
+	endLine?: number,
+): Element | undefined {
+	if (container === null || container === undefined) return undefined;
+	const rows = container.querySelectorAll("pre .line");
+	const hasTarget =
+		line !== undefined && Number.isSafeInteger(line) && line >= 1;
+	const start = hasTarget ? line - 1 : -1;
+	const end =
+		hasTarget &&
+		endLine !== undefined &&
+		Number.isSafeInteger(endLine) &&
+		endLine >= line
+			? endLine - 1
+			: start;
+	for (let i = 0; i < rows.length; i += 1) {
+		const row = rows[i];
+		const shouldHighlight = hasTarget && i >= start && i <= end;
+		const highlighted = row.classList.contains(LINKED_LINE_CLASS);
+		if (shouldHighlight && !highlighted) {
+			row.classList.add(LINKED_LINE_CLASS);
+		} else if (!shouldHighlight && highlighted) {
+			row.classList.remove(LINKED_LINE_CLASS);
+		}
+	}
+	return hasTarget ? rows[start] : undefined;
+}
+
+/** Inline Markdown/text/image preview for one addressed file; other formats fall back to the Sidebar. */
+function FileOverlay({
+	hostSessionId,
+	overlay,
+	readFile,
+	readBytes,
+	openInSidebar,
+	inputActions,
+	useSessions,
+}: Pick<TabOverlayServices, "readFile" | "readBytes" | "openInSidebar"> & {
+	useSessions: PaneHooks["useSessions"];
+	hostSessionId: SessionId;
+	overlay: Extract<TabOverlay, { kind: "file" }>;
+	inputActions?: Pick<
+		InputActions,
+		"insertQuote" | "insertText" | "captureInsertion" | "persistDraft"
+	>;
+}) {
+	const { path, ownerSessionId } = overlay;
+	const kind = previewKindOf(path);
+	const rendered = kind === "markdown" && overlay.source !== true;
+	const [state, setState] = useState<FileViewState>({ status: "loading" });
+	const [loadingMore, setLoadingMore] = useState(false);
+	const controllerRef = useRef<AbortController | null>(null);
+	const objectUrlRef = useRef<string | undefined>(undefined);
+	const ownerCwd = useSessions((state) => state.byId[ownerSessionId]?.cwd);
+	const hostCwd = useSessions((state) => state.byId[hostSessionId]?.cwd);
+	const quotePath = resolveWorkspacePath(
+		ownerCwd,
+		overlay.fullPath ?? overlay.path,
+	);
+	const codeContentRef = useRef<HTMLDivElement>(null);
+	const scrolledTargetRef = useRef<string | undefined>(undefined);
+	const loadMoreRef = useRef<() => Promise<void>>(async () => {});
+	const fullText =
+		(state.status === "markdown" || state.status === "text") &&
+		state.address === overlay.address &&
+		state.nextOffset === undefined
+			? state.text
+			: undefined;
+	useEffect(() => {
+		if (fullText !== undefined) {
+			sessionTabsStore.updateFileOverlayContents(
+				hostSessionId,
+				overlay.address,
+				fullText,
+			);
+		}
+	}, [fullText, hostSessionId, overlay]);
+
+	const baseDocumentPath = overlay.fullPath ?? overlay.path;
+	const handleOpenMarkdownFile = useMemo(
+		() =>
+			(targetPath: string, options?: { line?: number; endLine?: number }) => {
+				const resolvedPath = resolveOverlayFilePath(
+					baseDocumentPath,
+					targetPath,
+				);
+				sessionTabsStore.open(hostSessionId, {
+					kind: "file",
+					address: sessionFileAddress(overlay.ownerSessionId, resolvedPath),
+					ownerSessionId: overlay.ownerSessionId,
+					path: resolvedPath,
+					line: options?.line,
+					endLine: options?.endLine,
+				});
+			},
+		[hostSessionId, overlay.ownerSessionId, baseDocumentPath],
+	);
+
+	const targetEnd =
+		overlay.line !== undefined
+			? Math.max(overlay.line, overlay.endLine ?? overlay.line)
+			: undefined;
+	const targetKey =
+		overlay.line !== undefined
+			? `${overlay.address}:${overlay.line}:${targetEnd}`
+			: undefined;
+	useEffect(() => {
+		const container = codeContentRef.current;
+		const targetLine = overlay.line;
+		// The code view also shows a Markdown file's source while its rendered form is hidden
+		const codeShown =
+			state.status === "text" || (state.status === "markdown" && !rendered);
+		if (
+			targetKey === undefined ||
+			!codeShown ||
+			state.address !== overlay.address ||
+			targetLine === undefined
+		) {
+			if (targetKey === undefined || rendered) {
+				scrolledTargetRef.current = undefined;
+			}
+			syncLinkedLineHighlight(container, undefined);
+			return;
+		}
+		// edge case: cap auto-paging for large #L ranges so jumping to a deep anchor stays responsive
+		const loadUntilLine =
+			overlay.endLine !== undefined
+				? Math.min(
+						overlay.endLine,
+						targetLine + MAX_LINKED_RANGE_AUTOLOAD_LINES,
+					)
+				: targetLine;
+		const row = syncLinkedLineHighlight(container, targetLine, overlay.endLine);
+		if (
+			state.nextOffset !== undefined &&
+			loadUntilLine >= state.nextOffset &&
+			state.moreError === undefined
+		) {
+			if (!loadingMore) {
+				void loadMoreRef.current();
+			}
+		}
+		if (
+			row !== undefined &&
+			scrolledTargetRef.current !== targetKey &&
+			(state.nextOffset === undefined || targetLine < state.nextOffset)
+		) {
+			row.scrollIntoView({ block: "center" });
+			scrolledTargetRef.current = targetKey;
+		}
+		if (container === null || typeof MutationObserver === "undefined") {
+			return;
+		}
+		const observer = new MutationObserver(() => {
+			const updatedRow = syncLinkedLineHighlight(
+				container,
+				targetLine,
+				overlay.endLine,
+			);
+			if (
+				updatedRow !== undefined &&
+				scrolledTargetRef.current !== targetKey &&
+				(state.nextOffset === undefined || targetLine < state.nextOffset)
+			) {
+				updatedRow.scrollIntoView({ block: "center" });
+				scrolledTargetRef.current = targetKey;
+			}
+		});
+		observer.observe(container, { childList: true, subtree: true });
+		return () => {
+			observer.disconnect();
+		};
+	}, [
+		targetKey,
+		overlay.address,
+		overlay.line,
+		overlay.endLine,
+		state,
+		loadingMore,
+		rendered,
+	]);
+
+	useEffect(() => {
+		const controller = new AbortController();
+		controllerRef.current = controller;
+		setState({ status: "loading" });
+		setLoadingMore(false);
+		const load = async () => {
+			if (kind === "image") {
+				const mime = imageMimeTypeOf(path);
+				if (mime === undefined) {
+					setState({ status: "failed", message: "Unsupported preview" });
+					return;
+				}
+				const bytes = await readBytes(ownerSessionId, path, controller.signal);
+				if (controller.signal.aborted) return;
+				if (!bytes.ok) {
+					setState({ status: "failed", message: bytes.error.message });
+					return;
+				}
+				if (bytes.value.absolutePath) {
+					sessionTabsStore.updateFileOverlayFullPath(
+						hostSessionId,
+						overlay.address,
+						bytes.value.absolutePath,
+					);
+				}
+				const objectUrl = URL.createObjectURL(
+					new Blob([bytes.value.data], { type: mime }),
+				);
+				objectUrlRef.current = objectUrl;
+				setState({ status: "image", url: objectUrl });
+				return;
+			}
+			const page = await readFile(ownerSessionId, path, 1, controller.signal);
+			if (controller.signal.aborted) return;
+			if (!page.ok) {
+				setState({ status: "failed", message: page.error.message });
+				return;
+			}
+			if (page.value.absolutePath) {
+				sessionTabsStore.updateFileOverlayFullPath(
+					hostSessionId,
+					overlay.address,
+					page.value.absolutePath,
+				);
+			}
+			setState({
+				status: kind,
+				address: overlay.address,
+				text: page.value.text,
+				nextOffset:
+					page.value.eof || page.value.lines === 0
+						? undefined
+						: page.value.offset + page.value.lines,
+			});
+		};
+		void load();
+		return () => {
+			controller.abort();
+			if (controllerRef.current === controller) controllerRef.current = null;
+			if (objectUrlRef.current !== undefined) {
+				URL.revokeObjectURL(objectUrlRef.current);
+				objectUrlRef.current = undefined;
+			}
+		};
+	}, [
+		kind,
+		path,
+		ownerSessionId,
+		hostSessionId,
+		readFile,
+		readBytes,
+		overlay.address,
+	]);
+
+	const loadMore = async () => {
+		if (loadingMore) return;
+		if (state.status !== "text" && state.status !== "markdown") return;
+		const nextOffset = state.nextOffset;
+		const controller = controllerRef.current;
+		if (
+			nextOffset === undefined ||
+			controller === null ||
+			controller.signal.aborted
+		) {
+			return;
+		}
+		setLoadingMore(true);
+		setState((previous) =>
+			previous.status === "text" || previous.status === "markdown"
+				? { ...previous, moreError: undefined }
+				: previous,
+		);
+		const page = await readFile(
+			ownerSessionId,
+			path,
+			nextOffset,
+			controller.signal,
+		);
+		if (controller.signal.aborted) return;
+		setLoadingMore(false);
+		if (!page.ok) {
+			setState((previous) =>
+				previous.status === "text" || previous.status === "markdown"
+					? { ...previous, moreError: page.error.message }
+					: previous,
+			);
+			return;
+		}
+		setState((previous) =>
+			previous.status === "text" || previous.status === "markdown"
+				? {
+						...previous,
+						text: `${previous.text}\n${page.value.text}`,
+						nextOffset:
+							page.value.eof || page.value.lines === 0
+								? undefined
+								: page.value.offset + page.value.lines,
+					}
+				: previous,
+		);
+	};
+	loadMoreRef.current = loadMore;
+
+	if (state.status === "loading") {
+		return <p className="dsh-tabs-file-note">Loading…</p>;
+	}
+	if (state.status === "failed") {
+		return (
+			<div className="dsh-tabs-file-note">
+				<p>{state.message}</p>
+				<button
+					type="button"
+					className="dsh-tabs-btn"
+					onClick={() => openInSidebar(hostSessionId, overlay.address)}
+				>
+					Open in sidebar
+				</button>
+			</div>
+		);
+	}
+	if (state.status === "image") {
+		return (
+			<div className="dsh-tabs-file dsh-tabs-file-media">
+				<img
+					className="dsh-tabs-file-image"
+					src={state.url}
+					alt={overlay.title}
+				/>
+			</div>
+		);
+	}
+	const truncated = state.nextOffset !== undefined;
+	return (
+		<div className="dsh-tabs-file">
+			{state.status === "markdown" && rendered ? (
+				<QuoteSource
+					className="dsh-tabs-file-markdown"
+					kind="markdown"
+					path={quotePath}
+					cwd={hostCwd}
+					inputActions={inputActions}
+				>
+					<MarkdownDelegateProvider openFile={handleOpenMarkdownFile}>
+						<MarkdownText text={state.text} labels={MARKDOWN_LABELS} />
+					</MarkdownDelegateProvider>
+				</QuoteSource>
+			) : (
+				<QuoteSource
+					className="dsh-tabs-file-code"
+					kind="code"
+					path={quotePath}
+					cwd={hostCwd}
+					inputActions={inputActions}
+				>
+					<CodeBlock
+						code={state.text}
+						lang={languageForPath(path)}
+						lineNumbers
+						streaming={truncated}
+						contentRef={codeContentRef}
+						copyLabel={MARKDOWN_LABELS.code.copyLabel}
+						copiedLabel={MARKDOWN_LABELS.code.copiedLabel}
+						toolbarLabels={MARKDOWN_LABELS.code.toolbarLabels}
+					/>
+				</QuoteSource>
+			)}
+			{truncated && (
+				<p className="dsh-tabs-file-note">
+					{loadingMore
+						? "Loading…"
+						: (state.moreError ?? "Showing the first page only.")}{" "}
+					<button
+						type="button"
+						className="dsh-tabs-btn"
+						disabled={loadingMore}
+						onClick={() => {
+							void loadMore();
+						}}
+					>
+						Load more
+					</button>{" "}
+					<button
+						type="button"
+						className="dsh-tabs-btn"
+						onClick={() => openInSidebar(hostSessionId, overlay.address)}
+					>
+						Open in sidebar
+					</button>
+				</p>
+			)}
+		</div>
+	);
+}
+
+function SessionOverlay({
+	sessionId,
+	useSession,
+	useConversation,
+	useSessions,
+	renderFactorySlot,
+	openWorkspace,
+}: SessionPaneServices & {
+	sessionId: SessionId;
+	useSession: PaneHooks["useSession"];
+	useConversation: PaneHooks["useConversation"];
+	useSessions: PaneHooks["useSessions"];
+	renderFactorySlot: PropsRenderFactories["renderFactorySlot"];
+}) {
+	const { phase, hero } = usePanePhase(sessionId, {
+		useSession,
+		useConversation,
+		useSessions,
+	});
+	return renderFactorySlot("conversation.content", {
+		variant: "embedded",
+		phase,
+		hero,
+		onWorkspaceSelected: openWorkspace,
+	});
+}
+
+/** Occupant of `sessionTabs.overlay`: renders whichever overlay covers the host pane. */
+export function TabOverlayContent({
+	hostSessionId,
+	sessionId,
+	useSession,
+	useConversation,
+	useSessions,
+	renderFactorySlot,
+	readFile,
+	readBytes,
+	openInSidebar,
+	openWorkspace,
+	inputActions,
+}: PropsRuntime<"sessionTabs.overlay"> &
+	PropsRenderFactories &
+	TabOverlayServices) {
+	const state = useSyncExternalStore(
+		sessionTabsStore.subscribe,
+		sessionTabsStore.getSnapshot,
+	);
+	const overlay = state.overlays.get(hostSessionId);
+
+	if (overlay === undefined) return null;
+	if (overlay.kind === "session") {
+		return (
+			<SessionOverlay
+				sessionId={sessionId}
+				useSession={useSession}
+				useConversation={useConversation}
+				useSessions={useSessions}
+				renderFactorySlot={renderFactorySlot}
+				openWorkspace={openWorkspace}
+			/>
+		);
+	}
+	if (overlay.kind === "slot") {
+		return renderFactorySlot(overlay.slotName, overlay.props);
+	}
+	if (overlay.kind === "file") {
+		return (
+			<FileOverlay
+				key={overlay.address}
+				hostSessionId={hostSessionId}
+				overlay={overlay}
+				readFile={readFile}
+				readBytes={readBytes}
+				openInSidebar={openInSidebar}
+				inputActions={inputActions}
+				useSessions={useSessions}
+			/>
+		);
+	}
+	return null;
+}
+
+/** @internal */
+export interface TabOverlayHostContextValue {
+	sessionId: SessionId;
+	renderSlot: PropsRenderSlots<"sessionTabs.overlay">["renderSlot"];
+}
+
+/** @internal */
+export const TabOverlayHostContext =
+	createContext<TabOverlayHostContextValue | null>(null);
+
+/** @internal */
+/**
+ * View id that matches no `conversation.view` registration: mounts the session
+ * body with its draft binder but without a transcript to own the pane scrollport.
+ */
+const DRAFT_ONLY_VIEW = "session-tabs:draft-only";
+
+/** @internal */
+export function TabOverlayConversationView({
+	renderSlot,
+}: Pick<ConversationViewsProps, "renderSlot">) {
+	const host = useContext(TabOverlayHostContext);
+	if (host === null) return null;
+	return (
+		<>
+			{/*
+			 * The session body owns the only input-draft persistence binding
+			 * (bindDraftPersistence), so a window that replaces it stops persisting
+			 * every keystroke. Keep the body mounted underneath, hidden, so the
+			 * draft keeps reaching storage while the window covers the transcript.
+			 * The view id renders no view: a mounted chat attaches to this pane's
+			 * shared scrollport and drives its scroll position.
+			 */}
+			<div hidden>
+				{renderSlot("conversation.session", { view: DRAFT_ONLY_VIEW })}
+			</div>
+			<div className="dsh-tabs-overlay-view">
+				{host.renderSlot("sessionTabs.overlay", {
+					hostSessionId: host.sessionId,
+				})}
+			</div>
+		</>
+	);
+}
+
+const OVERLAY_CONVERSATION_OPTIONS = {
+	slots: {
+		views: TabOverlayConversationView,
+	},
+} as const;
+
+/**
+ * Purpose: Session-scoped occupant of one column; the selected column also renders the toolbar.
+ * Contract:
+ * - Inputs: Standard session props, renderSlot/renderFactorySlot, and SessionProvider.
+ * - Outputs: Embedded conversation content or the pane overlay with its title rows.
+ */
+function resolveOverlayChrome(
+	overlay: TabOverlay,
+	targetSession: SessionSummary | undefined,
+): {
+	kind: "subagent" | "session" | "file" | "slot";
+	badgeLabel: string;
+	badgeTone: TagTone;
+	title: string;
+} {
+	if (overlay.kind === "session") {
+		const isSubagent =
+			targetSession !== undefined && targetSession.origin === "subagent";
+		return {
+			kind: isSubagent ? "subagent" : "session",
+			badgeLabel: isSubagent ? "Subagent" : "Session",
+			// warning for both: any window holding another session can be prompted by mistake
+			badgeTone: "warning",
+			title: overlay.title,
+		};
+	}
+	if (overlay.kind === "file") {
+		return {
+			kind: "file",
+			badgeLabel: "File",
+			// the classification blue: a content window, same chip as a review's custom badge
+			badgeTone: "info",
+			title: overlay.title,
+		};
+	}
+	const badgeLabel = overlay.badge !== undefined ? overlay.badge.trim() : "";
+	const hasCustomBadge = badgeLabel.length > 0;
+	return {
+		kind: "slot",
+		badgeLabel: hasCustomBadge ? badgeLabel : "Overlay",
+		badgeTone: hasCustomBadge ? "info" : "neutral",
+		title: overlay.title,
+	};
+}
+
+const NO_WINDOWS: readonly TabOverlay[] = [];
+
+function isSummariesEqual(
+	a: readonly (SessionSummary | undefined)[],
+	b: readonly (SessionSummary | undefined)[],
+): boolean {
+	return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+export function SessionPaneContent({
+	sessionId,
+	useSession,
+	useInput,
+	useConversation,
+	useSessions,
+	renderSlot,
+	renderFactorySlot,
+	SessionProvider,
+	openWorkspace,
+}: PropsRuntime<"sessionTabs.pane"> &
+	SessionPaneServices &
+	PropsRenderFactories &
+	PropsRenderSlots<"sessionTabs.overlay">) {
+	const overlayHostValue = useMemo<TabOverlayHostContextValue>(
+		() => ({ sessionId, renderSlot }),
+		[sessionId, renderSlot],
+	);
+	const state = useSyncExternalStore(
+		sessionTabsStore.subscribe,
+		sessionTabsStore.getSnapshot,
+	);
+	const overlay = state.overlays.get(sessionId);
+	const rawStack = state.overlayStacks.get(sessionId);
+	const stack = rawStack !== undefined ? rawStack : NO_WINDOWS;
+
+	const inputPhase = useInput((s) => s.phase);
+	const prevPhaseRef = useRef(inputPhase);
+	const pendingCount = useSession((s) => s.pendingSubmissions.length);
+	const prevPendingRef = useRef(pendingCount);
+
+	useEffect(() => {
+		const isSubmitting =
+			(prevPhaseRef.current === "plain" ||
+				prevPhaseRef.current === "claimed") &&
+			(inputPhase === "sending" ||
+				inputPhase === "submitting" ||
+				inputPhase === "adjudicating");
+		const pendingIncreased = pendingCount > prevPendingRef.current;
+		const isReviewOverlay =
+			overlay !== undefined &&
+			(overlay.kind === "slot" || overlay.kind === "file");
+
+		if ((isSubmitting || pendingIncreased) && isReviewOverlay) {
+			sessionTabsStore.closeOverlay(sessionId, 0);
+		}
+		prevPhaseRef.current = inputPhase;
+		prevPendingRef.current = pendingCount;
+	}, [inputPhase, pendingCount, overlay, sessionId]);
+
+	const { phase, hero } = usePanePhase(sessionId, {
+		useSession,
+		useConversation,
+		useSessions,
+	});
+
+	const currentSummary = useSessions((s) => s.byId[sessionId]);
+	// one entry per window, so a chat window's badge can tell a subagent from a session
+	const windowSummaries = useSessions(
+		(s) =>
+			stack.map((entry) =>
+				entry.kind === "session"
+					? s.byId[
+							typeof entry.target === "string"
+								? entry.target
+								: entry.target.childSessionId
+						]
+					: undefined,
+			),
+		isSummariesEqual,
+	);
+	const windows = stack.map((entry, index) => ({
+		entry,
+		chrome: resolveOverlayChrome(entry, windowSummaries[index]),
+	}));
+	const overlayChrome = windows.at(-1)?.chrome;
+	const isWarnPane =
+		(currentSummary !== undefined && currentSummary.origin === "subagent") ||
+		(overlayChrome !== undefined && overlayChrome.badgeTone === "warning");
+
+	const paneRef = useRef<HTMLDivElement>(null);
+	/** Set by a keyboard close, which removes the element that had focus. */
+	const refocusRef = useRef(false);
+
+	useEffect(() => {
+		if (overlay === undefined) return;
+		const composition = observeComposition(document);
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.defaultPrevented) return;
+			if (composition.guards(event) || event.repeat) return;
+			if (sessionTabsStore.getSnapshot().selectedId !== sessionId) return;
+			// the dialog in front owns this Escape
+			if (isBehindModal(paneRef.current)) return;
+			// keeps the host from counting this press towards its "Esc Esc" stop
+			event.preventDefault();
+			refocusRef.current = true;
+			sessionTabsStore.closeOverlay(sessionId);
+		};
+		document.addEventListener("keydown", onKeyDown);
+		return () => {
+			document.removeEventListener("keydown", onKeyDown);
+			composition.dispose();
+		};
+	}, [overlay, sessionId]);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs after a window leaves the stack
+	useEffect(() => {
+		const pane = paneRef.current;
+		if (!refocusRef.current || pane === null) return;
+		refocusRef.current = false;
+		// leave focus alone unless the close took its element away
+		const active = document.activeElement;
+		if (active !== document.body && active?.isConnected) return;
+		const next =
+			[...pane.querySelectorAll<HTMLElement>(".dsh-tabs-overlay-close")].at(
+				-1,
+			) ?? pane.querySelector<HTMLElement>("[data-composer-input]");
+		next?.focus();
+	}, [stack]);
+
+	return (
+		<div
+			ref={paneRef}
+			className={`dsh-tabs-pane-wrapper ${isWarnPane ? "is-warn" : ""} ${overlay !== undefined ? "has-overlay" : ""}`}
+			data-overlay-kind={
+				overlayChrome !== undefined ? overlayChrome.kind : undefined
+			}
+		>
+			{windows.map(({ entry, chrome }, index) => {
+				const isTop = index === windows.length - 1;
+				const closeHint = isTop ? "Close" : "Close with the windows above";
+				return (
+					<div
+						// biome-ignore lint/suspicious/noArrayIndexKey: a stack position is the window's identity
+						key={index}
+						className="dsh-tabs-overlay-tab"
+						data-kind={chrome.kind}
+					>
+						<Tag tone={chrome.badgeTone} className="dsh-tabs-overlay-badge">
+							{chrome.badgeLabel}
+						</Tag>
+						{entry.kind === "file" && (
+							<CopyPathButton path={entry.fullPath ?? entry.path} />
+						)}
+						{entry.kind === "file" ? (
+							<PathLabel
+								path={entry.fullPath ?? entry.path}
+								className="dsh-tabs-overlay-tab-path dsh-pin"
+							/>
+						) : entry.kind === "session" ? (
+							<SessionProvider session={entry.reference}>
+								{renderFactorySlot("sessionTabs.title", {
+									hostSessionId: sessionId,
+									depth: index + 1,
+								})}
+							</SessionProvider>
+						) : (
+							<span className="dsh-tabs-overlay-tab-title" title={chrome.title}>
+								{chrome.title}
+							</span>
+						)}
+						{isTop &&
+							entry.kind === "file" &&
+							previewKindOf(entry.path) === "markdown" && (
+								<button
+									type="button"
+									className="dsh-tabs-overlay-mode"
+									onClick={(event) => {
+										event.stopPropagation();
+										sessionTabsStore.toggleFileSource(sessionId);
+									}}
+								>
+									{entry.source === true ? "Rendered" : "Source"}
+								</button>
+							)}
+						{isTop &&
+							entry.kind === "file" &&
+							previewKindOf(entry.path) !== "image" && (
+								<CopyContentsButton contents={entry.contents} />
+							)}
+						<Tooltip label={closeHint} portal>
+							<button
+								type="button"
+								className="dsh-tabs-overlay-close"
+								aria-label={`Close ${chrome.title}`}
+								onClick={(event) => {
+									event.stopPropagation();
+									// detail 0: activated from the keyboard
+									refocusRef.current = event.detail === 0;
+									sessionTabsStore.closeOverlay(sessionId, index);
+								}}
+							>
+								<IconCloseOutlineRegular size={14} />
+							</button>
+						</Tooltip>
+					</div>
+				);
+			})}
+			<div className="dsh-tabs-pane-body" data-phase={phase}>
+				<TabOverlayHostContext.Provider value={overlayHostValue}>
+					{overlay === undefined ? (
+						renderFactorySlot("conversation.content", {
+							variant: "embedded",
+							phase,
+							hero,
+							onWorkspaceSelected: openWorkspace,
+						})
+					) : overlay.kind === "session" ? (
+						<SessionProvider session={overlay.reference}>
+							{renderSlot("sessionTabs.overlay", { hostSessionId: sessionId })}
+						</SessionProvider>
+					) : (
+						renderFactorySlot(
+							"conversation.content",
+							{
+								variant: "embedded",
+								phase,
+								hero,
+								onWorkspaceSelected: openWorkspace,
+							},
+							OVERLAY_CONVERSATION_OPTIONS,
+						)
+					)}
+				</TabOverlayHostContext.Provider>
+			</div>
+		</div>
+	);
+}
+
+/**
+ * Purpose: The workspace's only chrome: the session title and the action group.
+ * Contract:
+ * - Inputs: the shown session, global session hooks and the slot renderers.
+ * - Outputs: A draggable toolbar row; actions act on the shown session.
+ */
+export function SessionToolbar({
+	sessionId,
+	renderSlot,
+	renderFactorySlot,
+}: Pick<PropsRenderSlots<"sessionTabs.toolbar.actions">, "renderSlot"> &
+	PropsRenderFactories & { sessionId: SessionId }) {
+	return (
+		<div
+			className="dsh-tabs-toolbar-row"
+			role="toolbar"
+			aria-label="Session actions"
+			data-window-drag
+		>
+			{renderFactorySlot(
+				"sessionTabs.title",
+				{ hostSessionId: sessionId, depth: 0 },
+				{ slots: { status: ToolbarStatus } },
+			)}
+			<div className="dsh-tabs-toolbar-actions">
+				{renderSlot("sessionTabs.toolbar.actions", {})}
+			</div>
+		</div>
+	);
+}
+
+/**
+ * Purpose: Root-scoped main panel: the toolbar row above the one shown session.
+ * Contract:
+ * - Inputs: SessionProvider and the slot renderers.
+ * - Outputs: Nothing while no session is shown or the native view is open.
+ */
+export function SessionTabsView({
+	SessionProvider,
+	renderSlot,
+	renderFactorySlot,
+}: PropsRuntime<"main", "session-tabs"> &
+	PropsRenderFactories &
+	PropsRenderSlots<"sessionTabs.pane" | "sessionTabs.toolbar.actions">) {
+	const { selectedId, native } = useSyncExternalStore(
+		sessionTabsStore.subscribe,
+		sessionTabsStore.getSnapshot,
+	);
+	if (selectedId === undefined || native) return null;
+	const ref = sessionTabsStore.getReference(selectedId);
+	if (ref === undefined) return null;
+	return (
+		<div className="dsh-tabs-root">
+			<SessionProvider session={ref}>
+				<SessionToolbar
+					sessionId={selectedId}
+					renderSlot={renderSlot}
+					renderFactorySlot={renderFactorySlot}
+				/>
+				<div className="dsh-tabs-pane" data-session-pane={selectedId}>
+					{renderSlot("sessionTabs.pane", {})}
+				</div>
+			</SessionProvider>
+		</div>
+	);
+}
+
+/** Header utility that returns from the native view to the workspace. */
+export function BackToSessionsHeaderAction() {
+	const { native } = useSyncExternalStore(
+		sessionTabsStore.subscribe,
+		sessionTabsStore.getSnapshot,
+	);
+	if (!native) return null;
+	return (
+		<Button
+			variant="primary"
+			size="sm"
+			className="dsh-tabs-restore-btn dsh-pin"
+			icon={<IconChevronLeftOutlineRegular size={16} />}
+			title="Back to sessions"
+			aria-label="Back to sessions"
+			onClick={() => sessionTabsStore.closeNative()}
+		>
+			Back to sessions
+		</Button>
+	);
+}

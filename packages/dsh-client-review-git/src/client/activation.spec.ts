@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Context, type Plugin } from "@deepseek-ai/cordis";
 import { SessionId } from "@deepseek-ai/dsh-session/types";
-import type { SplitOverlay } from "@lukstei/dsh-client-split-view/client-contract";
+import type { TabOverlay } from "@lukstei/dsh-client-session-tabs/client-contract";
 import * as React from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import * as ReactDOM from "react-dom";
@@ -24,7 +24,7 @@ function isClientPlugin(value: unknown): value is Plugin.Object<void> {
 }
 
 test.each(["absent", "before", "after"])(
-	"dsh-client-review client activation with SplitView arriving: %s",
+	"dsh-client-review client activation with SessionTabs arriving: %s",
 	async (splitTiming) => {
 		const withSplit = splitTiming !== "absent";
 		vi.resetModules();
@@ -82,17 +82,17 @@ test.each(["absent", "before", "after"])(
 			[];
 		const registeredFactories: Array<{ name: string }> = [];
 		const openResource = vi.fn();
-		const openSlotOverlay = vi.fn();
+		const openOverlay = vi.fn();
 		const closeOverlay = vi.fn();
 		const disposeHeader = vi.fn();
 		let toggle: (() => void) | undefined;
 		let renderHeader: (() => string) | undefined;
-		const overlays = new Map<SessionId, SplitOverlay>();
+		const overlays = new Map<SessionId, TabOverlay>();
 		const provideSplit = () =>
-			ctx.provide("splitView", {
+			ctx.provide("sessionTabs", {
 				getSnapshot: () => ({ overlays }),
 				subscribe: () => () => {},
-				openSlotOverlay,
+				open: openOverlay,
 				closeOverlay,
 			});
 		if (splitTiming === "before") provideSplit();
@@ -128,9 +128,9 @@ test.each(["absent", "before", "after"])(
 				},
 				component?: React.ComponentType<{
 					sessionId: SessionId;
-					useSplit: (
+					useTabs: (
 						selector: (state: {
-							overlays: Map<SessionId, SplitOverlay>;
+							overlays: Map<SessionId, TabOverlay>;
 						}) => boolean,
 					) => boolean;
 					toggle: () => void;
@@ -138,7 +138,7 @@ test.each(["absent", "before", "after"])(
 			) => {
 				const validSlots = new Set([
 					"sidebar.right.pane.tab",
-					"split.pane.header.actions",
+					"sessionTabs.toolbar.actions",
 					"conversation.chat.turnTail",
 					"tool.call.toolview",
 				]);
@@ -147,7 +147,7 @@ test.each(["absent", "before", "after"])(
 				}
 				registeredSlots.push(def);
 				if (
-					def.name === "split.pane.header.actions" &&
+					def.name === "sessionTabs.toolbar.actions" &&
 					component &&
 					def.inject
 				) {
@@ -157,7 +157,7 @@ test.each(["absent", "before", "after"])(
 						renderToStaticMarkup(
 							React.createElement(component, {
 								sessionId: SessionId("owning-session"),
-								useSplit: (selector) => selector({ overlays }),
+								useTabs: (selector) => selector({ overlays }),
 								toggle: injected.toggle,
 							}),
 						);
@@ -223,22 +223,27 @@ test.each(["absent", "before", "after"])(
 			expect(toolViews[0].key).toBe("git_review_present");
 
 			const headerActions = registeredSlots.filter(
-				(slot) => slot.name === "split.pane.header.actions",
+				(slot) => slot.name === "sessionTabs.toolbar.actions",
 			);
 			expect(headerActions).toHaveLength(withSplit ? 1 : 0);
 			if (withSplit) {
 				expect(headerActions[0].id).toBe("git-review");
 				assert(toggle);
 				assert(renderHeader);
-				expect(renderHeader()).toContain('class="dsh-split-icon-btn"');
+				expect(renderHeader()).toContain('class="dsh-tabs-icon-btn dsh-pin"');
 				expect(renderHeader()).toContain('<svg width="14" height="14"');
 				toggle();
-				expect(openSlotOverlay).toHaveBeenCalledExactlyOnceWith(
-					"owning-session",
-					"gitdiff.review",
-					"Workspace Review",
-					{},
-					{ badge: "Review" },
+				// a toolbar pick starts over instead of stacking
+				expect(openOverlay).toHaveBeenCalledExactlyOnceWith(
+					SessionId("owning-session"),
+					{
+						kind: "slot",
+						slotName: "gitdiff.review",
+						title: "Workspace Review",
+						props: {},
+						badge: "Review",
+					},
+					{ from: 0 },
 				);
 				overlays.set(SessionId("owning-session"), {
 					kind: "slot",
@@ -247,11 +252,13 @@ test.each(["absent", "before", "after"])(
 					title: "Review",
 				});
 				expect(renderHeader()).toContain(
-					'class="dsh-split-icon-btn is-pressed"',
+					'class="dsh-tabs-icon-btn dsh-pin is-pressed"',
 				);
 				expect(renderHeader()).toContain('aria-pressed="true"');
 				toggle();
-				expect(closeOverlay).toHaveBeenCalledExactlyOnceWith("owning-session");
+				expect(closeOverlay).toHaveBeenCalledExactlyOnceWith(
+					SessionId("owning-session"),
+				);
 			}
 		} finally {
 			await fiber.dispose();

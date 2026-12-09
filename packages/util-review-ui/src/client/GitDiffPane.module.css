@@ -46,7 +46,6 @@
 	flex: none;
 }
 .scopePicker {
-	display: block;
 	flex: 0 1 auto;
 	min-width: 0;
 	max-width: 220px;
@@ -87,7 +86,9 @@
 	margin: 0;
 	overflow-wrap: anywhere;
 }
-.branchButton {
+/* The Button primitive declares these on .button/.sm at 0,1,0; the extra
+   `pinned` class makes the rule 0,2,0 so it does not depend on sheet order. */
+.branchButton.pinned {
 	width: auto;
 	max-width: 100%;
 	min-width: 0;
@@ -98,11 +99,11 @@
 	border-radius: var(--dsw-radius-xs);
 	font-size: 13px;
 }
-.primaryControl {
+.primaryControl.pinned {
 	font-weight: 500;
 	color: var(--dsw-alias-label-primary);
 }
-.secondaryControl {
+.secondaryControl.pinned {
 	font-weight: 400;
 	color: var(--dsw-alias-label-secondary);
 }
@@ -112,7 +113,7 @@
 	flex: none;
 	color: var(--dsw-alias-label-tertiary);
 }
-.refreshButton {
+.refreshButton.pinned {
 	margin-inline-start: auto;
 	flex: none;
 	width: 26px;
@@ -122,7 +123,7 @@
 	color: var(--dsw-alias-label-secondary);
 	border-radius: var(--dsw-radius-xs);
 }
-.refreshButton:hover {
+.refreshButton.pinned:hover:not(:disabled) {
 	color: var(--dsw-alias-label-primary);
 }
 .refreshIcon {
@@ -192,7 +193,7 @@
 	margin: 0;
 	padding: 0;
 }
-.row {
+.row.pinned {
 	flex: 1;
 	min-width: 0;
 	height: auto;
@@ -411,7 +412,7 @@
 	.fileToolbar {
 		padding-block: 0;
 	}
-	.row,
+	.row.pinned,
 	.directory {
 		min-height: 44px;
 	}
@@ -528,7 +529,7 @@
 	font-weight: 500;
 	line-height: 20px;
 }
-.reviewBranchCopy {
+.reviewMessageCopy {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
@@ -543,16 +544,16 @@
 	-webkit-user-select: text;
 }
 @media (hover: hover) {
-	.reviewBranchCopy:hover {
+	.reviewMessageCopy:hover {
 		background: var(--dsw-alias-interactive-bg-hover);
 	}
 }
-.reviewBranchCopy:focus-visible {
+.reviewMessageCopy:focus-visible {
 	outline: none;
 	box-shadow: 0 0 0 1.5px
 		var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
-.reviewBranchName {
+.reviewMessageText {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -569,8 +570,8 @@
 		opacity 100ms ease,
 		color 100ms ease;
 }
-.reviewBranchCopy:hover .reviewCopyIcon,
-.reviewBranchCopy[data-copied="true"] .reviewCopyIcon {
+.reviewMessageCopy:hover .reviewCopyIcon,
+.reviewMessageCopy[data-copied="true"] .reviewCopyIcon {
 	opacity: 1;
 	color: var(--dsw-alias-link);
 }
@@ -581,7 +582,14 @@
 	line-height: 16px;
 	color: var(--dsw-alias-link);
 }
-.reviewDescription {
+.reviewDescriptionRow {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	max-width: 100%;
+}
+.reviewDescriptionText {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -589,6 +597,29 @@
 	font-size: 10px;
 	font-weight: 400;
 	line-height: 16px;
+}
+.reviewDescriptionCopy {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 4px;
+	padding: 0 2px;
+	border: none;
+	border-radius: var(--dsw-radius-xs, 4px);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+.reviewDescriptionCopy:hover .reviewCopyIcon,
+.reviewDescriptionCopy[data-copied="true"] .reviewCopyIcon {
+	opacity: 1;
+	color: var(--dsw-alias-link);
+}
+.reviewDescriptionCopy:focus-visible {
+	outline: none;
+	box-shadow: 0 0 0 1.5px
+		var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
 
 .codeViewWrapper {
@@ -617,29 +648,11 @@
 	font-family: var(--dsh-font-family-code, monospace);
 	font-variant-numeric: tabular-nums;
 }
-.floatingQuote {
-	position: absolute;
-	z-index: 25;
-	pointer-events: auto;
-}
-.floatingQuoteButton {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	height: 24px;
-	padding: 0 10px;
-	font-size: 11px;
-	font-weight: 500;
-	font-family: var(--dsw-font-family);
-	color: #ffffff;
-	background: var(--dsw-alias-interactive-bg-primary, #3b82f6);
-	border: none;
-	border-radius: 12px;
-	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-	cursor: pointer;
-	user-select: none;
-	white-space: nowrap;
-}
-.floatingQuoteButton:hover {
-	filter: brightness(1.1);
+/* A diff's gutter shows file lines (set by QuoteSource), not upstream's row counter. */
+.codeViewWrapper[data-quote="diff"]
+	:global(.md-code-block[data-line-numbers])
+	:where(pre)
+	code
+	> :global(.line)::before {
+	content: attr(data-file-line);
 }

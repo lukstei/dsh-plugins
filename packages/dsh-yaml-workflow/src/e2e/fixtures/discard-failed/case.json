@@ -1,0 +1,29 @@
+{
+	"actions": [
+		{
+			"type": "execute",
+			"targetPath": "workflow.yaml"
+		},
+		{
+			"type": "discard"
+		}
+	],
+	"behavior": {
+		"subagent": {
+			"failures": {
+				"0": {
+					"stopReason": "error",
+					"diagnostic": "boom"
+				}
+			}
+		}
+	},
+	"expectedState": {
+		"status": "aborted",
+		"stepIndex": 0
+	},
+	"expectedResult": {
+		"kind": "success",
+		"textPattern": "Workflow discarded at step 1/2"
+	}
+}

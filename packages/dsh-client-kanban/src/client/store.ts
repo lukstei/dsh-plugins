@@ -10,7 +10,7 @@ import type {
 import type {
 	SessionStatus,
 	SessionStatusSnapshot,
-} from "@deepseek-ai/dsh-client-ui-session/client";
+} from "@deepseek-ai/dsh-client-ui-session-status/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { workspaceTitleOf } from "@deepseek-ai/dsh-util-workspace-path";
 import { type KanbanLane, type KanbanRecord, ONE_WEEK_MS } from "../types.ts";
@@ -52,6 +52,31 @@ export function isSessionVisibleInKanban(
 	return true;
 }
 
+/** When the session was marked Done or put On Hold. */
+export function departedAtOf(
+	record: KanbanRecord | null | undefined,
+): number | undefined {
+	return record?.doneAt ?? record?.heldAt;
+}
+
+/**
+ * Purpose: Determine whether Done or On Hold outranks the user's last open.
+ * Contract:
+ * - Inputs: KanbanRecord and when the user opened the session, both optional.
+ * - Outputs: True if the session was marked Done / On Hold and not opened since.
+ * - Throws / Errors: Never throws.
+ */
+export function isDeparted(
+	record: KanbanRecord | null | undefined,
+	openedAt: number | undefined,
+): boolean {
+	const departedAt = departedAtOf(record);
+	return (
+		departedAt !== undefined &&
+		(openedAt === undefined || openedAt <= departedAt)
+	);
+}
+
 /**
  * Purpose: Determine whether a session belongs to a specified workspace by ID or directory path.
  * Contract:
@@ -72,11 +97,12 @@ export function isSessionInWorkspace(
 /**
  * Purpose: Context signals required to evaluate whether a session is relevant to the In-Flight Sidebar.
  * Contract:
- * - Inputs: Optional active session ID, split view session IDs, live session status map, and active subagent parent IDs.
+ * - Inputs: Optional active session ID, tab session IDs, live session status map, and active subagent parent IDs.
  */
 export interface SidebarRelevanceContext {
 	readonly activeSessionId?: SessionId;
-	readonly splitSessionIds?: readonly SessionId[];
+	/** The session the workspace shows, so a never-managed one still hydrates. */
+	readonly shownSessionId?: SessionId;
 	readonly sessionStatus?: SessionStatusSnapshot;
 	readonly activeSubagentParentIds?: ReadonlySet<SessionId>;
 }
@@ -85,7 +111,7 @@ export interface SidebarRelevanceContext {
  * Purpose: Determine whether a session is relevant to the In-Flight Sidebar without requiring its Kanban projection.
  * Contract:
  * - Inputs: Session ID, summary (running and retainedBy flags), and context containing active ID, split IDs, and session status.
- * - Outputs: True if the session is currently active, running, awaiting user attention, or displayed in split view.
+ * - Outputs: True if the session is currently active, running, awaiting user attention, or open as a tab.
  * - Throws / Errors: Never throws.
  */
 export function isSessionRelevantToSidebar(
@@ -109,91 +135,42 @@ export function isSessionRelevantToSidebar(
 	if (context.sessionStatus?.get(id)?.pendingInteraction !== undefined) {
 		return true;
 	}
-	if (context.splitSessionIds?.includes(id) === true) {
+	if (id === context.shownSessionId) {
 		return true;
 	}
 	return false;
 }
 
+/** How long a finished turn keeps counting on the app-icon badge; Review rows themselves never expire. */
 export const RECENT_REVIEW_WINDOW_MS = 30 * 60 * 1000;
 
 /**
- * Purpose: Determine whether a session is eligible for Kanban projection hydration.
- * Contract:
- * - Inputs: Session summary with running and updatedAt (or undefined), optional timestamp.
- * - Outputs: True if session exists and is either running or updated within ONE_WEEK_MS.
- * - Throws / Errors: Never throws.
- */
-export function isSessionEligibleForHydration(
-	summary: Pick<SessionSummary, "running" | "updatedAt"> | null | undefined,
-	now: number = Date.now(),
-): boolean {
-	if (!summary) return false;
-	return Boolean(summary.running || now - summary.updatedAt <= ONE_WEEK_MS);
-}
-
-/**
- * Purpose: Retrieve effective recency for a session, prioritizing Kanban lastActivityAt over session.updatedAt.
+ * Purpose: Read the start time of a session's newest turn, the key every Kanban list sorts by.
  * Contract:
  * - Inputs: SessionSummary or a session subset with updatedAt and optional projectionValues.
- * - Outputs: Highest timestamp representing session activity in milliseconds.
+ * - Outputs: Highest timestamp among the last turn start and the last user prompt. Stable for the
+ *   whole duration of a running turn, so concurrent sessions never trade places.
  * - Throws / Errors: Never throws.
  */
-export function getSessionRecency(
-	session: Pick<SessionSummary, "updatedAt"> & {
-		readonly projectionValues?: Record<string, unknown>;
-	},
+export function getSessionTurnStart(
+	session: Pick<SessionSummary, "updatedAt" | "projectionValues">,
 ): number {
-	const record = session.projectionValues?.kanban as
-		| KanbanRecord
-		| null
-		| undefined;
-	return Math.max(session.updatedAt, record?.lastActivityAt ?? 0);
+	const record = session.projectionValues?.kanban;
+	return Math.max(session.updatedAt, record?.lastTurnStartedAt ?? 0);
 }
 
 /**
- * Purpose: Sort workspaces descending by the recency of their most recently updated session.
+ * Purpose: Read the time a session's newest turn ended, which bounds the recent-review window.
  * Contract:
- * - Inputs: Readonly array of workspaces and a record of sessions by ID.
- * - Outputs: New array of workspaces sorted descending by session recency, then updatedAt, then title/path.
+ * - Inputs: SessionSummary or a session subset with updatedAt and optional projectionValues.
+ * - Outputs: Last turn end, or the turn-start key when no turn has ended yet.
  * - Throws / Errors: Never throws.
  */
-export function sortWorkspacesByRecency(
-	workspaces: readonly WorkspaceView[],
-	sessionsById: Readonly<
-		Record<
-			string,
-			Pick<SessionSummary, "updatedAt" | "cwd"> & {
-				readonly projectionValues?: Record<string, unknown>;
-			}
-		>
-	>,
-): WorkspaceView[] {
-	const recencyMap = new Map<string, number>();
-
-	for (const [id, session] of Object.entries(sessionsById)) {
-		if (!session) continue;
-		for (const ws of workspaces) {
-			if (isSessionInWorkspace({ id: id as SessionId, cwd: session.cwd }, ws)) {
-				const current = recencyMap.get(ws.workspaceId) ?? 0;
-				const sessionRecency = getSessionRecency(session);
-				if (sessionRecency > current) {
-					recencyMap.set(ws.workspaceId, sessionRecency);
-				}
-			}
-		}
-	}
-
-	return [...workspaces].sort((a, b) => {
-		const recDiff =
-			(recencyMap.get(b.workspaceId) ?? 0) -
-			(recencyMap.get(a.workspaceId) ?? 0);
-		if (recDiff !== 0) return recDiff;
-		const fallbackA = a.updatedAt ? Date.parse(a.updatedAt) || 0 : 0;
-		const fallbackB = b.updatedAt ? Date.parse(b.updatedAt) || 0 : 0;
-		if (fallbackB !== fallbackA) return fallbackB - fallbackA;
-		return (a.title || a.path).localeCompare(b.title || b.path);
-	});
+export function getSessionTurnEnd(
+	session: Pick<SessionSummary, "updatedAt" | "projectionValues">,
+): number {
+	const record = session.projectionValues?.kanban;
+	return Math.max(getSessionTurnStart(session), record?.lastTurnEndedAt ?? 0);
 }
 
 /**
@@ -236,7 +213,7 @@ export function classifyKanbanSession(
  */
 export function shouldSeedKanbanDraft(
 	session: Pick<SessionSummary, "running" | "blank"> | undefined,
-	record: KanbanRecord | undefined,
+	record: KanbanRecord | null | undefined,
 	isRunning = false,
 ): boolean {
 	if (!session || !record?.prompt) return false;
@@ -332,8 +309,19 @@ export function getKanbanSessionTitle(
 	return session.displayTitle;
 }
 
+/** Order two sessions by newest turn start, then by ID so equal timestamps never swap rows. */
+function compareKanbanSessionOrder(
+	a: SessionSummary,
+	b: SessionSummary,
+): number {
+	const turnDiff = getSessionTurnStart(b) - getSessionTurnStart(a);
+	if (turnDiff !== 0) return turnDiff;
+	if (a.id < b.id) return -1;
+	return a.id > b.id ? 1 : 0;
+}
+
 /**
- * Purpose: Compare two session summaries by priority: alerts first, then running, then recency.
+ * Purpose: Compare two session summaries by priority: alerts first, then running, then newest turn start.
  * Contract:
  * - Inputs: Two SessionSummary objects a and b, optional alert map or resolver, and optional running map or resolver.
  * - Outputs: Negative if a outranks b, positive if b outranks a, 0 if equal.
@@ -357,7 +345,7 @@ export function compareKanbanSessionPriority(
 	if (runningA && !runningB) return -1;
 	if (!runningA && runningB) return 1;
 
-	return getSessionRecency(b) - getSessionRecency(a);
+	return compareKanbanSessionOrder(a, b);
 }
 
 export interface PartitionedKanbanSessions {
@@ -376,7 +364,7 @@ export interface WorkspaceSessionCounts {
 export interface ActiveAndReviewCounts {
 	readonly running: number;
 	readonly inReview: number;
-	/** In-review sessions with activity within RECENT_REVIEW_WINDOW_MS. */
+	/** In-review sessions whose last turn ended within RECENT_REVIEW_WINDOW_MS. */
 	readonly recentInReview: number;
 	readonly alerts: number;
 }
@@ -448,8 +436,7 @@ export function groupSessionsByWorkspace(
 ): readonly WorkspaceGroup[] {
 	const claimed = new Set<SessionId>();
 	const groups: WorkspaceGroup[] = [];
-	const sortFn =
-		comparator ?? ((a, b) => getSessionRecency(b) - getSessionRecency(a));
+	const sortFn = comparator ?? compareKanbanSessionOrder;
 
 	for (const ws of workspaces) {
 		const wsSessions: SessionSummary[] = [];
@@ -483,10 +470,13 @@ export function groupSessionsByWorkspace(
 
 export interface KanbanBoard {
 	readonly activeSessionId: SessionId | undefined;
-	readonly sortedWorkspaces: readonly WorkspaceView[];
+	/** Registry order, as in the native sidebar; activity never reorders it. */
+	readonly workspaces: readonly WorkspaceView[];
 	readonly workspaceCounts: ReadonlyMap<WorkspaceId, WorkspaceSessionCounts>;
 	readonly totalCounts: ActiveAndReviewCounts;
 	readonly sidebarSessions: readonly SessionSummary[];
+	/** Sessions in flight (Active or Review); a row outside this set can be closed by hand. */
+	readonly liveSessionIds: ReadonlySet<SessionId>;
 	readonly workspaceGroups: readonly WorkspaceGroup[];
 	readonly getLane: (sessionId: SessionId) => KanbanLane;
 	readonly getAlert: (sessionId: SessionId) => KanbanSessionAlert | undefined;
@@ -498,8 +488,8 @@ export interface KanbanBoard {
 /**
  * Purpose: Derive complete reactive Kanban board state from session and workspace snapshots.
  * Contract:
- * - Inputs: Session list snapshot, workspaces list, optional session status snapshot, optional timestamp now, and optional split pane session ids.
- * - Outputs: KanbanBoard interface containing active session, sorted workspaces, counts, sidebar groupings, lane classifier, and partitioner.
+ * - Inputs: Session list snapshot, workspaces list, optional session status snapshot, optional timestamp now, and when the user opened each session.
+ * - Outputs: KanbanBoard interface containing active session, workspaces, counts, sidebar groupings, lane classifier, and partitioner.
  * - Throws / Errors: Never throws.
  */
 export function deriveKanbanBoard(
@@ -507,13 +497,8 @@ export function deriveKanbanBoard(
 	workspaces: readonly WorkspaceView[],
 	sessionStatus?: SessionStatusSnapshot,
 	now: number = Date.now(),
-	splitSessionIds?: readonly SessionId[],
+	opened: ReadonlyMap<SessionId, number> = new Map(),
 ): KanbanBoard {
-	const sortedWorkspaces = sortWorkspacesByRecency(
-		workspaces,
-		sessionList.byId,
-	);
-
 	const activeSessionId = sessionList.ids.find((id) => {
 		const s = sessionList.byId[id];
 		return s !== undefined && (s.retainedBy.mainView ?? 0) > 0;
@@ -536,7 +521,7 @@ export function deriveKanbanBoard(
 	for (const id of sessionList.ids) {
 		const summary = sessionList.byId[id];
 		if (!summary) continue;
-		const record = summary.projectionValues?.kanban as KanbanRecord | undefined;
+		const record = summary.projectionValues?.kanban;
 		if (isSessionVisibleInKanban(record, summary, now)) {
 			visibleSummaries.push(summary);
 			const lane = classifyKanbanSession(
@@ -588,7 +573,7 @@ export function deriveKanbanBoard(
 			totalRunning += 1;
 		} else if (lane === "review" && alert === undefined) {
 			totalInReview += 1;
-			if (now - getSessionRecency(session) <= RECENT_REVIEW_WINDOW_MS) {
+			if (now - getSessionTurnEnd(session) <= RECENT_REVIEW_WINDOW_MS) {
 				totalRecentInReview += 1;
 			}
 		}
@@ -617,31 +602,31 @@ export function deriveKanbanBoard(
 		return lane === "active" || lane === "review";
 	});
 
-	// edge case: a pane can outlive its Kanban lane (done TTL, hold), so split membership keeps it listed.
+	// edge case: a session can outlive its Kanban lane (done TTL, hold), so opened ones stay listed.
 	const inFlightIds = new Set(inFlightSessions.map((session) => session.id));
-	const splitOnlySessions: SessionSummary[] = [];
-	for (const id of splitSessionIds ?? []) {
-		if (inFlightIds.has(id)) continue;
+	const openedSessions: SessionSummary[] = [];
+	for (const [id, openedAt] of opened) {
 		const summary = sessionList.byId[id];
-		if (!summary) continue;
-		const record = summary.projectionValues?.kanban as KanbanRecord | undefined;
-		if (record === undefined) continue;
-		splitOnlySessions.push(summary);
+		if (inFlightIds.has(id) || summary === undefined) continue;
+		if (!isDeparted(summary.projectionValues?.kanban, openedAt))
+			openedSessions.push(summary);
 	}
-	const sidebarSessions = [...inFlightSessions, ...splitOnlySessions];
-
 	const workspaceGroups = groupSessionsByWorkspace(
-		sortedWorkspaces,
-		sidebarSessions,
+		workspaces,
+		[...inFlightSessions, ...openedSessions],
 		priorityComparator,
 	).filter((group) => group.sessions.length > 0);
+	// edge case: a session matching two workspaces is grouped twice but is one rail dot
+	const sidebarSessions = [
+		...new Set(workspaceGroups.flatMap((group) => group.sessions)),
+	];
 
 	const getLane = (sessionId: SessionId): KanbanLane => {
 		const cached = laneBySessionId.get(sessionId);
 		if (cached !== undefined) return cached;
 		const summary = sessionList.byId[sessionId];
 		if (!summary) return "todo";
-		const record = summary.projectionValues?.kanban as KanbanRecord | undefined;
+		const record = summary.projectionValues?.kanban;
 		if (!record) {
 			if (isPendingInteraction(sessionId)) return "review";
 			const status =
@@ -673,12 +658,10 @@ export function deriveKanbanBoard(
 		let filtered: readonly SessionSummary[];
 		if (workspaceId === "ungrouped") {
 			filtered = visibleSummaries.filter(
-				(s) => !sortedWorkspaces.some((ws) => isSessionInWorkspace(s, ws)),
+				(s) => !workspaces.some((ws) => isSessionInWorkspace(s, ws)),
 			);
 		} else if (workspaceId) {
-			const targetWs = sortedWorkspaces.find(
-				(w) => w.workspaceId === workspaceId,
-			);
+			const targetWs = workspaces.find((w) => w.workspaceId === workspaceId);
 			filtered = targetWs
 				? visibleSummaries.filter((s) => isSessionInWorkspace(s, targetWs))
 				: [];
@@ -692,10 +675,8 @@ export function deriveKanbanBoard(
 		}
 
 		result.done.sort((a, b) => {
-			// type-safe: projectionValues is typed Record<string, unknown> by SessionSummary
-			const aRecord = a.projectionValues?.kanban as KanbanRecord | undefined;
-			// type-safe: projectionValues is typed Record<string, unknown> by SessionSummary
-			const bRecord = b.projectionValues?.kanban as KanbanRecord | undefined;
+			const aRecord = a.projectionValues?.kanban;
+			const bRecord = b.projectionValues?.kanban;
 			const aPinned = aRecord?.pinnedAt !== undefined;
 			const bPinned = bRecord?.pinnedAt !== undefined;
 			if (aPinned !== bPinned) return aPinned ? -1 : 1;
@@ -703,7 +684,7 @@ export function deriveKanbanBoard(
 				const pinDiff = bRecord.pinnedAt - aRecord.pinnedAt;
 				if (pinDiff !== 0) return pinDiff;
 			}
-			return getSessionRecency(b) - getSessionRecency(a);
+			return compareKanbanSessionOrder(a, b);
 		});
 
 		return result;
@@ -711,7 +692,7 @@ export function deriveKanbanBoard(
 
 	return {
 		activeSessionId,
-		sortedWorkspaces,
+		workspaces,
 		workspaceCounts,
 		totalCounts: {
 			running: totalRunning,
@@ -720,6 +701,7 @@ export function deriveKanbanBoard(
 			alerts: totalAlerts,
 		},
 		sidebarSessions,
+		liveSessionIds: inFlightIds,
 		workspaceGroups,
 		getLane,
 		getAlert: (sessionId: SessionId) =>
@@ -826,10 +808,7 @@ export function resolveKanbanStartSession(
 		? input.workspaces.find((ws) => isSessionInWorkspace(sessionSummary, ws))
 				?.workspaceId
 		: undefined;
-	const recentWorkspaceId = sortWorkspacesByRecency(
-		input.workspaces,
-		input.sessionsById,
-	)[0]?.workspaceId;
+	const firstWorkspaceId = input.workspaces[0]?.workspaceId;
 
 	let targetWorkspaceId: WorkspaceId | undefined;
 	if (input.activePanelId === "kanban") {
@@ -841,17 +820,14 @@ export function resolveKanbanStartSession(
 		) {
 			targetWorkspaceId = input.storedWorkspaceId as WorkspaceId;
 		} else {
-			targetWorkspaceId = sessionWorkspaceId ?? recentWorkspaceId;
+			targetWorkspaceId = sessionWorkspaceId ?? firstWorkspaceId;
 		}
 	} else {
-		targetWorkspaceId = sessionWorkspaceId ?? recentWorkspaceId;
+		targetWorkspaceId = sessionWorkspaceId ?? firstWorkspaceId;
 	}
 
 	if (input.activePanelId !== "kanban" && sessionSummary !== undefined) {
-		const record = sessionSummary.projectionValues?.kanban as
-			| KanbanRecord
-			| null
-			| undefined;
+		const record = sessionSummary.projectionValues?.kanban;
 		const isRunning = Boolean(
 			sessionSummary.running ||
 				input.sessionStatus?.get(sessionSummary.id)?.running,
@@ -877,13 +853,13 @@ export function resolveKanbanStartSession(
  * Purpose: Sort Kanban search hits newest-first by session recency, preserving input order on ties.
  * Contract:
  * - Inputs: Readonly array of search hit entries carrying a SessionSummary.
- * - Outputs: New array sorted descending by getSessionRecency(hit.session).
+ * - Outputs: New array sorted descending by getSessionTurnStart(hit.session), preserving host ranking on ties.
  * - Throws / Errors: Never throws.
  */
 export function sortKanbanSearchHits<
 	T extends { readonly session: SessionSummary },
 >(hits: readonly T[]): T[] {
 	return [...hits].sort(
-		(a, b) => getSessionRecency(b.session) - getSessionRecency(a.session),
+		(a, b) => getSessionTurnStart(b.session) - getSessionTurnStart(a.session),
 	);
 }

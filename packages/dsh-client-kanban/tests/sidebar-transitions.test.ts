@@ -1,39 +1,26 @@
-const toggleSession = vi.fn();
 const mockSplitView = {
-	getSnapshot: (): SplitState => ({
-		sessionIds: [],
-		focusedSessionId: undefined,
-		maximizedSessionId: undefined,
-		hoveredSessionId: undefined,
-		suspended: false,
+	getSnapshot: (): SessionTabsState => ({
+		selectedId: undefined,
+		native: false,
 		overlays: new Map(),
-		overlayDepths: new Map(),
+		overlayStacks: new Map(),
 	}),
 	subscribe: () => () => {},
-	isSuspended: () => false,
-	isSplitActive: () => false,
-	toggleSession,
-	openSession: () => {},
-	removeSession: () => {},
-	setHoveredSession: () => {},
-	openLinkedSession: () => {},
-	resetToSingle: () => {},
-	suspend: () => {},
-	resume: () => {},
-	setFocus: () => {},
-	toggleMaximize: () => {},
-	reorderSession: () => {},
+	select: () => {},
+	close: () => {},
+	opened: { getSnapshot: () => new Map(), subscribe: () => () => {} },
 };
 
 import assert from "node:assert/strict";
 import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { WorkspaceSnapshot } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
-import type { SplitState } from "@lukstei/dsh-client-split-view/client-contract";
+import type { SessionTabsState } from "@lukstei/dsh-client-session-tabs/client-contract";
 import type { ComponentProps, MouseEvent } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InFlightSidebar } from "../src/client/InFlightSidebar.tsx";
 import { KanbanStatusDot } from "../src/client/KanbanStatusDot.tsx";
+import { KanbanSearchViewStore } from "../src/client/search-state.ts";
 import { deriveKanbanBoard } from "../src/client/store.ts";
 import { useKanban } from "../src/client/use-kanban.ts";
 
@@ -47,6 +34,7 @@ vi.mock("react", () => ({
 		vi.fn(),
 	],
 	useEffect: () => {},
+	useMemo: (factory: () => unknown) => factory(),
 	useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) =>
 		getSnapshot(),
 }));
@@ -62,6 +50,7 @@ vi.mock("react/jsx-dev-runtime", () => ({
 vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	Menu: "Menu",
 	IconCloseOutlineRegular: "IconCloseOutlineRegular",
+	Tooltip: "Tooltip",
 }));
 
 vi.mock("../src/client/use-kanban.ts", () => ({
@@ -125,7 +114,6 @@ describe("InFlightSidebar transition buttons", () => {
 			},
 			sessionStatus: { getSnapshot: () => status, subscribe: () => () => {} },
 			selectSession,
-			openSessionLink: () => {},
 			selectPanel: () => {},
 			searchSessions: async () => ({
 				ok: true,
@@ -136,6 +124,7 @@ describe("InFlightSidebar transition buttons", () => {
 				value: { items: [] },
 			}),
 			searchResultLimit: 20,
+			searchViewStore: new KanbanSearchViewStore(),
 			startTask: async () => {},
 			prepareTask: async () => {},
 			startPreparedTask: async () => {},
@@ -147,20 +136,16 @@ describe("InFlightSidebar transition buttons", () => {
 			pinSession: async () => {},
 			unpinSession: async () => {},
 			navigation: mockSplitView,
+			isWorkspaceOnScreen: () => true,
 		});
 	};
 
 	it.each([true, false])(
 		"marks only the focused session as current (wide=%s)",
 		(wide) => {
-			let snapshot: SplitState = {
-				sessionIds: [sessionId, "other" as SessionId],
-				focusedSessionId: sessionId,
-				maximizedSessionId: undefined,
-				hoveredSessionId: undefined,
-				suspended: false,
-				overlays: new Map(),
-				overlayDepths: new Map(),
+			let snapshot: SessionTabsState = {
+				...mockSplitView.getSnapshot(),
+				selectedId: sessionId,
 			};
 			vi.spyOn(mockSplitView, "getSnapshot").mockImplementation(() => snapshot);
 			const current = () =>
@@ -184,7 +169,7 @@ describe("InFlightSidebar transition buttons", () => {
 				),
 			).toBe(true);
 			ui.jsx.mockClear();
-			snapshot = { ...snapshot, focusedSessionId: "other" as SessionId };
+			snapshot = { ...snapshot, selectedId: "other" as SessionId };
 			renderSidebar(false, wide);
 			expect(current()).toEqual([]);
 		},
@@ -297,48 +282,23 @@ describe("InFlightSidebar transition buttons", () => {
 		assert(button.onClick);
 		button.onClick({} as MouseEvent<HTMLButtonElement>);
 		expect(selectSession).toHaveBeenCalledWith(sessionId);
-		expect(toggleSession).not.toHaveBeenCalled();
 	});
 
-	it("preserves rail behavior: single click selects, command-click toggles split view", () => {
+	it("selects on any click in the rail, modifiers included", () => {
 		renderSidebar(false, false);
 
 		const dotButton = ui.jsx.mock.calls
 			.filter(
 				([type, props]) =>
 					type === "button" &&
-					typeof props === "object" &&
-					props !== null &&
-					"className" in props &&
-					typeof (props as { className?: unknown }).className === "string" &&
-					(props as { className: string }).className.includes(
+					(props as ComponentProps<"button">).className?.includes(
 						"dsh-inflight-rail-session-dot",
 					),
 			)
 			.map(([, props]) => props as ComponentProps<"button">)[0];
 
-		assert(dotButton);
-		assert(dotButton.onClick);
-
-		// Plain click -> selects session
-		dotButton.onClick({
-			metaKey: false,
-			ctrlKey: false,
-		} as MouseEvent<HTMLButtonElement>);
-		expect(selectSession).toHaveBeenCalledWith(sessionId);
-		expect(toggleSession).not.toHaveBeenCalled();
-
-		selectSession.mockClear();
-
-		// Cmd-click -> toggles split view
-		const preventDefault = vi.fn();
-		dotButton.onClick({
-			metaKey: true,
-			ctrlKey: false,
-			preventDefault,
-		} as unknown as MouseEvent<HTMLButtonElement>);
-		expect(preventDefault).toHaveBeenCalledOnce();
-		expect(toggleSession).toHaveBeenCalledWith(sessionId);
-		expect(selectSession).not.toHaveBeenCalled();
+		assert(dotButton?.onClick);
+		dotButton.onClick({ metaKey: true } as MouseEvent<HTMLButtonElement>);
+		expect(selectSession).toHaveBeenCalledExactlyOnceWith(sessionId);
 	});
 });

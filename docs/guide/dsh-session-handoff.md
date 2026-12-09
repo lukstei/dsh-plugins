@@ -14,10 +14,11 @@ description: Continue a long session in a fresh one.
 ## What it does
 
 - Adds `/handoff`, which writes a short resume brief of the current session and starts a new session with it.
-- Opens the new session in a pane next to the old one and moves any unsent text from your composer into the new session's composer. The new agent reads the brief and replies with a short Goal, State, and Next summary, then waits for you.
+- Opens the new session in place of the old one, if you were looking at it, and moves any unsent text from your composer into the new session's composer. The new agent reads the brief and replies with a short Goal, State, and Next summary, then waits for you.
 - Shows a gauge button beside the send button when the context grows large: yellow at about 100k tokens, red at about 150k.
 - Lets you continue on a different model, including across native and ACP models.
-- Renames the old session `<title> (Resumed)`, moves it to Done on the Kanban board and links the two.
+- Numbers the new session the way a fork numbers its child (`Fix split panes` → `Fix split panes (1)`) and moves the old one to Done on the Kanban board.
+- Adds an up-arrow button before the new session's title that opens the old session in a window.
 
 ### Compaction vs. handoff {#compaction-and-handoff}
 
@@ -52,7 +53,7 @@ DeepSeek Harness includes compaction. This plugin adds handoff. Use compaction t
     <tr>
       <th scope="row">Earlier history</th>
       <td>DSH keeps the original messages in the session log.</td>
-      <td>The original session stays linked. The new agent can look up details omitted from the brief if it has access to the original session log.</td>
+      <td>The original session stays one click away. The new agent can look up details omitted from the brief if it has access to the original session log.</td>
     </tr>
     <tr>
       <th scope="row">Timing cues</th>
@@ -90,7 +91,16 @@ The gauge appears only above the yellow bar. Below it nothing is shown.
 | Where | Gesture | Result |
 |---|---|---|
 | Gauge button beside send | hover | Tooltip: `Context <n>k tokens: ...` with the hint to hand off; says the cache is cold after 5 idle minutes |
-| Gauge button beside send | click | Runs `/handoff` on the same model and replaces the current session in the same pane |
+| Gauge button beside send | click | Runs `/handoff` on the same model and replaces the current session in place |
+
+:::
+
+::: details Parent session
+
+| Where | Gesture | Result |
+|---|---|---|
+| Up arrow before a session title (toolbar or window) | click | Opens the session that title's session was handed off from in a window, closing any windows above that title; click it in the new window to go further up |
+| Parent window | `Escape` | Closes the top window and goes back one level |
 
 :::
 
@@ -118,16 +128,18 @@ See the [README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-s
 
 ## Works with
 
-- Requires Split View ([`@lukstei/dsh-client-split-view`](/guide/dsh-client-split-view)) to open the new session in a pane; without the client part the session is created but not opened.
+- Requires the session workspace ([`@lukstei/dsh-client-session-tabs`](/guide/dsh-client-session-tabs)) to open the new session in place of the old one; without the client part the session is created but not opened.
 - Kanban ([`@lukstei/dsh-client-kanban`](/guide/dsh-client-kanban)) shows the new session on the board; the old one is marked Done.
 - ACP adapter ([`@zaimokuza/dsh-acp-adapter`](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter)), optional: lets the gauge read context size for ACP agent sessions.
 
 ## Good to know
 
-- The brief summarizes the session log (original goal, every user message, recent replies, tool failures) and lists top-level files from each source session's scratch directory. Tool output and reasoning are not included.
-- Unsent text, `@` references, and quotes in the source composer move to the new session automatically when you hand off. File and image attachments cannot be carried over; if your draft had attachments, the new session notes that they were left behind.
+- The brief summarizes the session log (original goal, every user message, recent replies, the commits you presented) and lists top-level files from each source session's scratch directory. Tool output and reasoning are not included.
+- The commit cards the old session showed (from the Git review plugin) appear again in the new session, so you see which commits already happened.
+- Unsent text, `@` references, and quotes in the source composer move to the new session automatically when you hand off the session you are looking at; a session that is not on screen keeps its draft. File and image attachments cannot be carried over; if your draft had attachments, the new session notes that they were left behind.
 - After 5 idle minutes the bars drop to 70k and 100k, and they are also capped at 60% and 80% of the model's context window.
 - Handoff works from a session with at least one turn; a session without turns returns an error.
+- If a handoff fails after the new session was created, that session is archived; your current session stays as it was, so you can run `/handoff` again.
 - Model Experience: the new session gets one follow-up message telling the agent to read `HANDOFF.md`; nothing is added to tools or the system prompt.
 
 ## Install

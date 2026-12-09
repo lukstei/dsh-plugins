@@ -55,8 +55,7 @@
 		},
 		"state": {
 			"stepIndex": 2,
-			"status": "completed",
-			"pauseReason": "gate"
+			"status": "completed"
 		}
 	}
 }

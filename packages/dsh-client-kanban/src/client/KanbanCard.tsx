@@ -7,7 +7,7 @@ import {
 	formatKanbanAlertLabel,
 	formatRelativeTime,
 	getKanbanSessionTitle,
-	getSessionRecency,
+	getSessionTurnStart,
 	isKanbanTransitionAllowed,
 	type KanbanSessionAlert,
 } from "./store.ts";
@@ -129,7 +129,7 @@ export function KanbanCard({
 						</span>
 					) : (
 						<>
-							<span>{formatRelativeTime(getSessionRecency(session))}</span>
+							<span>{formatRelativeTime(getSessionTurnStart(session))}</span>
 							{lane === "todo" && !session.blank && (
 								<span className="dsh-kanban-badge-hold">On hold</span>
 							)}
@@ -140,6 +140,7 @@ export function KanbanCard({
 					<SessionLinks
 						links={record.links}
 						onOpenSession={(id) => onOpenLink(session.id, id)}
+						triggerClassName="dsh-inflight-btn-action"
 					/>
 				)}
 			</div>

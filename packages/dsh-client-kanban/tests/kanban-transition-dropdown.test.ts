@@ -54,7 +54,6 @@ describe("KanbanTransitionDropdown", () => {
 	const unholdSession = vi.fn(async () => {});
 	const markDone = vi.fn(async () => {});
 	const reopen = vi.fn(async () => {});
-	const closePane = vi.fn();
 	const startPreparedTask = vi.fn(async () => {});
 
 	beforeEach(() => {
@@ -77,7 +76,6 @@ describe("KanbanTransitionDropdown", () => {
 			unholdSession,
 			markDone,
 			reopen,
-			closePane,
 			startPreparedTask,
 		} as unknown as KanbanTransitionDropdownProps;
 		return KanbanTransitionDropdown(props);
@@ -155,7 +153,7 @@ describe("KanbanTransitionDropdown", () => {
 		expect(ui.jsx.mock.calls.find(([type]) => type === Menu)).toBeUndefined();
 	});
 
-	it("disables trigger when session is currently running", () => {
+	it("renders nothing while the session is running, since it has no transitions", () => {
 		ui.session.running = true;
 		ui.byId[sessionId] = {
 			id: sessionId,
@@ -164,26 +162,13 @@ describe("KanbanTransitionDropdown", () => {
 			blank: false,
 			updatedAt: 1000,
 			retainedBy: {},
+			projectionValues: {
+				kanban: { sessionId, createdAt: 1000, links: [] },
+			},
 		};
 
-		renderDropdown();
-
-		const menuCall = ui.jsx.mock.calls.find(([type]) => type === Menu);
-		assert(menuCall);
-		const menuProps = menuCall[1] as ComponentProps<typeof Menu>;
-		const anchor = menuProps.anchor as {
-			type: string;
-			props: ComponentProps<typeof Button>;
-		};
-		expect(anchor.type).toBe("Button");
-		expect(anchor.props.disabled).toBe(true);
-		expect(anchor.props.title).toBe("Task is in progress");
-
-		const stopPropagation = vi.fn();
-		anchor.props.onClick?.({
-			stopPropagation,
-		} as unknown as MouseEvent<HTMLButtonElement>);
-		expect(ui.setOpen).not.toHaveBeenCalled();
+		expect(renderDropdown()).toBeNull();
+		expect(ui.jsx.mock.calls.find(([type]) => type === Menu)).toBeUndefined();
 	});
 
 	it("provides Done before Hold in Review lane and executes transitions", () => {
@@ -206,7 +191,7 @@ describe("KanbanTransitionDropdown", () => {
 		assert(menuCall);
 		const menuProps = menuCall[1] as ComponentProps<typeof Menu>;
 		const itemIds = menuProps.items?.map((item) => item.id);
-		expect(itemIds).toEqual(["done", "hold", "close-separator", "close"]);
+		expect(itemIds).toEqual(["done", "hold"]);
 
 		// Select hold
 		menuProps.onSelect?.("hold");
@@ -216,9 +201,6 @@ describe("KanbanTransitionDropdown", () => {
 		// Select done
 		menuProps.onSelect?.("done");
 		expect(markDone).toHaveBeenCalledWith(sessionId);
-
-		menuProps.onSelect?.("close");
-		expect(closePane).toHaveBeenCalledWith(sessionId);
 	});
 
 	it("provides Resume and Done options in To Do lane", () => {
@@ -241,7 +223,7 @@ describe("KanbanTransitionDropdown", () => {
 		assert(menuCall);
 		const menuProps = menuCall[1] as ComponentProps<typeof Menu>;
 		const itemIds = menuProps.items?.map((item) => item.id);
-		expect(itemIds).toEqual(["resume", "done", "close-separator", "close"]);
+		expect(itemIds).toEqual(["resume", "done"]);
 
 		menuProps.onSelect?.("resume");
 		expect(unholdSession).toHaveBeenCalledWith(sessionId);
@@ -273,7 +255,7 @@ describe("KanbanTransitionDropdown", () => {
 		assert(menuCall);
 		const menuProps = menuCall[1] as ComponentProps<typeof Menu>;
 		const itemIds = menuProps.items?.map((item) => item.id);
-		expect(itemIds).toEqual(["reopen", "hold", "close-separator", "close"]);
+		expect(itemIds).toEqual(["reopen", "hold"]);
 
 		menuProps.onSelect?.("reopen");
 		expect(reopen).toHaveBeenCalledWith(sessionId);

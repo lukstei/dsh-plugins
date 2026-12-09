@@ -3,7 +3,7 @@ import type { WorkspaceId } from "@deepseek-ai/dsh-api-workspace-controller/clie
 import type {
 	SessionStatus,
 	SessionStatusSnapshot,
-} from "@deepseek-ai/dsh-client-ui-session/client";
+} from "@deepseek-ai/dsh-client-ui-session-status/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { describe, expect, it } from "vitest";
 import {
@@ -15,11 +15,11 @@ import {
 	formatRelativeTime,
 	getKanbanSessionAlert,
 	getKanbanSessionTitle,
-	getSessionRecency,
+	getSessionTurnEnd,
+	getSessionTurnStart,
 	getStoredKanbanWorkspace,
 	groupSessionsByWorkspace,
 	isKanbanTransitionAllowed,
-	isSessionEligibleForHydration,
 	isSessionInWorkspace,
 	isSessionRelevantToSidebar,
 	isSessionVisibleInKanban,
@@ -28,7 +28,6 @@ import {
 	setStoredKanbanWorkspace,
 	shouldSeedKanbanDraft,
 	sortKanbanSearchHits,
-	sortWorkspacesByRecency,
 } from "../src/client/store.ts";
 import {
 	type KanbanLane,
@@ -103,10 +102,10 @@ describe("isSessionRelevantToSidebar", () => {
 		).toBe(true);
 	});
 
-	it("returns true for sessions in split view", () => {
+	it("returns true for the session the workspace shows", () => {
 		expect(
 			isSessionRelevantToSidebar(s1, undefined, {
-				splitSessionIds: [s1],
+				shownSessionId: s1,
 			}),
 		).toBe(true);
 	});
@@ -118,50 +117,8 @@ describe("isSessionRelevantToSidebar", () => {
 				{ running: false, retainedBy: {} },
 				{
 					activeSessionId: s2,
-					splitSessionIds: [s2],
+					shownSessionId: s2,
 				},
-			),
-		).toBe(false);
-	});
-});
-
-describe("isSessionEligibleForHydration", () => {
-	const now = 1_000_000_000;
-
-	it("returns false for null or undefined summary", () => {
-		expect(isSessionEligibleForHydration(undefined, now)).toBe(false);
-		expect(isSessionEligibleForHydration(null, now)).toBe(false);
-	});
-
-	it("returns true for running sessions regardless of recency", () => {
-		expect(
-			isSessionEligibleForHydration(
-				{ running: true, updatedAt: now - ONE_WEEK_MS - 1000 },
-				now,
-			),
-		).toBe(true);
-	});
-
-	it("returns true for inactive sessions within 7 days", () => {
-		expect(
-			isSessionEligibleForHydration(
-				{ running: false, updatedAt: now - ONE_WEEK_MS },
-				now,
-			),
-		).toBe(true);
-		expect(
-			isSessionEligibleForHydration(
-				{ running: false, updatedAt: now - 1000 },
-				now,
-			),
-		).toBe(true);
-	});
-
-	it("returns false for inactive sessions older than 7 days", () => {
-		expect(
-			isSessionEligibleForHydration(
-				{ running: false, updatedAt: now - ONE_WEEK_MS - 1 },
-				now,
 			),
 		).toBe(false);
 	});
@@ -266,59 +223,46 @@ describe("isSessionInWorkspace", () => {
 	});
 });
 
-describe("sortWorkspacesByRecency", () => {
-	it("sorts workspaces descending by the highest updatedAt of their sessions", () => {
-		const workspaces = [
-			{
-				workspaceId: "w1" as WorkspaceId,
-				sessionIds: ["s1" as SessionId],
-				path: "/w1",
-				title: "W1",
-				createdAt: "2026-01-01",
-				updatedAt: "2026-01-01",
+describe("workspace order", () => {
+	it("keeps the registry order and lists the flat sidebar in group order", () => {
+		const workspaces = ["w1", "w2"].map((id) => ({
+			workspaceId: id as WorkspaceId,
+			sessionIds: [],
+			path: `/${id}`,
+			title: id,
+			createdAt: "2026-01-01",
+			updatedAt: "2026-01-01",
+		}));
+		const managed = (id: string, cwd: string, updatedAt: number) => ({
+			...mockSession(id, false, false, cwd),
+			updatedAt,
+			projectionValues: {
+				kanban: { links: [], sessionId: id as SessionId, createdAt: 1 },
 			},
-			{
-				workspaceId: "w2" as WorkspaceId,
-				sessionIds: ["s2" as SessionId],
-				path: "/w2",
-				title: "W2",
-				createdAt: "2026-01-01",
-				updatedAt: "2026-01-01",
-			},
-		];
-		const sessions = {
-			s1: { updatedAt: 100, cwd: "/w1" },
-			s2: { updatedAt: 500, cwd: "/w2" },
-		};
-
-		const sorted = sortWorkspacesByRecency(workspaces, sessions);
-		expect(sorted[0].workspaceId).toBe("w2");
-		expect(sorted[1].workspaceId).toBe("w1");
-	});
-
-	it("falls back to workspace updatedAt and title when no sessions match", () => {
-		const workspaces = [
-			{
-				workspaceId: "w-beta" as WorkspaceId,
-				sessionIds: [],
-				path: "/beta",
-				title: "Beta",
-				createdAt: "2026-01-01",
-				updatedAt: "2026-01-01T00:00:00.000Z",
-			},
-			{
-				workspaceId: "w-alpha" as WorkspaceId,
-				sessionIds: [],
-				path: "/alpha",
-				title: "Alpha",
-				createdAt: "2026-01-01",
-				updatedAt: "2026-01-02T00:00:00.000Z",
-			},
+		});
+		const sessions = [
+			managed("s-old", "/w1", 100),
+			{ ...managed("s-running", "/w2", 900), running: true },
+			managed("s-new", "/w1", 500),
 		];
 
-		const sorted = sortWorkspacesByRecency(workspaces, {});
-		expect(sorted[0].workspaceId).toBe("w-alpha");
-		expect(sorted[1].workspaceId).toBe("w-beta");
+		const board = deriveKanbanBoard(
+			{
+				ids: sessions.map((s) => s.id),
+				byId: Object.fromEntries(sessions.map((s) => [s.id, s])),
+			},
+			workspaces,
+		);
+
+		expect({
+			workspaces: board.workspaces.map((w) => w.workspaceId),
+			groups: board.workspaceGroups.map((g) => g.sessions.map((s) => s.id)),
+			sidebar: board.sidebarSessions.map((s) => s.id),
+		}).toEqual({
+			workspaces: ["w1", "w2"],
+			groups: [["s-new", "s-old"], ["s-running"]],
+			sidebar: ["s-new", "s-old", "s-running"],
+		});
 	});
 });
 
@@ -419,6 +363,7 @@ describe("getKanbanSessionAlert", () => {
 				sessionId: "s1" as SessionId,
 			},
 			completionUnread: false,
+			completionFailed: false,
 		};
 		expect(getKanbanSessionAlert(status)).toBe("question");
 	});
@@ -432,6 +377,7 @@ describe("getKanbanSessionAlert", () => {
 				sessionId: "s1" as SessionId,
 			},
 			completionUnread: false,
+			completionFailed: false,
 		};
 		expect(getKanbanSessionAlert(status)).toBe("permission");
 	});
@@ -445,6 +391,7 @@ describe("getKanbanSessionAlert", () => {
 				sessionId: "s1" as SessionId,
 			},
 			completionUnread: false,
+			completionFailed: false,
 		};
 		expect(getKanbanSessionAlert(status)).toBe("permission");
 	});
@@ -459,6 +406,7 @@ describe("getKanbanSessionAlert", () => {
 				questions: [{ id: "acp-permission:req-42" }],
 			} as never,
 			completionUnread: false,
+			completionFailed: false,
 		};
 		expect(getKanbanSessionAlert(status)).toBe("permission");
 	});
@@ -472,6 +420,7 @@ describe("getKanbanSessionAlert", () => {
 				sessionId: "s1" as SessionId,
 			},
 			completionUnread: false,
+			completionFailed: false,
 		};
 		expect(getKanbanSessionAlert(status)).toBe("error");
 	});
@@ -485,6 +434,7 @@ describe("getKanbanSessionAlert", () => {
 				sessionId: "s1" as SessionId,
 			},
 			completionUnread: false,
+			completionFailed: false,
 		};
 		expect(getKanbanSessionAlert(status)).toBeUndefined();
 	});
@@ -518,10 +468,17 @@ describe("compareKanbanSessionPriority", () => {
 		expect(compareKanbanSessionPriority(s3, s2)).toBe(1);
 	});
 
-	it("falls back to updatedAt descending when priority tiers are equal", () => {
+	it("falls back to newest turn start when priority tiers are equal", () => {
 		const sRecent = { ...s1, updatedAt: 500 };
 		const sOld = { ...s3, updatedAt: 100 };
 		expect(compareKanbanSessionPriority(sRecent, sOld)).toBe(-400);
+	});
+
+	it("breaks equal turn starts by session id so the order never depends on the input array", () => {
+		const sA = { ...s1, updatedAt: 500 };
+		const sB = { ...s3, updatedAt: 500 };
+		expect(compareKanbanSessionPriority(sA, sB)).toBe(-1);
+		expect(compareKanbanSessionPriority(sB, sA)).toBe(1);
 	});
 });
 
@@ -550,6 +507,7 @@ describe("deriveKanbanBoard", () => {
 					{
 						running: statusRunning,
 						completionUnread: false,
+						completionFailed: false,
 						pendingInteraction: pending
 							? { kind: "approval", key: "approval", sessionId: parent.id }
 							: undefined,
@@ -702,6 +660,7 @@ describe("deriveKanbanBoard", () => {
 					running: true,
 					pendingInteraction: {} as never,
 					completionUnread: false,
+					completionFailed: false,
 				},
 			],
 		]);
@@ -821,7 +780,7 @@ describe("deriveKanbanBoard", () => {
 		]);
 	});
 
-	it("sorts cards by lastActivityAt when session.updatedAt is stale", () => {
+	it("sorts cards by turn start when session.updatedAt is stale", () => {
 		const sStaleUpdatedRecentActivity = {
 			...mockSession("s-stale", false, true),
 			updatedAt: 100, // stale updatedAt from old prompt
@@ -830,7 +789,7 @@ describe("deriveKanbanBoard", () => {
 					links: [],
 					sessionId: "s-stale" as SessionId,
 					createdAt: now,
-					lastActivityAt: 2000, // recent output from scheduled task
+					lastTurnStartedAt: 2000, // scheduled turn started without a user prompt
 					prompt: "Scheduled run prompt",
 				},
 			},
@@ -848,8 +807,8 @@ describe("deriveKanbanBoard", () => {
 			},
 		};
 
-		expect(getSessionRecency(sStaleUpdatedRecentActivity)).toBe(2000);
-		expect(getSessionRecency(sOrdinary)).toBe(500);
+		expect(getSessionTurnStart(sStaleUpdatedRecentActivity)).toBe(2000);
+		expect(getSessionTurnStart(sOrdinary)).toBe(500);
 
 		const board = deriveKanbanBoard(
 			{
@@ -869,6 +828,79 @@ describe("deriveKanbanBoard", () => {
 			"s-stale",
 			"s-ordinary",
 		]);
+	});
+
+	it("keeps running sessions in turn-start order while their turns end", () => {
+		const running = (id: string, startedAt: number, endedAt: number) => ({
+			...mockSession(id, true, false),
+			updatedAt: startedAt,
+			projectionValues: {
+				kanban: {
+					links: [],
+					sessionId: id as SessionId,
+					createdAt: startedAt,
+					lastTurnStartedAt: startedAt,
+					lastTurnEndedAt: endedAt,
+				},
+			},
+		});
+		const ids = ["s-a" as SessionId, "s-b" as SessionId];
+		const derive = (aEnd: number, bEnd: number) =>
+			deriveKanbanBoard(
+				{
+					ids,
+					byId: {
+						"s-a": running("s-a", 100, aEnd),
+						"s-b": running("s-b", 200, bEnd),
+					} as Record<SessionId, SessionSummary>,
+				},
+				[],
+				undefined,
+				now,
+			).sidebarSessions.map((session) => session.id);
+
+		// s-b's turn started later, so it leads; a later turn end moves neither row.
+		expect(derive(150, 250)).toEqual(["s-b", "s-a"]);
+		expect(derive(9000, 8000)).toEqual(["s-b", "s-a"]);
+	});
+
+	it("counts a long turn on the recent-review badge while its end is inside the window", () => {
+		const ws = {
+			workspaceId: "ws-1" as WorkspaceId,
+			path: "/repo",
+			title: "Repo",
+			sessionIds: ["s-long" as SessionId],
+			createdAt: "2026-01-01",
+			updatedAt: "2026-01-01",
+		};
+		const sLong: SessionSummary = {
+			...mockSession("s-long", false, false),
+			updatedAt: now - 41 * 60_000,
+			projectionValues: {
+				kanban: {
+					links: [],
+					sessionId: "s-long" as SessionId,
+					createdAt: now - 41 * 60_000,
+					lastTurnStartedAt: now - 41 * 60_000,
+					lastTurnEndedAt: now - 60_000,
+				},
+			},
+		};
+
+		const board = deriveKanbanBoard(
+			{
+				ids: ["s-long" as SessionId],
+				byId: { "s-long": sLong } as Record<SessionId, SessionSummary>,
+			},
+			[ws],
+			undefined,
+			now,
+		);
+
+		expect(getSessionTurnStart(sLong)).toBe(now - 41 * 60_000);
+		expect(getSessionTurnEnd(sLong)).toBe(now - 60_000);
+		expect(board.totalCounts.inReview).toBe(1);
+		expect(board.totalCounts.recentInReview).toBe(1);
 	});
 
 	it("places pinned sessions in done lane at top regardless of age and recency", () => {
@@ -1151,6 +1183,7 @@ describe("deriveKanbanBoard", () => {
 						sessionId: "s-alert" as SessionId,
 					},
 					completionUnread: false,
+					completionFailed: false,
 				},
 			],
 		]);
@@ -1194,7 +1227,7 @@ describe("deriveKanbanBoard", () => {
 		expect(board.activeSessionId).toBe("s-main");
 	});
 
-	it("keeps closed split members in sidebarSessions even past the done TTL", () => {
+	it("keeps the shown session in sidebarSessions even past the done TTL", () => {
 		const ws = {
 			workspaceId: "ws-1" as WorkspaceId,
 			path: "/repo",
@@ -1236,7 +1269,7 @@ describe("deriveKanbanBoard", () => {
 			[ws],
 			undefined,
 			now,
-			["s-done" as SessionId, "s-active" as SessionId],
+			new Map([["s-done" as SessionId, now]]),
 		);
 
 		expect(board.sidebarSessions.map((session) => session.id)).toEqual([
@@ -1252,7 +1285,34 @@ describe("deriveKanbanBoard", () => {
 		expect(board.totalCounts.running).toBe(1);
 	});
 
-	it("does not list unmanaged split sessions in the sidebar", () => {
+	it("counts only board sessions as live, not a running unmanaged one", () => {
+		const id = "s-unmanaged" as SessionId;
+		const board = deriveKanbanBoard(
+			{
+				ids: [id],
+				byId: {
+					[id]: {
+						id,
+						displayTitle: "Unmanaged",
+						running: true,
+						blank: false,
+						updatedAt: 1000,
+						retainedBy: {},
+						projectionValues: {},
+					},
+				},
+			},
+			[],
+			undefined,
+			2000,
+			new Map([[id, 2000]]),
+		);
+
+		expect(board.liveSessionIds.has(id)).toBe(false);
+		expect(board.sidebarSessions.map((session) => session.id)).toEqual([id]);
+	});
+
+	it("lists an explicitly opened session that has no kanban record", () => {
 		const sUnmanaged = mockSession("s-unmanaged", false, false);
 
 		const board = deriveKanbanBoard(
@@ -1266,10 +1326,12 @@ describe("deriveKanbanBoard", () => {
 			[],
 			undefined,
 			now,
-			["s-unmanaged" as SessionId],
+			new Map([["s-unmanaged" as SessionId, now]]),
 		);
 
-		expect(board.sidebarSessions).toEqual([]);
+		expect(board.sidebarSessions.map((session) => session.id)).toEqual([
+			"s-unmanaged",
+		]);
 	});
 });
 
@@ -1636,7 +1698,7 @@ describe("resolveKanbanStartSession", () => {
 		).toEqual({ action: "passthrough" });
 	});
 
-	it("uses stored Kanban workspace when board panel is open, and falls back to current or recent workspace", () => {
+	it("uses stored Kanban workspace when board panel is open, and falls back to current or first workspace", () => {
 		expect(
 			resolveKanbanStartSession({
 				sidebarMode: "kanban",
@@ -1671,7 +1733,7 @@ describe("resolveKanbanStartSession", () => {
 				workspaces: [ws1, ws2],
 				storedWorkspaceId: "missing-ws",
 			}),
-		).toEqual({ action: "start", workspaceId: "ws-2" });
+		).toEqual({ action: "start", workspaceId: "ws-1" });
 	});
 
 	it("resolves current session workspace over stored workspace when viewing a session", () => {
@@ -1724,6 +1786,7 @@ describe("resolveKanbanStartSession", () => {
 				{
 					running: true,
 					completionUnread: false,
+					completionFailed: false,
 					pendingInteraction: undefined,
 				},
 			],
@@ -1783,17 +1846,18 @@ describe("resolveKanbanStartSession", () => {
 });
 
 describe("sortKanbanSearchHits", () => {
-	it("sorts hits newest-first by session recency while preserving host order on ties", () => {
+	it("sorts hits newest-turn-first while preserving host ranking on ties", () => {
 		const older = { ...mockSession("older", false, false), updatedAt: 100 };
-		const newerByActivity: SessionSummary = {
-			...mockSession("newer-activity", false, false),
+		const newerByTurn: SessionSummary = {
+			...mockSession("newer-turn", false, false),
 			updatedAt: 200,
 			projectionValues: {
 				kanban: {
-					sessionId: "newer-activity" as SessionId,
+					sessionId: "newer-turn" as SessionId,
 					createdAt: 100,
 					links: [],
-					lastActivityAt: 900,
+					lastTurnStartedAt: 900,
+					lastTurnEndedAt: 5000,
 				},
 			},
 		};
@@ -1807,16 +1871,16 @@ describe("sortKanbanSearchHits", () => {
 		};
 
 		const sorted = sortKanbanSearchHits([
-			{ session: older, snippet: "old" },
-			{ session: tiedFirst, snippet: "first" },
-			{ session: newerByActivity, snippet: "newest" },
 			{ session: tiedSecond, snippet: "second" },
+			{ session: older, snippet: "old" },
+			{ session: newerByTurn, snippet: "newest" },
+			{ session: tiedFirst, snippet: "first" },
 		]);
 
 		expect(sorted.map((hit) => hit.session.id)).toEqual([
-			"newer-activity",
-			"tied-first",
+			"newer-turn",
 			"tied-second",
+			"tied-first",
 			"older",
 		]);
 	});

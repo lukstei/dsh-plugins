@@ -251,18 +251,24 @@ function apiFixture(): TypertRemoteNamespace<"workspaceReview"> {
 			value: {
 				kind: "branch",
 				repository: "/repo",
-				ref: target.branch.startsWith("refs/heads/")
-					? target.branch
-					: `refs/heads/${target.branch}`,
+				ref: "refs/heads/feature",
 				base: { kind: "manual", ref: "refs/remotes/origin/develop" },
-				revision: { kind: "all-commits" },
+				revision: {
+					kind: "commit",
+					commit: {
+						sha: target.commit,
+						subject: "Commit title",
+						author: "Author",
+						date: "2026-10-25",
+					},
+				},
 			},
 		})),
 		view: vi.fn<Api["view"]>(async (_session, selection) => {
 			const path =
 				selection.kind === "uncommitted"
 					? `${selection.stage}.txt`
-					: selection.revision.kind === "commit"
+					: selection.kind === "commit" || selection.revision.kind === "commit"
 						? "commit.txt"
 						: `${selection.ref.split("/").at(-1)}.txt`;
 			return { ok: true, value: { kind: "diff", view: view(path) } };
@@ -303,7 +309,12 @@ async function render(
 ): Promise<void> {
 	await act(async () =>
 		root.render(
-			<GitDiffPane sessionId={SessionId(session)} api={api} scope={scope} />,
+			<GitDiffPane
+				sessionId={SessionId(session)}
+				useSessions={(select) => select({ byId: {} } as never)}
+				api={api}
+				scope={scope}
+			/>,
 		),
 	);
 }
@@ -638,6 +649,9 @@ test("file rows start collapsed, load independently, and invalidate closed cache
  `);
 	await click("src/one.ts · added");
 	assert.equal(vi.mocked(api.file).mock.calls.length, 1);
+	expect(
+		container.querySelector("[data-quote]")?.getAttribute("data-quote-path"),
+	).toBe("/repo/src/one.ts");
 	await click("src/two.ts · modified");
 	assert.equal(container.querySelectorAll('[data-testid="diff"]').length, 2);
 	await click("src/one.ts · added");

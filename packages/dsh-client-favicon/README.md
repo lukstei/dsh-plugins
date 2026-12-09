@@ -42,7 +42,7 @@ Install with `dsh plugin --profile <profile> add @lukstei/dsh-client-favicon`. T
       name: '@lukstei/dsh-client-favicon'
 ```
 
-No config. Client plugin (`platform: web`, `immediately: true`). It needs `sessions` and `uiSession`, from `@deepseek-ai/dsh-api-session-controller` and `@deepseek-ai/dsh-client-ui-session`. It needs no notification or audio permission.
+No config. Client plugin (`platform: web`, `immediately: true`). It needs `sessions`, `uiSession` and `uiSession.sessionStatus`, from `@deepseek-ai/dsh-api-session-controller`, `@deepseek-ai/dsh-client-ui-session` and `@deepseek-ai/dsh-client-ui-session-status`. It needs no notification or audio permission.
 
 | Signal | Source | Rendering |
 |---|---|---|
@@ -60,12 +60,13 @@ Other client plugins can inject `faviconBadge` (`IFaviconBadge`, from `@lukstei/
 
 ### Plugin dependencies
 
-Client-side only (`dsh.client`, no host entry). Client `inject`: `sessions`, `uiSession` (all required; the client plugin stays pending without them).
+Client-side only (`dsh.client`; the host entry is a no-op with no `inject`). Client `inject`: `sessions`, `uiSession`, `uiSession.sessionStatus` (all required; the client plugin stays pending without them).
 
 | Plugin / service | Required? | Provided by | Effect without it |
 |---|---|---|---|
 | `sessions` | Required | @deepseek-ai/dsh-api-session-controller | Plugin stays pending; never applies. |
 | `uiSession` | Required | @deepseek-ai/dsh-client-ui-session | Plugin stays pending; never applies. |
+| `uiSession.sessionStatus` | Required | @deepseek-ai/dsh-client-ui-session-status | Plugin stays pending; never applies. |
 
 Provides the client service `faviconBadge`.
 

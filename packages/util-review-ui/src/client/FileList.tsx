@@ -206,7 +206,7 @@ function FileEntry(
 		<Button
 			size="sm"
 			variant="ghost"
-			className={styles.row}
+			className={`${styles.row} ${styles.pinned}`}
 			style={{ paddingInlineStart: 10 + props.depth * 16 }}
 			title={file.path}
 			aria-label={`${file.path} · ${file.status}`}

@@ -12,20 +12,20 @@ import css, {
 } from "@lukstei/util-review-ui/client/GitDiffPane.module.css";
 import { ReviewCard } from "@lukstei/util-review-ui/client/ReviewCard.tsx";
 import {
-	branchLabel,
 	GIT_REVIEW_TOOL,
-	shortSha,
+	presentedReviewScopeSchema,
+	reviewCommit,
 } from "@lukstei/util-review-ui/review";
+import type { PresentedReviewScope } from "@lukstei/util-review-ui/types";
 import {
 	type GitReviewEntry,
-	type GitReviewScopeOrTarget,
-	isBranchReviewScope,
-	reviewScopeOrTargetSchema,
+	scopeBranchName,
+	scopeDescription,
 } from "./review-turn.ts";
 
-/** Injected face: the split-view opener and availability probe. */
+/** Injected face: the session-tabs window opener and availability probe. */
 export interface GitReviewInjected {
-	openReview?: (sessionId: SessionId, scope: GitReviewScopeOrTarget) => void;
+	openReview?: (sessionId: SessionId, scope: PresentedReviewScope) => void;
 	canOpen?: () => boolean;
 }
 
@@ -47,43 +47,30 @@ export type GitReviewCardProps = (
 ) &
 	InjectFace<GitReviewInjected>;
 
-function extractToolCall(block: unknown, key: string): GitReviewEntry | null {
-	if (!block || typeof block !== "object") return null;
-	const isError = "isError" in block && Boolean(block.isError);
-	if (isError) return null;
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null;
+}
 
-	const call =
-		"call" in block && block.call
-			? block.call
-			: "kind" in block && (block as { call?: unknown }).call
-				? (block as { call?: unknown }).call
-				: block;
-	const isRecord = (v: unknown): v is Record<string, unknown> =>
-		typeof v === "object" && v !== null;
-	const toolName =
-		isRecord(call) && typeof call.name === "string" ? call.name : undefined;
-	if (toolName !== GIT_REVIEW_TOOL) return null;
-
-	const argsRaw =
-		isRecord(call) && typeof call.argsRaw === "string"
-			? call.argsRaw
-			: undefined;
-	if (typeof argsRaw !== "string") return null;
-
-	try {
-		const parsed = JSON.parse(argsRaw);
-		const target = reviewScopeOrTargetSchema.safeParse(parsed);
-		if (!target.success) return null;
-		const id =
-			"callId" in block && typeof block.callId === "string"
-				? block.callId
-				: isRecord(call) && typeof call.callId === "string"
-					? call.callId
-					: key;
-		return { id, scope: target.data };
-	} catch {
-		return null;
-	}
+function extractEntry(block: unknown, key: string): GitReviewEntry | null {
+	if (!isRecord(block) || block.kind !== "tool-result") return null;
+	if (block.isError === true) return null;
+	const call = block.call;
+	const name =
+		typeof block.name === "string"
+			? block.name
+			: isRecord(call) && typeof call.name === "string"
+				? call.name
+				: undefined;
+	if (name !== GIT_REVIEW_TOOL) return null;
+	const scope = presentedReviewScopeSchema.safeParse(block.meta);
+	if (!scope.success) return null;
+	const id =
+		typeof block.callId === "string"
+			? block.callId
+			: isRecord(call) && typeof call.callId === "string"
+				? call.callId
+				: key;
+	return { id, scope: scope.data };
 }
 
 function useResolvedReviews(
@@ -115,20 +102,9 @@ function useResolvedReviews(
 				const results: GitReviewEntry[] = [];
 				for (const key of keys) {
 					const node = snapshot.nodes.get(key);
-					if (node?.kind === "assistant-step") {
-						const blocks = (node.data as { blocks?: unknown[] })?.blocks;
-						if (Array.isArray(blocks)) {
-							for (const block of blocks) {
-								const entry = extractToolCall(block, key);
-								if (entry && !results.some((r) => r.id === entry.id)) {
-									results.push(entry);
-								}
-							}
-						}
-					}
 					if (node?.kind === "tool-call") {
-						const root = (node.data as { root?: ToolCallBlock })?.root;
-						const entry = extractToolCall(root, key);
+						const root = (node.data as { root?: ToolCallBlock }).root;
+						const entry = extractEntry(root, key);
 						if (entry && !results.some((r) => r.id === entry.id)) {
 							results.push(entry);
 						}
@@ -145,7 +121,7 @@ function useResolvedReviews(
 }
 
 /**
- * Render the persistent review card for a presented Git review target or scope.
+ * Render the persistent review card for a presented commit review.
  * Intended for turn-tail rendering so it remains visible after turn completion.
  * @param props - turn-tail runtime props and injected opener.
  * @returns the cards, or null when no review target is present.
@@ -157,7 +133,7 @@ export function GitReviewCard(props: GitReviewCardProps) {
 
 	const hasOpener =
 		canOpen !== undefined ? canOpen() : openReview !== undefined;
-	const onOpen = (scope: GitReviewScopeOrTarget) =>
+	const onOpen = (scope: PresentedReviewScope) =>
 		hasOpener && openReview !== undefined
 			? () => openReview(sessionId, scope)
 			: undefined;
@@ -165,38 +141,15 @@ export function GitReviewCard(props: GitReviewCardProps) {
 	return (
 		<div className={css.reviewCardList} data-git-review-cards>
 			<style>{cssText}</style>
-			{reviews.map((review) => {
-				const scope = review.scope;
-				let branch: string;
-				let commitSha: string | null = null;
-				let commitSubject: string | null = null;
-				if (isBranchReviewScope(scope)) {
-					branch = scope.ref;
-					if (scope.revision.kind === "commit") {
-						commitSha = scope.revision.commit.sha;
-						commitSubject = scope.revision.commit.subject;
-					}
-				} else {
-					branch = scope.branch;
-					if (scope.commit !== undefined) {
-						commitSha = scope.commit;
-					}
-				}
-				const description =
-					commitSha === null
-						? "All commits"
-						: commitSubject !== null
-							? `${shortSha(commitSha)} — ${commitSubject}`
-							: shortSha(commitSha);
-				return (
-					<ReviewCard
-						key={review.id}
-						title={branchLabel(branch)}
-						description={description}
-						onOpen={onOpen(review.scope)}
-					/>
-				);
-			})}
+			{reviews.map((review) => (
+				<ReviewCard
+					key={review.id}
+					title={reviewCommit(review.scope).subject}
+					description={scopeDescription(review.scope)}
+					branchName={scopeBranchName(review.scope)}
+					onOpen={onOpen(review.scope)}
+				/>
+			))}
 		</div>
 	);
 }

@@ -4,6 +4,8 @@ import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { CommandId } from "@deepseek-ai/dsh-commands";
 import type { Session } from "@deepseek-ai/dsh-session";
 import { defineTool } from "@deepseek-ai/dsh-tools";
+import { AgentToolRegistry } from "@deepseek-ai/dsh-tools/pipeline";
+import type {} from "@deepseek-ai/dsh-working-directory";
 import { executeScript } from "./executor.ts";
 import {
 	foldScheduleScriptEvent,
@@ -100,6 +102,8 @@ export const inject = [
 	"tools",
 	"skills",
 	"schedule",
+	"agents",
+	"workingDirectory",
 ] as const;
 
 export async function apply(ctx: Context): Promise<void> {
@@ -278,7 +282,7 @@ export async function apply(ctx: Context): Promise<void> {
 					sessionId: session.id,
 				},
 				payload.timeoutMs === undefined ? 30000 : payload.timeoutMs,
-				session.header.cwd,
+				ctx.workingDirectory.get(session),
 				signal,
 			);
 			appendScriptEvent(
@@ -386,7 +390,8 @@ export async function apply(ctx: Context): Promise<void> {
 		return { kind: "reject" };
 	});
 
-	ctx.tools.register(
+	const offeredTools = new AgentToolRegistry();
+	offeredTools.register(
 		defineTool({
 			name: "test_schedule_script",
 			description:
@@ -446,7 +451,7 @@ export async function apply(ctx: Context): Promise<void> {
 							sessionId: agent.session.id,
 						},
 						timeoutMs,
-						agent.session.header.cwd,
+						ctx.workingDirectory.get(agent.session),
 					);
 
 					const durationMs = Date.now() - startTime;
@@ -503,14 +508,10 @@ export async function apply(ctx: Context): Promise<void> {
 				}
 			},
 		}),
-		{
-			when: ({ agent }: { agent: Agent }) =>
-				isScheduleScriptActive(agent.session),
-		},
 	);
 
 	const creatingSessions = new Set<string>();
-	ctx.tools.register(
+	offeredTools.register(
 		defineTool({
 			name: "schedule_script",
 			description:
@@ -608,9 +609,24 @@ export async function apply(ctx: Context): Promise<void> {
 				}
 			},
 		}),
-		{
-			when: ({ agent }: { agent: Agent }) =>
-				isScheduleScriptActive(agent.session),
-		},
 	);
+
+	ctx.tools.include(offeredTools);
+	const offerTools = (agent: Agent): void => {
+		offeredTools.set(
+			agent,
+			isScheduleScriptActive(agent.session)
+				? ["test_schedule_script", "schedule_script"]
+				: [],
+		);
+	};
+	ctx.on("agent/created", ({ agent }) => {
+		offerTools(agent);
+	});
+	// edge case: the agent loop captures a step's tools before `agent/pre-step`, so offers must follow the Session events themselves.
+	ctx.on("session/event", (session) => {
+		const agent = ctx.agents.get(session.id);
+		if (agent !== undefined) offerTools(agent);
+	});
+	for (const agent of ctx.agents.list()) offerTools(agent);
 }

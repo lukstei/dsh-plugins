@@ -5,7 +5,7 @@
  */
 
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
-import type { WorkflowStatus } from "../types.ts";
+import type { WorkflowState } from "../types.ts";
 import type { WorkflowClientContext } from "./context.ts";
 import {
 	getWorkflowState,
@@ -37,7 +37,7 @@ async function dispatchWorkflowCommand(
 	ctx: WorkflowClientContext,
 	sessionId: SessionId,
 	command: string,
-	optimisticStatus: WorkflowStatus,
+	optimisticState: (state: WorkflowState) => WorkflowState,
 ): Promise<void> {
 	const current = getWorkflowState(sessionId);
 	if (current) {
@@ -45,10 +45,7 @@ async function dispatchWorkflowCommand(
 			sessionId,
 			{
 				...current,
-				state: {
-					...current.state,
-					status: optimisticStatus,
-				},
+				state: optimisticState(current.state),
 			},
 			current.invocation.runId,
 		);
@@ -94,7 +91,10 @@ export async function sendResumeCommand(
 	sessionId: SessionId,
 	command = "/wf-resume",
 ): Promise<void> {
-	await dispatchWorkflowCommand(ctx, sessionId, command, "running");
+	await dispatchWorkflowCommand(ctx, sessionId, command, (state) => ({
+		...state,
+		status: "running",
+	}));
 }
 
 /**
@@ -109,5 +109,14 @@ export async function sendDiscardCommand(
 	sessionId: SessionId,
 	command = "/wf-abort",
 ): Promise<void> {
-	await dispatchWorkflowCommand(ctx, sessionId, command, "aborted");
+	// An explicit discard is final: drop the failure payload the Retry button reads.
+	await dispatchWorkflowCommand(ctx, sessionId, command, (state) => {
+		const {
+			error: _error,
+			pauseReason: _pauseReason,
+			waveProgress: _waveProgress,
+			...rest
+		} = state;
+		return { ...rest, status: "aborted" };
+	});
 }

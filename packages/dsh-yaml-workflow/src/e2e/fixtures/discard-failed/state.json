@@ -1,0 +1,38 @@
+{
+	"latestRun": {
+		"workflow": {
+			"name": "Discard Failed Run",
+			"args": {},
+			"steps": [
+				{
+					"kind": "subagent",
+					"name": "Subagent",
+					"prompt": "Do the task",
+					"config": {
+						"provider": "spawn"
+					},
+					"output": "result"
+				},
+				{
+					"kind": "print",
+					"name": "Step 2",
+					"text": "Result: {{outputs.result}}"
+				}
+			]
+		},
+		"invocation": {
+			"targetPath": "workflow.yaml",
+			"rawInput": "workflow.yaml",
+			"resolvedArgs": {},
+			"runId": "test-session-run"
+		},
+		"state": {
+			"stepIndex": 0,
+			"status": "aborted"
+		}
+	},
+	"lastResult": {
+		"kind": "success",
+		"text": "Workflow discarded at step 1/2"
+	}
+}

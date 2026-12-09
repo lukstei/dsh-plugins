@@ -1,0 +1,3 @@
+- insert:
+    - id: hint-quote
+      name: '@lukstei/dsh-client-hint-quote'

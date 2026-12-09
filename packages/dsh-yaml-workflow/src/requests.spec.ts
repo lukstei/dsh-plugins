@@ -321,12 +321,18 @@ test.each(["complete", "failure", "resume", "discard", "interrupt"] as const)(
 		);
 		release.resolve();
 		await execution;
-		if (ending === "resume" || ending === "discard" || ending === "interrupt") {
+		if (
+			ending === "resume" ||
+			ending === "discard" ||
+			ending === "interrupt" ||
+			ending === "failure"
+		) {
 			await drainWorkflowRequests(runner);
 			assert.deepEqual(runner.printedTexts, []);
 			assert.equal(cleaned, true);
 			if (ending === "resume") await resumeWorkflow({ effects: runner });
 			else {
+				// A failed run pauses and holds the queue until the user retries or discards.
 				runner.resetAbortController();
 				await discardWorkflow({ effects: runner });
 			}

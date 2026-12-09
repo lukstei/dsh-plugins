@@ -12,7 +12,7 @@ import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { SessionEventMap } from "@deepseek-ai/dsh-session/types";
 import type { SubagentActivationSpec } from "@deepseek-ai/dsh-subagent";
 import { test, vi } from "vitest";
-import { DshWorkflowEffectContext } from "./effects.ts";
+import { DshWorkflowEffectContext, SubagentStepError } from "./effects.ts";
 
 vi.mock("node:fs/promises", { spy: true });
 
@@ -69,6 +69,7 @@ test("watchAbort triggers controller abort on turn/end with aborted reason", () 
 	const effects = new DshWorkflowEffectContext({
 		ctx: mockCtx as unknown as Context,
 		agent: agent as unknown as Agent,
+		modelShortcuts: {},
 	});
 
 	const controller = new AbortController();
@@ -97,32 +98,16 @@ test("watchAbort triggers controller abort on turn/end with aborted reason", () 
 	assert.equal((listeners["session/event"] || []).length, 0);
 });
 
-test("resolveWorkflowFile: throws if cwd is missing", async () => {
-	const { agent } = createMockDshAgent("/tmp");
-	agent.session.header.cwd = "";
-	const effects = new DshWorkflowEffectContext({
-		ctx: {} as unknown as Context,
-		agent: agent as unknown as Agent,
-	});
-
-	await assert.rejects(
-		async () => {
-			await effects.resolveWorkflowFile("wf.yaml");
-		},
-		{
-			message:
-				"Session working directory (agent.session.header.cwd) is missing",
-		},
-	);
-});
-
 test("resolveWorkflowFile: finds direct file, with auto extension, in cwd, in .agents/wf, or throws if not found", async () => {
 	const testDir = await mkdtemp(path.join(tmpdir(), "dsh-effects-find-"));
 	try {
 		const { agent } = createMockDshAgent(testDir);
 		const effects = new DshWorkflowEffectContext({
-			ctx: {} as unknown as Context,
+			ctx: {
+				workingDirectory: { get: () => agent.session.header.cwd },
+			} as unknown as Context,
 			agent: agent as unknown as Agent,
+			modelShortcuts: {},
 		});
 
 		// 1. Direct file in cwd
@@ -161,8 +146,11 @@ test("readWorkflow reads content from resolved file path", async () => {
 	try {
 		const { agent } = createMockDshAgent(testDir);
 		const effects = new DshWorkflowEffectContext({
-			ctx: {} as unknown as Context,
+			ctx: {
+				workingDirectory: { get: () => agent.session.header.cwd },
+			} as unknown as Context,
 			agent: agent as unknown as Agent,
+			modelShortcuts: {},
 		});
 
 		const file = path.join(testDir, "read-test.yaml");
@@ -175,32 +163,16 @@ test("readWorkflow reads content from resolved file path", async () => {
 	}
 });
 
-test("listWorkflowFiles: throws if cwd is missing", async () => {
-	const { agent } = createMockDshAgent("/tmp");
-	agent.session.header.cwd = "";
-	const effects = new DshWorkflowEffectContext({
-		ctx: {} as unknown as Context,
-		agent: agent as unknown as Agent,
-	});
-
-	await assert.rejects(
-		async () => {
-			await effects.listWorkflowFiles("local");
-		},
-		{
-			message:
-				"Session working directory (agent.session.header.cwd) is missing",
-		},
-	);
-});
-
 test("listWorkflowFiles: scans and sorts workflow files recursively in local scope", async () => {
 	const testDir = await mkdtemp(path.join(tmpdir(), "dsh-effects-list-"));
 	try {
 		const { agent } = createMockDshAgent(testDir);
 		const effects = new DshWorkflowEffectContext({
-			ctx: {} as unknown as Context,
+			ctx: {
+				workingDirectory: { get: () => agent.session.header.cwd },
+			} as unknown as Context,
 			agent: agent as unknown as Agent,
+			modelShortcuts: {},
 		});
 
 		const wfDir = path.join(testDir, ".agents/wf");
@@ -229,6 +201,7 @@ test("dispatchPrompt creates user message with workflow notice and summary", asy
 	const effects = new DshWorkflowEffectContext({
 		ctx: {} as unknown as Context,
 		agent: agent as unknown as Agent,
+		modelShortcuts: {},
 	});
 
 	await effects.dispatchPrompt({
@@ -267,6 +240,7 @@ test("dispatchSubagent delegates to subagents service with delivery caller and o
 	const effects = new DshWorkflowEffectContext({
 		ctx: mockCtx as unknown as Context,
 		agent: agent as unknown as Agent,
+		modelShortcuts: {},
 	});
 
 	const res = await effects.dispatchSubagent({
@@ -311,6 +285,7 @@ test("dispatchSubagent passes agentOptions when model or thinking is configured"
 		ctx: mockCtx as unknown as Context,
 		// type-safe: test agent mock with stubbed session and event log
 		agent: agent as unknown as Agent,
+		modelShortcuts: {},
 	});
 
 	await effects.dispatchSubagent({
@@ -351,6 +326,7 @@ test("dispatchSubagent passes provider to agentOptions when llmProvider is confi
 		ctx: mockCtx as unknown as Context,
 		// type-safe: test agent mock with stubbed session and event log
 		agent: agent as unknown as Agent,
+		modelShortcuts: {},
 	});
 
 	await effects.dispatchSubagent({
@@ -397,6 +373,7 @@ test("dispatchSubagent passes outputSchema and returns structured data", async (
 	const effects = new DshWorkflowEffectContext({
 		ctx: mockCtx as unknown as Context,
 		agent: agent as unknown as Agent,
+		modelShortcuts: {},
 	});
 
 	const schema = {
@@ -448,6 +425,7 @@ test("dispatchSubagent pauses workflow when subagent is aborted", async () => {
 	const effects = new DshWorkflowEffectContext({
 		ctx: mockCtx as unknown as Context,
 		agent: agent as unknown as Agent,
+		modelShortcuts: {},
 	});
 
 	const controller = new AbortController();
@@ -477,6 +455,7 @@ test("logInfo calls logger when present", () => {
 	const effectsWithLog = new DshWorkflowEffectContext({
 		ctx: {} as unknown as Context,
 		agent: agent as unknown as Agent,
+		modelShortcuts: {},
 		log: logger,
 	});
 
@@ -488,6 +467,7 @@ test("logInfo calls logger when present", () => {
 	const effectsNoLog = new DshWorkflowEffectContext({
 		ctx: {} as unknown as Context,
 		agent: agent as unknown as Agent,
+		modelShortcuts: {},
 	});
 	effectsNoLog.logInfo("System info");
 });
@@ -497,8 +477,11 @@ test("resolveOutputPath and checkFileWritten validation", async () => {
 	try {
 		const { agent } = createMockDshAgent(testDir);
 		const effects = new DshWorkflowEffectContext({
-			ctx: {} as unknown as Context,
+			ctx: {
+				workingDirectory: { get: () => agent.session.header.cwd },
+			} as unknown as Context,
 			agent: agent as unknown as Agent,
+			modelShortcuts: {},
 		});
 
 		// 1. Workspace base
@@ -554,8 +537,11 @@ test("ensureScratchDirectory creates base, .gitignore, and session directories",
 	try {
 		const { agent } = createMockDshAgent(testDir);
 		const effects = new DshWorkflowEffectContext({
-			ctx: {} as unknown as Context,
+			ctx: {
+				workingDirectory: { get: () => agent.session.header.cwd },
+			} as unknown as Context,
 			agent: agent as unknown as Agent,
+			modelShortcuts: {},
 		});
 
 		for (const code of ["EACCES", "ENOTDIR", "EIO"]) {
@@ -586,6 +572,7 @@ test("recordOutput and getCapturedOutput record and retrieve outputs from sessio
 	const effects = new DshWorkflowEffectContext({
 		ctx: {} as unknown as Context,
 		agent: agent as unknown as Agent,
+		modelShortcuts: {},
 	});
 
 	// Initially no captured output
@@ -676,8 +663,12 @@ test("validateSubagentRoute validates subagent provider, agentOptions, presets, 
 		ctx: mockCtx as unknown as Context,
 		agent: {
 			...agent,
-			options: { provider: "deepseek", model: "deepseek-chat" },
+			options: {},
+			model: {
+				current: () => ({ provider: "deepseek", model: "deepseek-chat" }),
+			},
 		} as unknown as Agent,
+		modelShortcuts: {},
 	});
 
 	// 1. Success on valid route
@@ -759,4 +750,276 @@ test("validateSubagentRoute validates subagent provider, agentOptions, presets, 
 	});
 	assert.equal(unregThinking.valid, false);
 	assert.match(unregThinking.message, /Reasoning effort 'ultra' unsupported/);
+});
+
+test("uses ctx.workingDirectory.get instead of stale session.header.cwd after directory change", async () => {
+	const initialDir = await mkdtemp(path.join(tmpdir(), "dsh-effects-init-"));
+	const movedDir = await mkdtemp(path.join(tmpdir(), "dsh-effects-moved-"));
+	try {
+		const movedWfDir = path.join(movedDir, ".agents/wf");
+		await mkdir(movedWfDir, { recursive: true });
+		const movedWfFile = path.join(movedWfDir, "moved.yaml");
+		await writeFile(
+			movedWfFile,
+			`name: Moved
+steps:
+  - print: ok`,
+			"utf8",
+		);
+
+		const { agent } = createMockDshAgent(initialDir);
+		const effects = new DshWorkflowEffectContext({
+			ctx: {
+				workingDirectory: { get: () => movedDir },
+			} as unknown as Context,
+			agent: agent as unknown as Agent,
+			modelShortcuts: {},
+		});
+
+		assert.equal(await effects.resolveWorkflowFile("moved.yaml"), movedWfFile);
+		const listed = await effects.listWorkflowFiles("local");
+		assert.deepEqual(
+			listed.map((entry) => entry.target),
+			["moved.yaml"],
+		);
+		assert.equal(
+			effects.resolveOutputPath("out.md", "workspace"),
+			path.resolve(movedDir, "out.md"),
+		);
+		assert.equal(
+			await effects.ensureScratchDirectory(),
+			path.resolve(movedDir, ".agents/scratch", agent.id),
+		);
+	} finally {
+		await rm(initialDir, { recursive: true, force: true });
+		await rm(movedDir, { recursive: true, force: true });
+	}
+});
+
+function createTurnOutcomeAgent(
+	outcomes: readonly SessionEventMap["turn/end"]["reason"][],
+) {
+	const events: { type: string; data: unknown }[] = [];
+	const agent = {
+		id: "turn-outcome-sess",
+		session: {
+			header: { cwd: "/tmp" },
+			requestHeader() {
+				return undefined;
+			},
+			snapshotEvents() {
+				return events;
+			},
+			append(type: string, data: unknown) {
+				events.push({ type, data });
+			},
+		},
+		followup() {
+			for (const reason of outcomes) {
+				events.push({ type: "turn/end", data: { turn: 1, reason } });
+			}
+		},
+		whenIdle() {
+			return Promise.resolve();
+		},
+	};
+	return agent;
+}
+
+test("dispatchPrompt fails when the waited-for turn ended in error", async () => {
+	const agent = createTurnOutcomeAgent([
+		{
+			kind: "error",
+			error: { message: "Upstream 500", code: "PROVIDER_ERROR" },
+		},
+	]);
+	const effects = new DshWorkflowEffectContext({
+		ctx: {} as Context,
+		agent: agent as unknown as Agent,
+		modelShortcuts: {},
+	});
+
+	await assert.rejects(
+		effects.dispatchPrompt({
+			type: "prompt",
+			stepLabel: "Step 1 of 1: Work",
+			promptText: "Do work",
+		}),
+		/Agent turn failed: Upstream 500 \(PROVIDER_ERROR\)/,
+	);
+});
+
+test("dispatchPrompt fails when the last turn hit max-tokens", async () => {
+	const agent = createTurnOutcomeAgent([{ kind: "max-tokens" }]);
+	const effects = new DshWorkflowEffectContext({
+		ctx: {} as Context,
+		agent: agent as unknown as Agent,
+		modelShortcuts: {},
+	});
+
+	await assert.rejects(
+		effects.dispatchPrompt({
+			type: "prompt",
+			stepLabel: "Step 1 of 1: Work",
+			promptText: "Do work",
+		}),
+		/max-tokens/,
+	);
+});
+
+test("dispatchPrompt fails when the turn was blocked before it ran", async () => {
+	const agent = createTurnOutcomeAgent([{ kind: "blocked" }]);
+	const effects = new DshWorkflowEffectContext({
+		ctx: {} as Context,
+		agent: agent as unknown as Agent,
+		modelShortcuts: {},
+	});
+
+	await assert.rejects(
+		effects.dispatchPrompt({
+			type: "prompt",
+			stepLabel: "Step 1 of 1: Work",
+			promptText: "Do work",
+		}),
+		/blocked before it ran/,
+	);
+});
+
+test("dispatchPrompt ignores a max-tokens turn that a later turn completed", async () => {
+	const agent = createTurnOutcomeAgent([
+		{ kind: "max-tokens" },
+		{ kind: "completed" },
+	]);
+	const effects = new DshWorkflowEffectContext({
+		ctx: {} as Context,
+		agent: agent as unknown as Agent,
+		modelShortcuts: {},
+	});
+
+	await effects.dispatchPrompt({
+		type: "prompt",
+		stepLabel: "Step 1 of 1: Work",
+		promptText: "Do work",
+	});
+});
+
+test("dispatchPrompt does not treat an aborted turn as a step failure", async () => {
+	const agent = createTurnOutcomeAgent([
+		{ kind: "aborted", reason: { kind: "user" } },
+	]);
+	const effects = new DshWorkflowEffectContext({
+		ctx: {} as Context,
+		agent: agent as unknown as Agent,
+		modelShortcuts: {},
+	});
+
+	await effects.dispatchPrompt({
+		type: "prompt",
+		stepLabel: "Step 1 of 1: Work",
+		promptText: "Do work",
+	});
+});
+
+test.each(["error", "max-tokens", "refusal"] as const)(
+	"dispatchSubagent throws a step error for stop reason %s",
+	async (stopReason) => {
+		const mockSubagents = {
+			startActivation() {
+				return Promise.resolve({
+					childId: "child-42",
+					result: Promise.resolve({
+						stopReason,
+						output: [],
+						diagnostic: "provider detail",
+					}),
+				});
+			},
+		};
+		const effects = new DshWorkflowEffectContext({
+			ctx: { subagents: mockSubagents } as unknown as Context,
+			agent: createMockDshAgent("/tmp").agent as unknown as Agent,
+			modelShortcuts: {},
+		});
+
+		await assert.rejects(
+			effects.dispatchSubagent({
+				type: "subagent",
+				stepLabel: "Step 1 of 1: Sub",
+				promptText: "Do work",
+				config: {},
+			}),
+			(error: unknown) =>
+				error instanceof SubagentStepError &&
+				error.stopReason === stopReason &&
+				error.childId === "child-42" &&
+				error.diagnostic === "provider detail",
+		);
+	},
+);
+
+test("dispatchSubagent continues a stored child session", async () => {
+	let startActivationArgs: unknown;
+	const mockSubagents = {
+		startActivation(args: unknown) {
+			startActivationArgs = args;
+			return Promise.resolve({
+				childId: "child-7",
+				result: Promise.resolve({
+					stopReason: "completed",
+					output: [{ type: "text", text: "done" }],
+				}),
+			});
+		},
+	};
+	const effects = new DshWorkflowEffectContext({
+		ctx: { subagents: mockSubagents } as unknown as Context,
+		agent: createMockDshAgent("/tmp").agent as unknown as Agent,
+		modelShortcuts: {},
+	});
+
+	await effects.dispatchSubagent({
+		type: "subagent",
+		stepLabel: "Step 1 of 1: Sub",
+		promptText: "Continue",
+		config: {},
+		resumeChildId: "child-7",
+	});
+
+	const args = startActivationArgs as SubagentActivationSpec;
+	assert.equal(args.childId, "child-7");
+	assert.deepEqual(args.prompt, [{ type: "text", text: "Continue" }]);
+});
+
+test("canContinueSubagent follows the provider's continuable support", () => {
+	const lookups: string[] = [];
+	const makeEffects = (provider: unknown) =>
+		new DshWorkflowEffectContext({
+			ctx: {
+				subagents: {
+					getProvider: (name: string) => {
+						lookups.push(name);
+						return provider;
+					},
+				},
+			} as unknown as Context,
+			agent: createMockDshAgent("/tmp").agent as unknown as Agent,
+			modelShortcuts: {},
+		});
+
+	assert.equal(
+		makeEffects({
+			prepareContinuable: () => Promise.resolve({}),
+		}).canContinueSubagent({}),
+		true,
+	);
+	assert.equal(makeEffects({ start: () => {} }).canContinueSubagent({}), false);
+	assert.equal(makeEffects(undefined).canContinueSubagent({}), false);
+	assert.equal(
+		makeEffects({
+			prepareContinuable: () => Promise.resolve({}),
+		}).canContinueSubagent({ provider: "custom" }),
+		true,
+	);
+	// The configured provider must be resolved, not a constant.
+	assert.deepEqual(lookups, ["spawn", "spawn", "spawn", "custom"]);
 });

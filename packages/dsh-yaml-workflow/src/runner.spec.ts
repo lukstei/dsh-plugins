@@ -16,6 +16,7 @@ import type {
 } from "@deepseek-ai/dsh-commands";
 import type { UserMessage } from "@deepseek-ai/dsh-llm";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import { SubagentError } from "@deepseek-ai/dsh-subagent";
 import { expect, test } from "vitest";
 import { resolveResumeCommand, sendResumeCommand } from "./client/actions.ts";
 import {
@@ -146,7 +147,7 @@ test("filesystem verification errors stop execution without output retries", asy
 		  "promptCount": 1,
 		  "result": {
 		    "kind": "error",
-		    "text": "Workflow execution failed at step 1/2: Permission denied",
+		    "text": "Workflow execution failed at step 1/2: Permission denied. Fix the cause, then press Retry or run /wf-resume",
 		  },
 		}
 	`);
@@ -167,9 +168,14 @@ function createMockRunnerContext(options?: {
 				options?.registered?.set(cmd.name, cmd);
 			},
 		},
+		agents: { list: () => [], get: () => undefined },
+		workingDirectory: {
+			get: (session: { header: { cwd: string } }) => session.header.cwd,
+		},
 		tools: {
-			register(tool: { name: string }) {
-				options?.registeredTools?.set(tool.name, tool);
+			include(registry: { getAll(): readonly { name: string }[] }) {
+				for (const tool of registry.getAll())
+					options?.registeredTools?.set(tool.name, tool);
 			},
 		},
 		sessionProjections: {
@@ -205,13 +211,15 @@ test("dsh-workflow-runner metadata and registration", async () => {
 		"subagents",
 		"tools",
 		"skills",
+		"agents",
+		"workingDirectory",
 	]);
 
 	const registered = new Map<string, CommandDefinition>();
 	const registeredTools = new Map<string, unknown>();
 	const mockCtx = createMockRunnerContext({ registered, registeredTools });
 
-	await apply(mockCtx as unknown as Context); // cast: partial mock Context for unit test
+	await apply(mockCtx as unknown as Context, { modelShortcuts: {} }); // cast: partial mock Context for unit test
 	const wfCmd = registered.get("wf");
 	assert.ok(wfCmd, "wf command should be registered");
 	assert.equal(wfCmd.name, "wf");
@@ -221,7 +229,10 @@ test("dsh-workflow-runner metadata and registration", async () => {
 	const resumeCmd = registered.get("wf-resume");
 	assert.ok(resumeCmd, "wf-resume command should be registered");
 	assert.equal(resumeCmd.name, "wf-resume");
-	assert.equal(resumeCmd.description, "Resume an interrupted workflow");
+	assert.equal(
+		resumeCmd.description,
+		"Resume a paused workflow or retry the failed step",
+	);
 	assert.equal(resumeCmd.input?.hint, "[instructions]");
 
 	const saveOutputTool = registeredTools.get("save_output");
@@ -233,7 +244,7 @@ test("/wf returns error when invoked with invalid workflow path", async () => {
 	const loggedWarns: string[] = [];
 	const mockCtx = createMockRunnerContext({ registered, loggedWarns });
 
-	await apply(mockCtx as unknown as Context);
+	await apply(mockCtx as unknown as Context, { modelShortcuts: {} });
 	const wfCmd = registered.get("wf");
 	assert.ok(wfCmd);
 
@@ -1111,9 +1122,11 @@ steps:
 		runner.dispatchedSubagents[0].effect.stepLabel,
 		"Step 1 of 3: Simple Subagent",
 	);
-	assert.equal(
-		runner.dispatchedSubagents[0].effect.promptText,
-		"Scan security",
+	assert.ok(
+		runner.dispatchedSubagents[0].effect.promptText.includes("Scan security"),
+	);
+	assert.ok(
+		runner.dispatchedSubagents[0].effect.promptText.includes("<rules>"),
 	);
 	assert.equal(runner.dispatchedSubagents[0].effect.config.preset, undefined);
 	assert.equal(runner.dispatchedSubagents[0].effect.config.model, undefined);
@@ -1123,9 +1136,11 @@ steps:
 		runner.dispatchedSubagents[1].effect.stepLabel,
 		"Step 2 of 3: Configured Subagent",
 	);
-	assert.equal(
-		runner.dispatchedSubagents[1].effect.promptText,
-		"Audit database",
+	assert.ok(
+		runner.dispatchedSubagents[1].effect.promptText.includes("Audit database"),
+	);
+	assert.ok(
+		runner.dispatchedSubagents[1].effect.promptText.includes("<rules>"),
 	);
 	assert.equal(runner.dispatchedSubagents[1].effect.config.provider, "spawn");
 	assert.equal(
@@ -1168,6 +1183,84 @@ steps:
 	assert.equal(
 		runner.dispatchedSubagents[0].effect.config.model,
 		"deepseek-reasoner",
+	);
+});
+
+test("executeWorkflow expands configured model shortcuts for subagent steps", async () => {
+	const runner = new WorkflowTestRunner({
+		sessionId: "test-subagent-model-shortcut",
+		modelShortcuts: {
+			fast: "deepseek/deepseek-chat",
+			smart: "acp-codex-acp/gpt-6.1-sol:high",
+		},
+	});
+	runner.registerWorkflow(
+		"model-shortcut.yaml",
+		`
+name: "Shortcut Flow"
+args:
+  model:
+    type: string
+    default: "smart"
+steps:
+  - name: "Fast Audit"
+    prompt: "Run check"
+    subagent: "@reviewer/fast"
+    output: fast_out
+  - name: "Smart Audit"
+    prompt: "Run check"
+    subagent: "{{args.model}}"
+    output: smart_out
+  - print: "Done: {{outputs.fast_out}} {{outputs.smart_out}}"
+`,
+	);
+
+	const runResult = await executeWorkflow({
+		effects: runner,
+		targetPath: "model-shortcut.yaml",
+	});
+
+	assert.equal(runResult.kind, "success");
+	assert.equal(runner.dispatchedSubagents.length, 2);
+	assert.deepEqual(runner.dispatchedSubagents[0].effect.config, {
+		provider: "spawn",
+		llmProvider: "deepseek",
+		preset: "reviewer",
+		model: "deepseek-chat",
+	});
+	assert.deepEqual(runner.dispatchedSubagents[1].effect.config, {
+		provider: "spawn",
+		llmProvider: "acp-codex-acp",
+		model: "gpt-6.1-sol",
+		thinking: "high",
+	});
+});
+
+test("validateWorkflowTarget expands model shortcuts before route validation", async () => {
+	const runner = new WorkflowTestRunner({
+		sessionId: "test-subagent-model-shortcut-validation",
+		modelShortcuts: { fast: "openai/invalid-model" },
+	});
+	runner.registerWorkflow(
+		"model-shortcut-invalid.yaml",
+		`name: Shortcut Validation Flow
+steps:
+  - name: Audit Step
+    prompt: "Scan repo"
+    subagent: "fast"
+    output: result
+  - print: "{{outputs.result}}"`,
+	);
+
+	const result = await validateWorkflowTarget(
+		"model-shortcut-invalid.yaml",
+		runner,
+	);
+
+	assert.equal(result.kind, "error");
+	assert.match(
+		result.text,
+		/Validation error in workflow 'model-shortcut-invalid\.yaml': Subagent step 1 \('Audit Step'\): Model 'invalid-model' is not valid/,
 	);
 });
 
@@ -1480,6 +1573,7 @@ test("DshWorkflowEffectContext runtime integration and service delegation", asyn
 	const effects = new DshWorkflowEffectContext({
 		ctx: mockCtx as unknown as Context,
 		agent: mockAgent as unknown as Agent,
+		modelShortcuts: {},
 	});
 
 	assert.equal(effects.sessionId, "dsh-sess-42");
@@ -1644,8 +1738,11 @@ test("DshWorkflowEffectContext resolves workflow files from filesystem locations
 		};
 
 		const effects = new DshWorkflowEffectContext({
-			ctx: {} as unknown as Context,
+			ctx: {
+				workingDirectory: { get: () => mockAgent.session.header.cwd },
+			} as unknown as Context,
 			agent: mockAgent as unknown as Agent,
+			modelShortcuts: {},
 		});
 
 		// Direct resolution
@@ -1669,23 +1766,6 @@ test("DshWorkflowEffectContext resolves workflow files from filesystem locations
 		await assert.rejects(
 			() => effects.resolveWorkflowFile("nonexistent"),
 			/Workflow file not found for target 'nonexistent'/,
-		);
-
-		// Missing cwd error
-		const agentNoCwd = {
-			...mockAgent,
-			session: {
-				...mockAgent.session,
-				header: {},
-			},
-		};
-		const effectsNoCwd = new DshWorkflowEffectContext({
-			ctx: {} as unknown as Context,
-			agent: agentNoCwd as unknown as Agent,
-		});
-		await assert.rejects(
-			() => effectsNoCwd.resolveWorkflowFile("direct-wf.yaml"),
-			/Session working directory \(agent\.session\.header\.cwd\) is missing/,
 		);
 	} finally {
 		await rm(tempDir, { recursive: true, force: true });
@@ -1719,7 +1799,7 @@ steps:
 	assert.equal(execRes.kind, "success");
 	assert.equal(execRes.text, "Completed workflow (2 steps)");
 
-	// 4. Background error handling emits aborted state
+	// 4. Background error handling emits a failed pause so the run stays retryable
 	const errorRunner = new WorkflowTestRunner({ sessionId: "err-test-session" });
 	errorRunner.registerWorkflow(
 		"failing-flow.yaml",
@@ -1744,14 +1824,16 @@ steps:
 
 	const latestRun = errorRunner.getLatestRun();
 	assert.ok(latestRun);
-	assert.equal(latestRun.state.status, "aborted");
+	assert.equal(latestRun.state.status, "paused");
+	assert.equal(latestRun.state.pauseReason, "failed");
+	assert.equal(latestRun.state.error, "Simulated prompt failure");
 });
 
 test("/wf command clears prompt immediately on valid invocation and executes in background", async () => {
 	const registered = new Map<string, CommandDefinition>();
 	const mockCtx = createMockRunnerContext({ registered });
 
-	await apply(mockCtx as unknown as Context);
+	await apply(mockCtx as unknown as Context, { modelShortcuts: {} });
 	const wfCmd = registered.get("wf");
 	assert.ok(wfCmd);
 
@@ -1961,7 +2043,7 @@ test("/wf-abort command executes discardWorkflow through registered handler", as
 	const registered = new Map<string, CommandDefinition>();
 	const mockCtx = createMockRunnerContext({ registered });
 
-	await apply(mockCtx as unknown as Context);
+	await apply(mockCtx as unknown as Context, { modelShortcuts: {} });
 	const abortCmd = registered.get("wf-abort");
 	assert.ok(abortCmd);
 
@@ -2144,6 +2226,7 @@ test("DshWorkflowEffectContext watchAbort aborts controller with kind 'pause' on
 	const effects = new DshWorkflowEffectContext({
 		ctx: mockCtx as unknown as Context,
 		agent: mockAgent as unknown as Agent,
+		modelShortcuts: {},
 	});
 
 	const abortCtrl = new AbortController();
@@ -2317,7 +2400,8 @@ steps:
 
 	const latestRun = runner.getLatestRun();
 	assert.ok(latestRun);
-	assert.equal(latestRun.state.status, "aborted");
+	assert.equal(latestRun.state.status, "paused");
+	assert.equal(latestRun.state.pauseReason, "failed");
 	assert.equal(latestRun.state.stepIndex, 1);
 	assert.equal(
 		latestRun.state.error,
@@ -2352,7 +2436,8 @@ steps:
 
 	const latestRun = runner.getLatestRun();
 	assert.ok(latestRun);
-	assert.equal(latestRun.state.status, "aborted");
+	assert.equal(latestRun.state.status, "paused");
+	assert.equal(latestRun.state.pauseReason, "failed");
 	assert.equal(latestRun.state.error, "Custom string error failure");
 	assert.equal(latestRun.state.stepIndex, 0);
 });
@@ -2509,7 +2594,7 @@ test("/wf slash command handler validates missing files while a workflow is runn
 	const registered = new Map<string, CommandDefinition>();
 	const mockCtx = createMockRunnerContext({ registered });
 
-	await apply(mockCtx as unknown as Context);
+	await apply(mockCtx as unknown as Context, { modelShortcuts: {} });
 	const wfCmd = registered.get("wf");
 	assert.ok(wfCmd);
 
@@ -2658,8 +2743,11 @@ test("DshWorkflowEffectContext listWorkflowFiles reads from local and common dir
 		};
 
 		const effects = new DshWorkflowEffectContext({
-			ctx: {} as unknown as Context,
+			ctx: {
+				workingDirectory: { get: () => mockAgent.session.header.cwd },
+			} as unknown as Context,
 			agent: mockAgent as unknown as Agent,
+			modelShortcuts: {},
 		});
 
 		const localFiles = await effects.listWorkflowFiles("local");
@@ -2675,7 +2763,7 @@ test("/wf-list command returns list of workflows through registered handler", as
 	const registered = new Map<string, CommandDefinition>();
 	const mockCtx = createMockRunnerContext({ registered });
 
-	await apply(mockCtx as unknown as Context);
+	await apply(mockCtx as unknown as Context, { modelShortcuts: {} });
 	const listCmd = registered.get("wf-list");
 	assert.ok(listCmd);
 	assert.equal(listCmd.name, "wf-list");
@@ -2886,7 +2974,7 @@ steps:
 	assert.equal(finalRun.state.stepIndex, 3);
 });
 
-test("executeWorkflow cancels sibling subagents when one fails in parallel wave", async () => {
+test("executeWorkflow keeps sibling subagents running when one fails in parallel wave", async () => {
 	let siblingAborted = false;
 
 	class AbortCheckRunner extends WorkflowTestRunner {
@@ -2933,11 +3021,17 @@ steps:
 
 	assert.equal(result.kind, "error");
 	assert.match(result.text, /Subagent 1 crash/);
-	assert.equal(siblingAborted, true);
+	assert.equal(siblingAborted, false);
 	const latestRun = runner.getLatestRun();
 	assert.ok(latestRun);
-	assert.equal(latestRun.state.status, "aborted");
+	assert.equal(latestRun.state.status, "paused");
+	assert.equal(latestRun.state.pauseReason, "failed");
 	assert.equal(latestRun.state.stepIndex, 0);
+	// The sibling finished, so its paid-for result is kept for the retry.
+	assert.equal(
+		latestRun.state.waveProgress?.["1"]?.done?._?.outputText,
+		"Mock subagent output for Step 2 of 3: Sub 2",
+	);
 });
 
 test("executeWorkflow attributes failure to the specific failing step in a parallel subagent wave", async () => {
@@ -2983,30 +3077,23 @@ steps:
 	assert.match(result.text, /Subagent 2 crash/);
 	const latestRun = runner.getLatestRun();
 	assert.ok(latestRun);
-	assert.equal(latestRun.state.status, "aborted");
+	assert.equal(latestRun.state.status, "paused");
+	assert.equal(latestRun.state.pauseReason, "failed");
 	assert.equal(latestRun.state.stepIndex, 1);
 });
 
-test("executeWorkflow preserves root failing step index when sibling subagent rejects during abort cascade", async () => {
-	class AbortRejectRunner extends WorkflowTestRunner {
+test("executeWorkflow records every rejected subagent and pauses at the earliest failed step", async () => {
+	class BothFailRunner extends WorkflowTestRunner {
 		override async dispatchSubagent(
 			effect: Extract<WorkflowEffect, { type: "subagent" }>,
-			signal?: AbortSignal,
-		) {
-			if (effect.stepLabel.includes("Sub 2")) {
-				await new Promise((resolve) => setTimeout(resolve, 10));
-				throw new Error("Subagent 2 crash");
-			}
-			return new Promise<SubagentDispatchResult>((_resolve, reject) => {
-				signal?.addEventListener("abort", () => {
-					reject(new Error("Subagent 1 aborted"));
-				});
-			});
+		): Promise<SubagentDispatchResult> {
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			throw new Error(`${effect.stepLabel} crash`);
 		}
 	}
 
-	const runner = new AbortRejectRunner({
-		sessionId: "test-abort-reject-wave",
+	const runner = new BothFailRunner({
+		sessionId: "test-both-fail-wave",
 	});
 	runner.registerWorkflow(
 		"fail-step2-abort-cascade.yaml",
@@ -3030,11 +3117,14 @@ steps:
 	});
 
 	assert.equal(result.kind, "error");
-	assert.match(result.text, /Subagent 2 crash/);
+	assert.match(result.text, /2 of 2 subagent step\(s\) failed/);
+	assert.match(result.text, /Sub 1 crash/);
+	assert.match(result.text, /Sub 2 crash/);
 	const latestRun = runner.getLatestRun();
 	assert.ok(latestRun);
-	assert.equal(latestRun.state.status, "aborted");
-	assert.equal(latestRun.state.stepIndex, 1);
+	assert.equal(latestRun.state.status, "paused");
+	assert.equal(latestRun.state.pauseReason, "failed");
+	assert.equal(latestRun.state.stepIndex, 0);
 });
 
 test("executeWorkflow handles skipped subagents in wave", async () => {
@@ -3262,7 +3352,8 @@ test("executeWorkflow reports correct failed stepIndex and preserves atomic outp
 	assert.match(result.text, /Step 2 subagent output verification failed/);
 	const latestRun = runner.getLatestRun();
 	assert.ok(latestRun);
-	assert.equal(latestRun.state.status, "aborted");
+	assert.equal(latestRun.state.status, "paused");
+	assert.equal(latestRun.state.pauseReason, "failed");
 	assert.equal(latestRun.state.stepIndex, 1);
 	assert.equal(latestRun.state.outputs?.text_out, undefined);
 });
@@ -3598,4 +3689,527 @@ steps:
 	);
 	assert.equal(abortedValRes.kind, "error");
 	assert.match(abortedValRes.text, /Preflight validation aborted by signal/);
+});
+
+test("a failed prompt step pauses the workflow and does not run later steps", async () => {
+	const runner = new WorkflowTestRunner({ sessionId: "fail-stop-sess" });
+	runner.registerWorkflow(
+		"fail-stop.yaml",
+		`steps:
+  - name: First
+    prompt: First
+  - name: Second
+    prompt: Second
+  - name: Third
+    print: third`,
+	);
+	let attempts = 0;
+	runner.onPrompt = (effect) => {
+		if (effect.stepLabel.includes("First")) {
+			attempts++;
+			if (attempts === 1) throw new Error("model unavailable");
+		}
+	};
+
+	const result = await executeWorkflow({
+		effects: runner,
+		targetPath: "fail-stop.yaml",
+	});
+	assert.equal(result.kind, "error");
+	assert.equal(runner.dispatchedPrompts.length, 1);
+
+	const failedRun = runner.getLatestRun();
+	assert.ok(failedRun);
+	assert.equal(failedRun.state.status, "paused");
+	assert.equal(failedRun.state.pauseReason, "failed");
+	assert.equal(failedRun.state.stepIndex, 0);
+	assert.equal(failedRun.state.error, "model unavailable");
+
+	const resume = await resumeWorkflow({ effects: runner });
+	assert.equal(resume.kind, "success");
+	const finalRun = runner.getLatestRun();
+	assert.ok(finalRun);
+	assert.equal(finalRun.state.status, "completed");
+	assert.equal(finalRun.state.error, undefined);
+	assert.equal(runner.dispatchedPrompts.length, 3);
+});
+
+test("a subagent stop-reason failure pauses even when the step declares no outputs", async () => {
+	const runner = new WorkflowTestRunner({
+		sessionId: "subagent-stop-failure",
+		behavior: {
+			subagent: {
+				failures: { "0": { stopReason: "refusal", diagnostic: "policy" } },
+			},
+		},
+	});
+	runner.registerWorkflow(
+		"sub-stop.yaml",
+		`steps:
+  - name: Sub
+    prompt: Do work
+    subagent: true
+    output: result
+  - print: "after {{outputs.result}}"`,
+	);
+
+	const result = await executeWorkflow({
+		effects: runner,
+		targetPath: "sub-stop.yaml",
+	});
+	assert.equal(result.kind, "error");
+	assert.match(result.text, /refusal: policy/);
+	const run = runner.getLatestRun();
+	assert.ok(run);
+	assert.equal(run.state.status, "paused");
+	assert.equal(run.state.pauseReason, "failed");
+	assert.deepEqual(runner.printedTexts, []);
+});
+
+test("retrying a wave re-dispatches only the failed item and keeps sibling results", async () => {
+	const runner = new WorkflowTestRunner({
+		sessionId: "wave-retry",
+		behavior: {
+			subagent: {
+				failures: { "1": { stopReason: "error", diagnostic: "boom" } },
+			},
+		},
+	});
+	runner.registerWorkflow(
+		"wave.yaml",
+		`steps:
+  - name: Sub 1
+    prompt: Task 1
+    subagent: true
+    output: out1
+  - name: Sub 2
+    prompt: Task 2
+    subagent: true
+    output: out2
+  - name: Final
+    print: "{{outputs.out1}} {{outputs.out2}}"`,
+	);
+
+	const first = await executeWorkflow({
+		effects: runner,
+		targetPath: "wave.yaml",
+	});
+	assert.equal(first.kind, "error");
+	assert.equal(runner.dispatchedSubagents.length, 2);
+
+	const failedRun = runner.getLatestRun();
+	assert.ok(failedRun);
+	assert.equal(failedRun.state.status, "paused");
+	assert.equal(failedRun.state.pauseReason, "failed");
+	assert.equal(failedRun.state.stepIndex, 1);
+	// The completed sibling step is already recorded, so only the failed item is stored.
+	assert.equal(
+		failedRun.state.outputs?.out1,
+		"Mock subagent output for Step 1 of 3: Sub 1",
+	);
+	assert.equal(
+		failedRun.state.waveProgress?.["1"]?.failed?._?.childId,
+		"mock-child-1",
+	);
+
+	const resume = await resumeWorkflow({ effects: runner });
+	assert.equal(resume.kind, "success");
+	assert.equal(runner.dispatchedSubagents.length, 3);
+	assert.equal(
+		runner.dispatchedSubagents[2].effect.stepLabel,
+		"Step 2 of 3: Sub 2",
+	);
+	assert.match(
+		runner.dispatchedSubagents[2].effect.promptText,
+		/workflow-continuation/,
+	);
+
+	const finalRun = runner.getLatestRun();
+	assert.ok(finalRun);
+	assert.equal(finalRun.state.status, "completed");
+	assert.equal(finalRun.state.waveProgress, undefined);
+	assert.deepEqual(finalRun.state.outputs, {
+		out1: "Mock subagent output for Step 1 of 3: Sub 1",
+		out2: "Mock subagent output for Step 2 of 3: Sub 2",
+	});
+	assert.deepEqual(runner.printedTexts, [
+		"Mock subagent output for Step 1 of 3: Sub 1 Mock subagent output for Step 2 of 3: Sub 2",
+	]);
+});
+
+test("a wave that fails output verification keeps its subagent results for the retry", async () => {
+	const runner = new WorkflowTestRunner({
+		sessionId: "wave-verify-retry",
+		behavior: { subagent: { structured: { report: "report.md" } } },
+	});
+	runner.registerWorkflow(
+		"verify.yaml",
+		`steps:
+  - name: Sub
+    prompt: Write report
+    subagent: true
+    outputs:
+      report:
+        type: file
+        path: report.md
+        base: workspace
+  - print: "Report: {{outputs.report}}"`,
+	);
+
+	const first = await executeWorkflow({
+		effects: runner,
+		targetPath: "verify.yaml",
+	});
+	assert.equal(first.kind, "error");
+	assert.match(first.text, /output verification failed/);
+	assert.equal(runner.dispatchedSubagents.length, 1);
+
+	runner.writeFile("report.md", "report body");
+	const resume = await resumeWorkflow({ effects: runner });
+	assert.equal(resume.kind, "success");
+	assert.equal(runner.dispatchedSubagents.length, 1);
+
+	const finalRun = runner.getLatestRun();
+	assert.ok(finalRun);
+	assert.equal(finalRun.state.status, "completed");
+	assert.equal(finalRun.state.outputs?.report, "report.md");
+});
+
+test("an interrupted wave keeps finished siblings and retries only the stopped item", async () => {
+	const runner = new WorkflowTestRunner({ sessionId: "wave-interrupt" });
+	// Sub 1 finishes first; the stop lands while Sub 2 is still running.
+	let stopped = false;
+	runner.onSubagent = async (effect) => {
+		if (!stopped && effect.stepLabel.includes("Sub 2")) {
+			stopped = true;
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			runner.abortController.abort({ kind: "pause" });
+		}
+	};
+	runner.registerWorkflow(
+		"wave-int.yaml",
+		`steps:
+  - name: Sub 1
+    prompt: Task 1
+    subagent: true
+    output: out1
+  - name: Sub 2
+    prompt: Task 2
+    subagent: true
+    output: out2
+  - name: Final
+    print: "{{outputs.out1}} {{outputs.out2}}"`,
+	);
+
+	const first = await executeWorkflow({
+		effects: runner,
+		targetPath: "wave-int.yaml",
+	});
+	assert.equal(first.kind, "success");
+	const paused = runner.getLatestRun();
+	assert.ok(paused);
+	assert.equal(paused.state.status, "paused");
+	assert.equal(paused.state.pauseReason, "interrupted");
+	assert.equal(
+		paused.state.waveProgress?.["0"]?.done?._?.outputText,
+		"Mock subagent output for Step 1 of 3: Sub 1",
+	);
+	assert.equal(paused.state.waveProgress?.["1"], undefined);
+
+	runner.resetAbortController();
+	const resume = await resumeWorkflow({ effects: runner });
+	assert.equal(resume.kind, "success");
+	assert.equal(runner.dispatchedSubagents.length, 3);
+	assert.equal(
+		runner.dispatchedSubagents[2].effect.stepLabel,
+		"Step 2 of 3: Sub 2",
+	);
+
+	const finalRun = runner.getLatestRun();
+	assert.ok(finalRun);
+	assert.equal(finalRun.state.status, "completed");
+	assert.equal(finalRun.state.waveProgress, undefined);
+	assert.deepEqual(finalRun.state.outputs, {
+		out1: "Mock subagent output for Step 1 of 3: Sub 1",
+		out2: "Mock subagent output for Step 2 of 3: Sub 2",
+	});
+});
+
+test("retrying a subagent whose structured output was unusable re-dispatches it", async () => {
+	const runner = new WorkflowTestRunner({
+		sessionId: "wave-structured-retry",
+		behavior: {
+			subagent: {
+				structuredOutputs: {
+					"0": { other: "value" },
+					"1": { findings: "real finding" },
+				},
+			},
+		},
+	});
+	runner.registerWorkflow(
+		"structured.yaml",
+		`steps:
+  - name: Scan
+    prompt: Scan
+    subagent: true
+    outputs:
+      findings:
+        type: string
+  - print: "Findings: {{outputs.findings}}"`,
+	);
+
+	const first = await executeWorkflow({
+		effects: runner,
+		targetPath: "structured.yaml",
+	});
+	assert.equal(first.kind, "error");
+	assert.match(first.text, /structured output 'findings' is missing or empty/);
+	assert.equal(runner.dispatchedSubagents.length, 1);
+	// The cached reply is unusable, so it is replaced by a validation failure on retry.
+	const failedRun = runner.getLatestRun();
+	assert.ok(failedRun);
+	assert.equal(
+		failedRun.state.waveProgress?.["0"]?.failed?._?.stopReason,
+		"validation",
+	);
+	assert.equal(failedRun.state.waveProgress?.["0"]?.done, undefined);
+
+	const resume = await resumeWorkflow({ effects: runner });
+	assert.equal(resume.kind, "success");
+	assert.equal(runner.dispatchedSubagents.length, 2);
+
+	const finalRun = runner.getLatestRun();
+	assert.ok(finalRun);
+	assert.equal(finalRun.state.status, "completed");
+	assert.equal(finalRun.state.outputs?.findings, "real finding");
+});
+
+test("discardWorkflow clears a pre-upgrade aborted failure", async () => {
+	const runner = new WorkflowTestRunner({ sessionId: "legacy-discard" });
+	const workflow = {
+		name: "Legacy Failure",
+		args: {},
+		steps: [{ kind: "prompt", name: "Step 1", prompt: "work" }],
+	};
+	runner.events.push(
+		{
+			type: "command/run",
+			data: {
+				name: WORKFLOW_EVENT_NAME,
+				args: JSON.stringify({
+					action: "init",
+					workflow,
+					invocation: {
+						targetPath: "legacy.yaml",
+						resolvedArgs: {},
+						runId: "legacy-run",
+					},
+					runId: "legacy-run",
+					sessionId: "legacy-discard",
+				}),
+			},
+		},
+		{
+			type: "command/run",
+			data: {
+				name: WORKFLOW_EVENT_NAME,
+				args: JSON.stringify({
+					action: "state",
+					stepIndex: 0,
+					status: "aborted",
+					error: "old failure",
+					runId: "legacy-run",
+					sessionId: "legacy-discard",
+				}),
+			},
+		},
+	);
+
+	const before = runner.getLatestRun();
+	assert.equal(before?.state.status, "aborted");
+	assert.equal(before?.state.error, "old failure");
+
+	const result = await discardWorkflow({ effects: runner });
+	assert.equal(result.kind, "success");
+
+	const after = runner.getLatestRun();
+	assert.ok(after);
+	assert.equal(after.state.status, "aborted");
+	assert.equal(after.state.error, undefined);
+});
+
+test("a subagent that cannot be continued falls back to a fresh dispatch", async () => {
+	class NotContinuableRunner extends WorkflowTestRunner {
+		override async dispatchSubagent(
+			effect: Extract<WorkflowEffect, { type: "subagent" }>,
+			signal?: AbortSignal,
+		): Promise<SubagentDispatchResult> {
+			if (effect.resumeChildId !== undefined) {
+				throw new SubagentError("child cannot continue", "NOT_CONTINUABLE");
+			}
+			return super.dispatchSubagent(effect, signal);
+		}
+	}
+
+	const runner = new NotContinuableRunner({
+		sessionId: "wave-not-continuable",
+		behavior: {
+			subagent: {
+				failures: { "0": { stopReason: "error", diagnostic: "boom" } },
+			},
+		},
+	});
+	runner.registerWorkflow(
+		"continuation.yaml",
+		`steps:
+  - name: Sub
+    prompt: Do work
+    subagent: true
+    output: result
+  - print: "Result: {{outputs.result}}"`,
+	);
+
+	const first = await executeWorkflow({
+		effects: runner,
+		targetPath: "continuation.yaml",
+	});
+	assert.equal(first.kind, "error");
+
+	const resume = await resumeWorkflow({ effects: runner });
+	assert.equal(resume.kind, "success");
+	// The continuation attempt is rejected before dispatch; the fresh start succeeds.
+	assert.equal(runner.dispatchedSubagents.length, 2);
+
+	const finalRun = runner.getLatestRun();
+	assert.ok(finalRun);
+	assert.equal(finalRun.state.status, "completed");
+});
+
+test("a continuation failure that is not a resume problem is reported, not retried fresh", async () => {
+	class BrokenContinuationRunner extends WorkflowTestRunner {
+		override async dispatchSubagent(
+			effect: Extract<WorkflowEffect, { type: "subagent" }>,
+			signal?: AbortSignal,
+		): Promise<SubagentDispatchResult> {
+			if (effect.resumeChildId !== undefined) {
+				throw new Error("provider exploded");
+			}
+			return super.dispatchSubagent(effect, signal);
+		}
+	}
+
+	const runner = new BrokenContinuationRunner({
+		sessionId: "wave-broken-continuation",
+		behavior: {
+			subagent: {
+				failures: { "0": { stopReason: "error", diagnostic: "boom" } },
+			},
+		},
+	});
+	runner.registerWorkflow(
+		"broken-continuation.yaml",
+		`steps:
+  - name: Sub
+    prompt: Do work
+    subagent: true
+    output: result
+  - print: "Result: {{outputs.result}}"`,
+	);
+
+	const first = await executeWorkflow({
+		effects: runner,
+		targetPath: "broken-continuation.yaml",
+	});
+	assert.equal(first.kind, "error");
+
+	const resume = await resumeWorkflow({ effects: runner });
+	assert.equal(resume.kind, "error");
+	assert.match(resume.text, /provider exploded/);
+	assert.equal(runner.dispatchedSubagents.length, 1);
+
+	const failedRun = runner.getLatestRun();
+	assert.ok(failedRun);
+	assert.equal(failedRun.state.status, "paused");
+	assert.equal(failedRun.state.pauseReason, "failed");
+	assert.match(
+		failedRun.state.waveProgress?.["0"]?.failed?._?.message ?? "",
+		/provider exploded/,
+	);
+});
+
+test("a subagent max-tokens failure without a diagnostic reports the reason once", async () => {
+	const runner = new WorkflowTestRunner({
+		sessionId: "subagent-max-tokens",
+		behavior: { subagent: { failures: { "0": { stopReason: "max-tokens" } } } },
+	});
+	runner.registerWorkflow(
+		"max-tokens.yaml",
+		`steps:
+  - name: Sub
+    prompt: Do work
+    subagent: true
+    output: result
+  - print: "Result: {{outputs.result}}"`,
+	);
+
+	const result = await executeWorkflow({
+		effects: runner,
+		targetPath: "max-tokens.yaml",
+	});
+	assert.equal(result.kind, "error");
+	assert.match(result.text, /\(max-tokens\)/);
+	assert.doesNotMatch(result.text, /max-tokens: max-tokens/);
+
+	const resume = await resumeWorkflow({ effects: runner });
+	assert.equal(resume.kind, "success");
+	const continuation = runner.dispatchedSubagents[1];
+	assert.match(
+		continuation.effect.promptText,
+		/ended with stop reason 'max-tokens'\n/,
+	);
+});
+
+test("a provider without continuable children retries with the original prompt", async () => {
+	class FreshOnlyRunner extends WorkflowTestRunner {
+		override canContinueSubagent(): boolean {
+			return false;
+		}
+	}
+
+	const runner = new FreshOnlyRunner({
+		sessionId: "wave-fresh-only",
+		behavior: {
+			subagent: {
+				failures: { "0": { stopReason: "error", diagnostic: "boom" } },
+			},
+		},
+	});
+	runner.registerWorkflow(
+		"fresh-only.yaml",
+		`steps:
+  - name: Sub
+    prompt: Do the task
+    subagent: true
+    output: result
+  - print: "Result: {{outputs.result}}"`,
+	);
+
+	const first = await executeWorkflow({
+		effects: runner,
+		targetPath: "fresh-only.yaml",
+	});
+	assert.equal(first.kind, "error");
+
+	const resume = await resumeWorkflow({ effects: runner });
+	assert.equal(resume.kind, "success");
+	assert.equal(runner.dispatchedSubagents.length, 2);
+	const retry = runner.dispatchedSubagents[1].effect;
+	assert.equal(retry.resumeChildId, undefined);
+	assert.match(retry.promptText, /Do the task/);
+	assert.doesNotMatch(retry.promptText, /workflow-continuation/);
+
+	const finalRun = runner.getLatestRun();
+	assert.ok(finalRun);
+	assert.equal(finalRun.state.status, "completed");
 });

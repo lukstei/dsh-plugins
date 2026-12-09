@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { Context } from "@deepseek-ai/cordis";
 import { TypertGatewayService } from "@deepseek-ai/dsh-api-gateway";
 import * as clientGateway from "@deepseek-ai/dsh-api-gateway/client";
@@ -21,6 +22,55 @@ import {
 } from "../src/search.ts";
 import { KanbanSearch } from "../src/search-host.ts";
 
+type Observation = Awaited<ReturnType<SessionQueryEngine["observeSession"]>>;
+
+const prompt = (seq: number, text: string, kind = "user") => ({
+	type: "user/message",
+	seq,
+	time: seq * 100,
+	surfaceOp: "append",
+	data: { source: { kind }, content: [{ type: "text", text }] },
+});
+
+const reply = (seq: number, ...content: object[]) => ({
+	type: "assistant/message",
+	seq,
+	time: seq * 100,
+	surfaceOp: "append",
+	data: { message: { content } },
+});
+
+/** Provide cold session logs, keyed by ID, the way DSH reads and lists them. */
+function provideLogs(
+	ctx: Context,
+	logs: Record<string, readonly object[]> = {},
+) {
+	const revisions = new Map(Object.keys(logs).map((id) => [id, "r1"]));
+	const observeSession = vi.fn(
+		async (id: SessionId) =>
+			// edge case: the search reads only events and revision from the lease
+			({
+				events: logs[id],
+				revision: revisions.get(id),
+				[Symbol.dispose]: () => {},
+			}) as unknown as Observation,
+	);
+	const snapshot = (id: string) => ({
+		header: { id },
+		revision: revisions.get(id),
+	});
+	ctx.provide("sessionPersistence", {
+		list: async () => [...revisions.keys()].map(snapshot),
+		stat: async (id: string) => snapshot(id),
+	});
+	ctx.provide("sessions", { get: () => undefined });
+	return { observeSession, revisions };
+}
+
+// edge case: only the header ID of a candidate hit is read
+const candidates = (...ids: string[]) =>
+	ids.map((id) => ({ header: { id } }) as unknown as SessionSearchHit);
+
 declare module "@deepseek-ai/dsh-typert-protocol" {
 	interface PrincipalMap {
 		"kanban-test": { readonly kind: "kanban-test" };
@@ -41,6 +91,7 @@ test("restricts the query to authorized board sessions before ranking and limiti
 	ctx.provide("sessionQuery", { searchSessions });
 	ctx.provide("remoteAccess", { allows });
 	ctx.provide("typert", { register: vi.fn() });
+	provideLogs(ctx);
 	const search = new KanbanSearch(ctx);
 	expect(
 		await search.search(
@@ -48,7 +99,7 @@ test("restricts the query to authorized board sessions before ranking and limiti
 			new AbortController().signal,
 		),
 	).toEqual({ items: [], hasMore: false });
-	expect(searchSessions.mock.calls[0][0]).toMatchInlineSnapshot(`
+	expect(searchSessions.mock.calls.at(-1)?.[0]).toMatchInlineSnapshot(`
 		{
 		  "eventFilters": [
 		    {
@@ -62,10 +113,11 @@ test("restricts the query to authorized board sessions before ranking and limiti
 		      "kind": "surface",
 		      "values": [
 		        "current",
+		        "shadowed",
 		      ],
 		    },
 		  ],
-		  "limit": 50,
+		  "limit": 100,
 		  "query": "phrase",
 		  "sessionFilters": [
 		    {
@@ -85,6 +137,7 @@ test("an empty or wholly unauthorized scope never becomes a global query", async
 	ctx.provide("sessionQuery", { searchSessions });
 	ctx.provide("remoteAccess", { allows: () => false });
 	ctx.provide("typert", { register: vi.fn() });
+	provideLogs(ctx);
 	const search = new KanbanSearch(ctx);
 	for (const sessionIds of [[], ["forbidden"]]) {
 		expect(
@@ -105,6 +158,7 @@ test("the real Gateway validates the contract and enforces caller access before 
 		.fn<SessionQueryEngine["searchSessions"]>()
 		.mockResolvedValue({ items: [] });
 	ctx.provide("sessionQuery", { searchSessions });
+	provideLogs(ctx);
 	new KanbanSearch(ctx);
 	const gateway = new TypertGatewayService(ctx, {});
 	const peer: PeerScope = {
@@ -150,7 +204,7 @@ test("the real Gateway validates the contract and enforces caller access before 
 		],
 	});
 	expect(await gateway.invoke(call)).toEqual({ items: [], hasMore: false });
-	expect(searchSessions.mock.calls[0][0].sessionFilters).toEqual([
+	expect(searchSessions.mock.calls.at(-1)?.[0].sessionFilters).toEqual([
 		{ kind: "id", values: ["allowed"] },
 	]);
 	await expect(
@@ -192,176 +246,163 @@ test("the real Client Remote mounts the contract and sends the scoped wire reque
 	await ctx.fiber.dispose();
 });
 
-test.each(["results", "revoked", "aborted"])(
-	"preserves scoped paging and handles %s after the provider settles",
-	async (outcome) => {
-		const ctx = new Context();
-		const controller = new AbortController();
-		const allows = vi.fn(() => true);
-		const pending =
-			Promise.withResolvers<
-				Awaited<ReturnType<SessionQueryEngine["searchSessions"]>>
-			>();
-		const searchSessions = vi
-			.fn<SessionQueryEngine["searchSessions"]>()
-			.mockReturnValue(pending.promise);
-		ctx.provide("sessionQuery", { searchSessions });
-		ctx.provide("remoteAccess", { allows });
-		ctx.provide("typert", { register: vi.fn() });
-		const search = new KanbanSearch(ctx);
-		const request = searchRequestSchema.parse({
-			query: "phrase",
-			sessionIds: ["allowed"],
-		});
-		const result = search.search(request, controller.signal);
-		if (outcome === "revoked") allows.mockReturnValue(false);
-		if (outcome === "aborted") controller.abort();
-		const hit: SessionSearchHit = {
-			header: {
-				id: request.sessionIds[0],
-				version: 4,
-				isSeeded: false,
-				createdAt: 0,
-			},
-			live: true,
-			persisted: false,
-			bestMatch: {
-				sessionId: request.sessionIds[0],
-				// edge case: fixture sequence and cursor values use DSH's branded wire types
-				seq: 0 as SessionSearchHit["bestMatch"]["seq"],
-				type: "user/message",
-				time: 0,
-				surface: "current",
-				snippet: "matched phrase",
-			},
-		};
-		// edge case: fixture continuation values use DSH's branded cursor type
-		pending.resolve({
-			items: [hit],
-			nextCursor: "more" as SessionSearchCursor,
-		});
-		if (outcome === "aborted") {
-			await expect(result).rejects.toMatchObject({ name: "AbortError" });
-		} else {
-			expect(await result).toEqual({
-				items:
-					outcome === "revoked"
-						? []
-						: [{ sessionId: request.sessionIds[0], snippet: "matched phrase" }],
-				hasMore: true,
-			});
-		}
-		expect(searchSessions.mock.calls[0][1]).toEqual({
-			signal: controller.signal,
-		});
-		await ctx.fiber.dispose();
-	},
-);
-
-test("searchEvents queries an authorized session with cursor, limit 5, and revokes/aborts cleanly", async () => {
-	const sessionId = "workspace-session" as SessionId;
+function host(
+	logs: Record<string, readonly object[]>,
+	searchSessions: SessionQueryEngine["searchSessions"],
+	allows: () => boolean = () => true,
+) {
 	const ctx = new Context();
-	const allows = vi.fn(() => true);
-	const pending =
-		Promise.withResolvers<
-			Awaited<ReturnType<SessionQueryEngine["searchEvents"]>>
-		>();
-	const searchEvents = vi
-		.fn<SessionQueryEngine["searchEvents"]>()
-		.mockReturnValueOnce(pending.promise)
-		.mockResolvedValueOnce({
-			session: { id: sessionId, version: 4, isSeeded: false, createdAt: 0 },
-			items: [],
-		});
-	ctx.provide("sessionQuery", { searchSessions: vi.fn(), searchEvents });
+	const provided = provideLogs(ctx, logs);
+	ctx.provide("sessionQuery", {
+		searchSessions,
+		observeSession: provided.observeSession,
+	});
 	ctx.provide("remoteAccess", { allows });
 	ctx.provide("typert", { register: vi.fn() });
-	const search = new KanbanSearch(ctx);
+	return { ctx, search: new KanbanSearch(ctx), ...provided };
+}
 
-	const controller = new AbortController();
-	const request = searchEventsRequestSchema.parse({
-		query: "phrase",
-		sessionId,
-		cursor: "page-1",
-	});
-	const promise = search.searchEvents(request, controller.signal);
-	expect(searchEvents).toHaveBeenCalledWith(
-		{
-			sessionId,
-			query: "phrase",
-			filters: [
-				{ kind: "type", values: ["user/message", "assistant/message"] },
-				{ kind: "surface", values: ["current"] },
-			],
-			limit: 5,
-			cursor: "page-1",
-		},
-		{ signal: controller.signal },
-	);
-	pending.resolve({
-		session: { id: sessionId, version: 4, isSeeded: false, createdAt: 0 },
-		items: [
-			{
-				sessionId,
-				// edge case: fixture sequence and cursor values use DSH branded wire types
-				seq: 4 as SessionSearchHit["bestMatch"]["seq"],
-				type: "assistant/message",
-				time: 1234,
-				surface: "current",
-				snippet: "matched <phrase>",
-			},
-		],
-		nextCursor: "page-2" as SessionSearchCursor,
-	});
-	expect(await promise).toEqual({
-		items: [
-			{
-				seq: 4,
-				type: "assistant/message",
-				time: 1234,
-				snippet: "matched <phrase>",
-			},
-		],
-		nextCursor: "page-2",
-	});
+const parse = (sessionIds: string[]) =>
+	searchRequestSchema.parse({ query: "pool teardown", sessionIds });
 
-	// Unauthorized session returns empty without hitting sessionQuery
-	allows.mockReturnValue(false);
+test("keeps only typed prompts and reply text, paging past false candidates", async () => {
+	const logs = {
+		injected: [
+			prompt(1, "AGENTS.md: pool teardown", "agent-instructions"),
+			reply(2, { type: "tool-call", arguments: "pool teardown" }),
+			reply(3, { type: "reasoning", text: "pool teardown" }),
+			{ ...prompt(4, "pool teardown"), surfaceOp: { op: "replace" } },
+		],
+		typed: [prompt(1, "please fix the pool teardown")],
+		answered: [reply(1, { type: "text", text: "Pool teardown is fixed." })],
+	};
+	const searchSessions = vi
+		.fn<SessionQueryEngine["searchSessions"]>()
+		.mockImplementation(async (request) => {
+			if (request.sessionFilters === undefined) return { items: [] };
+			const [filter] = request.sessionFilters;
+			assert(filter.kind === "id");
+			return filter.values.includes("injected" as SessionId)
+				? {
+						items: candidates("injected", "typed"),
+						// edge case: fixture continuation values use DSH's branded cursor type
+						nextCursor: "more" as SessionSearchCursor,
+					}
+				: { items: candidates("answered") };
+		});
+	const { ctx, search } = host(logs, searchSessions);
 	expect(
-		await search.searchEvents(
-			{ query: "phrase", sessionId },
+		await search.search(
+			parse(["injected", "typed", "answered"]),
 			new AbortController().signal,
 		),
-	).toEqual({ items: [] });
-	expect(searchEvents).toHaveBeenCalledTimes(1);
-
-	// Revoked mid-flight hides late results
-	const revokedPending =
-		Promise.withResolvers<
-			Awaited<ReturnType<SessionQueryEngine["searchEvents"]>>
-		>();
-	searchEvents.mockReturnValueOnce(revokedPending.promise);
-	allows.mockReturnValue(true);
-	const revokedPromise = search.searchEvents(
-		{ query: "phrase", sessionId },
-		new AbortController().signal,
-	);
-	allows.mockReturnValue(false);
-	revokedPending.resolve({
-		session: { id: sessionId, version: 4, isSeeded: false, createdAt: 0 },
+	).toEqual({
 		items: [
-			{
+			{ sessionId: "typed", snippet: "please fix the pool teardown" },
+			{ sessionId: "answered", snippet: "Pool teardown is fixed." },
+		],
+		hasMore: false,
+	});
+	await ctx.fiber.dispose();
+});
+
+test("reads an unchanged log once and a changed one again", async () => {
+	const { ctx, search, observeSession, revisions } = host(
+		{ one: [prompt(1, "pool teardown")] },
+		async () => ({ items: candidates("one") }),
+	);
+	const run = () => search.search(parse(["one"]), new AbortController().signal);
+	await run();
+	await run();
+	expect(observeSession).toHaveBeenCalledTimes(1);
+	revisions.set("one", "r2");
+	await run();
+	expect(observeSession).toHaveBeenCalledTimes(2);
+	await ctx.fiber.dispose();
+});
+
+test("a cancelled search leaves the first index build running", async () => {
+	const build =
+		Promise.withResolvers<
+			Awaited<ReturnType<SessionQueryEngine["searchSessions"]>>
+		>();
+	const searchSessions = vi
+		.fn<SessionQueryEngine["searchSessions"]>()
+		.mockReturnValueOnce(build.promise)
+		.mockResolvedValue({ items: [] });
+	const { ctx, search } = host({}, searchSessions);
+	const controller = new AbortController();
+	const cancelled = search.search(parse(["one"]), controller.signal);
+	controller.abort();
+	await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+	const next = search.search(parse(["one"]), new AbortController().signal);
+	build.resolve({ items: [] });
+	await next;
+	expect(searchSessions.mock.calls.map(([, exec]) => exec?.signal)).toEqual([
+		undefined,
+		expect.any(AbortSignal),
+	]);
+	await ctx.fiber.dispose();
+});
+
+test("a failed index build is retried by the next search", async () => {
+	const searchSessions = vi
+		.fn<SessionQueryEngine["searchSessions"]>()
+		.mockRejectedValueOnce(new Error("index failed"))
+		.mockResolvedValue({ items: [] });
+	const { ctx, search } = host({}, searchSessions);
+	const run = () => search.search(parse(["one"]), new AbortController().signal);
+	await expect(run()).rejects.toThrow("index failed");
+	expect(await run()).toEqual({ items: [], hasMore: false });
+	await ctx.fiber.dispose();
+});
+
+test("searchEvents lists matches newest first, five at a time, and hides revoked sessions", async () => {
+	const sessionId = "one" as SessionId;
+	const allows = vi.fn(() => true);
+	const { ctx, search } = host(
+		{
+			one: [1, 2, 3, 4, 5, 6].map((seq) => prompt(seq, `pool teardown ${seq}`)),
+		},
+		async () => ({ items: [] }),
+		allows,
+	);
+	const run = (cursor?: number) =>
+		search.searchEvents(
+			searchEventsRequestSchema.parse({
+				query: "pool teardown",
 				sessionId,
-				seq: 5 as SessionSearchHit["bestMatch"]["seq"],
-				type: "user/message",
-				time: 2000,
-				surface: "current",
-				snippet: "secret",
-			},
+				...(cursor === undefined ? {} : { cursor }),
+			}),
+			new AbortController().signal,
+		);
+	const first = await run();
+	expect([first.items.map((item) => item.seq), first.nextCursor]).toEqual([
+		[6, 5, 4, 3, 2],
+		2,
+	]);
+	expect(await run(first.nextCursor)).toEqual({
+		items: [
+			{ seq: 1, type: "user/message", time: 100, snippet: "pool teardown 1" },
 		],
 	});
-	expect(await revokedPromise).toEqual({ items: [] });
+	allows.mockReturnValue(false);
+	expect(await run()).toEqual({ items: [] });
+	await ctx.fiber.dispose();
+});
 
+test("an excerpt covers a matched phrase longer than the usual excerpt", async () => {
+	const phrase = "word ".repeat(80).trim();
+	const { ctx, search } = host(
+		{ one: [prompt(1, `${phrase} and the rest`)] },
+		async () => ({ items: [] }),
+		() => true,
+	);
+	const { items } = await search.searchEvents(
+		searchEventsRequestSchema.parse({ query: phrase, sessionId: "one" }),
+		new AbortController().signal,
+	);
+	expect(items.map((item) => item.snippet)).toEqual([`${phrase}…`]);
 	await ctx.fiber.dispose();
 });
 
@@ -369,18 +410,8 @@ test("Gateway validates kanban/searchEvents and Client Remote sends the request"
 	const ctx = new Context();
 	new TypertRegistry(ctx);
 	const access = new RemoteAccessService(ctx);
-	const searchEvents = vi
-		.fn<SessionQueryEngine["searchEvents"]>()
-		.mockResolvedValue({
-			session: {
-				id: "allowed" as SessionId,
-				version: 4,
-				isSeeded: false,
-				createdAt: 0,
-			},
-			items: [],
-		});
-	ctx.provide("sessionQuery", { searchSessions: vi.fn(), searchEvents });
+	const { observeSession } = provideLogs(ctx, { allowed: [] });
+	ctx.provide("sessionQuery", { observeSession });
 	new KanbanSearch(ctx);
 	const gateway = new TypertGatewayService(ctx, {});
 	const peer: PeerScope = {
@@ -434,20 +465,20 @@ test("Gateway validates kanban/searchEvents and Client Remote sends the request"
 	new TypertRegistry(clientCtx);
 	const rpcCall = vi
 		.fn()
-		.mockResolvedValue({ ok: true, value: { items: [], nextCursor: "next" } });
+		.mockResolvedValue({ ok: true, value: { items: [], nextCursor: 1 } });
 	clientCtx.provide("connection", {
 		interactions: "none",
 		rpc: { call: rpcCall, open: () => {} },
 	});
 	clientGateway.apply(clientCtx);
 	await clientCtx.remote.$mount(searchRemote);
-	const request = { query: "phrase", sessionId: "allowed", cursor: "c1" };
+	const request = { query: "phrase", sessionId: "allowed", cursor: 2 };
 	expect(
 		await clientCtx.remote.kanban.searchEvents(
 			request,
 			new AbortController().signal,
 		),
-	).toEqual({ ok: true, value: { items: [], nextCursor: "next" } });
+	).toEqual({ ok: true, value: { items: [], nextCursor: 1 } });
 	expect(rpcCall).toHaveBeenCalledWith(
 		"/api",
 		"kanban/searchEvents",

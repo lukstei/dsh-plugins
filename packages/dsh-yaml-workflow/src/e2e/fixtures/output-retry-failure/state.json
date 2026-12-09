@@ -30,12 +30,13 @@
 		},
 		"state": {
 			"stepIndex": 0,
-			"status": "aborted",
+			"status": "paused",
+			"pauseReason": "failed",
 			"error": "Step 1 output verification failed after 3 attempts"
 		}
 	},
 	"lastResult": {
 		"kind": "error",
-		"text": "Workflow execution failed at step 1/2: Step 1 output verification failed after 3 attempts"
+		"text": "Workflow execution failed at step 1/2: Step 1 output verification failed after 3 attempts. Fix the cause, then press Retry or run /wf-resume"
 	}
 }

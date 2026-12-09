@@ -6,6 +6,7 @@ import type {
 } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { useEffect, useState } from "react";
+import type { KanbanJump } from "./KanbanMatchJump.tsx";
 import { KanbanPane, type KanbanPaneInjected } from "./KanbanPane.tsx";
 
 export interface KanbanMainInjected extends KanbanPaneInjected {
@@ -29,10 +30,11 @@ export function KanbanMain({
 	retainSession,
 	...injected
 }: KanbanMainProps) {
-	const renderPreview = (id: SessionId) => (
+	const renderPreview = (id: SessionId, jump: KanbanJump | undefined) => (
 		<PreviewHost
 			key={id}
 			sessionId={id}
+			jump={jump}
 			retainSession={retainSession}
 			SessionProvider={SessionProvider}
 			renderSlot={renderSlot}
@@ -43,11 +45,13 @@ export function KanbanMain({
 
 function PreviewHost({
 	sessionId,
+	jump,
 	retainSession,
 	SessionProvider,
 	renderSlot,
 }: {
 	readonly sessionId: SessionId;
+	readonly jump: KanbanJump | undefined;
 	readonly retainSession: KanbanMainInjected["retainSession"];
 	readonly SessionProvider: KanbanMainProps["SessionProvider"];
 	readonly renderSlot: KanbanMainProps["renderSlot"];
@@ -61,7 +65,10 @@ function PreviewHost({
 	if (reference === undefined) return null;
 	return (
 		<SessionProvider session={reference}>
-			{renderSlot("kanban.preview", {})}
+			{renderSlot("kanban.preview", {
+				jump,
+				history: reference.binding.session,
+			})}
 		</SessionProvider>
 	);
 }

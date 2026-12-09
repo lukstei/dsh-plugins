@@ -55,7 +55,7 @@
 		if (paint.backgroundClip !== "padding-box")
 			failures.push("Session paint covers the native side insets");
 		if (
-			!card.classList.contains("is-current") &&
+			!card.classList.contains("is-shown") &&
 			!card.matches(":hover") &&
 			paint.backgroundColor !== "rgba(0, 0, 0, 0)"
 		)

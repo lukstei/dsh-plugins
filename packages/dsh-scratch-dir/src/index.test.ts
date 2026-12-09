@@ -6,12 +6,30 @@ import test from "node:test";
 import { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import { createScope } from "@deepseek-ai/dsh-scope";
-import { Session, SessionId } from "@deepseek-ai/dsh-session";
+import {
+	buildSessionHeader,
+	checkSessionLog,
+	SessionId,
+} from "@deepseek-ai/dsh-session";
+import { ArraySessionData } from "@deepseek-ai/dsh-session-data";
+import { Session } from "@deepseek-ai/dsh-session-store";
 import { renderPrompt, SystemPrompt } from "@deepseek-ai/dsh-system-prompt";
 import { apply, scratchDirectory } from "./index.ts";
 
 function createScopedAgent(ctx: Context, key: object, id: string) {
-	const session = Session.create(SessionId(id));
+	const sessionId = SessionId(id);
+	const session = Session.fromData(
+		new ArraySessionData(
+			checkSessionLog(
+				sessionId,
+				buildSessionHeader(sessionId),
+				undefined,
+				undefined,
+				"snapshot",
+			),
+		),
+		{ mode: "create" },
+	);
 	const scope = createScope(ctx, key);
 	const agent = { id: session.id, session, ctx: scope.ctx } as unknown as Agent;
 	return { agent, scope };

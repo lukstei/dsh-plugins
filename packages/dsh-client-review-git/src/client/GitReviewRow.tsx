@@ -7,16 +7,26 @@ import type {
 	PropsRuntime,
 } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import {
+	isAbsoluteWorkspacePath,
+	workspaceTitleOf,
+} from "@deepseek-ai/dsh-util-workspace-path";
 import { cssText } from "@lukstei/util-review-ui/client/GitDiffPane.module.css";
 import { ReviewCard } from "@lukstei/util-review-ui/client/ReviewCard.tsx";
 import {
 	branchLabel,
+	presentedReviewScopeSchema,
+	reviewCommit,
 	reviewTargetSchema,
 	shortSha,
 } from "@lukstei/util-review-ui/review";
-import type { ReviewTarget } from "@lukstei/util-review-ui/types";
+import type {
+	PresentedReviewScope,
+	ReviewTarget,
+} from "@lukstei/util-review-ui/types";
 import { useState } from "react";
 import type { GitReviewInjected } from "./GitReviewCard.tsx";
+import { scopeBranchName, scopeDescription } from "./review-turn.ts";
 
 export type GitReviewRowProps = PropsRuntime<"tool.call.toolview"> &
 	InjectFace<GitReviewInjected> & {
@@ -26,22 +36,6 @@ export type GitReviewRowProps = PropsRuntime<"tool.call.toolview"> &
 /* v8 ignore next */
 const noop = (): void => undefined;
 
-function formatTarget(argsRaw: string): string {
-	try {
-		const parsed = JSON.parse(argsRaw);
-		const target = reviewTargetSchema.safeParse(parsed);
-		if (target.success) {
-			const label = branchLabel(target.data.branch);
-			return target.data.commit !== undefined
-				? `${label} @ ${shortSha(target.data.commit)}`
-				: label;
-		}
-	} catch {
-		// Partial or streaming JSON
-	}
-	return argsRaw;
-}
-
 function parseTarget(argsRaw: string): ReviewTarget | undefined {
 	try {
 		const parsed = JSON.parse(argsRaw);
@@ -50,6 +44,57 @@ function parseTarget(argsRaw: string): ReviewTarget | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+/** Repository part of a label; only an absolute argument names a repository we can display. */
+function repositoryLabel(repository: string): string {
+	return isAbsoluteWorkspacePath(repository)
+		? workspaceTitleOf(repository)
+		: "";
+}
+
+function commitLabel(repository: string, commit: string): string {
+	const repo = repositoryLabel(repository);
+	return repo === "" ? shortSha(commit) : `${shortSha(commit)} · ${repo}`;
+}
+
+/**
+ * Label for calls logged before the commit-only contract (`{ repository, branch, commit? }`).
+ * Those sessions still render their tool rows on replay, and persisted session state is the one
+ * place where the old shape must keep a readable label.
+ */
+function legacyLabel(argsRaw: string): string | undefined {
+	try {
+		const parsed: unknown = JSON.parse(argsRaw);
+		if (typeof parsed !== "object" || parsed === null) return undefined;
+		const commit = "commit" in parsed ? parsed.commit : undefined;
+		const repository = "repository" in parsed ? parsed.repository : undefined;
+		const branch = "branch" in parsed ? parsed.branch : undefined;
+		if (typeof commit === "string" && commit !== "")
+			return commitLabel(
+				typeof repository === "string" ? repository : "",
+				commit,
+			);
+		if (typeof branch === "string" && branch !== "") return branchLabel(branch);
+		return undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function formatTarget(argsRaw: string): string {
+	const target = parseTarget(argsRaw);
+	if (target !== undefined)
+		return commitLabel(target.repository, target.commit);
+	const legacy = legacyLabel(argsRaw);
+	return legacy === undefined ? argsRaw : legacy;
+}
+
+function parseScope(block: unknown): PresentedReviewScope | undefined {
+	if (typeof block !== "object" || block === null || !("meta" in block))
+		return undefined;
+	const scope = presentedReviewScopeSchema.safeParse(block.meta);
+	return scope.success ? scope.data : undefined;
 }
 
 /**
@@ -102,13 +147,30 @@ export function GitReviewRow(props: GitReviewRowProps) {
 	const details =
 		output || (settled && error ? `${error.name}: ${error.code}` : "");
 	const target = parseTarget(args);
+	const scope = parseScope(block);
+	const summary =
+		scope === undefined ? formatTarget(args) : scopeDescription(scope);
 	const hasContent = details !== "" || target !== undefined;
+	const cardTitle =
+		scope !== undefined
+			? reviewCommit(scope).subject
+			: target === undefined
+				? undefined
+				: shortSha(target.commit);
+	const cardDescription =
+		scope !== undefined
+			? scopeDescription(scope)
+			: target === undefined
+				? ""
+				: repositoryLabel(target.repository);
+	const cardBranchName =
+		scope === undefined ? undefined : scopeBranchName(scope);
 
 	const hasOpener =
 		canOpen !== undefined ? canOpen() : openReview !== undefined;
 	const onOpen =
-		target && hasOpener && openReview !== undefined && sessionId !== undefined
-			? () => openReview(sessionId, target)
+		scope && hasOpener && openReview !== undefined && sessionId !== undefined
+			? () => openReview(sessionId, scope)
 			: undefined;
 
 	return (
@@ -133,7 +195,7 @@ export function GitReviewRow(props: GitReviewRowProps) {
 							alignItems: "center",
 						}}
 					>
-						<span>{formatTarget(args)}</span>
+						<span>{summary}</span>
 					</span>
 				}
 			>
@@ -153,16 +215,13 @@ export function GitReviewRow(props: GitReviewRowProps) {
 						{details}
 					</pre>
 				)}
-				{target && (
+				{cardTitle !== undefined && (
 					<div style={{ marginTop: 8 }}>
 						<style>{cssText}</style>
 						<ReviewCard
-							title={branchLabel(target.branch)}
-							description={
-								target.commit !== undefined
-									? shortSha(target.commit)
-									: "All commits"
-							}
+							title={cardTitle}
+							description={cardDescription}
+							branchName={cardBranchName}
 							onOpen={onOpen}
 						/>
 					</div>

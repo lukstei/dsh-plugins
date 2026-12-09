@@ -2,7 +2,8 @@ import { type RefObject, useEffect, useState } from "react";
 
 export interface FloatingQuoteState {
 	text: string;
-	lines?: string;
+	range: Range;
+	/** Viewport coordinates of the popup. */
 	top: number;
 	left: number;
 }
@@ -60,9 +61,12 @@ export function getSelectedLineSpan(
 export function useSelectionQuote({
 	containerRef,
 	enabled,
+	isEligible,
 }: {
 	containerRef: RefObject<HTMLElement | null>;
 	enabled: boolean;
+	/** Extra filter on the selection range; defaults to accepting any selection in the container. */
+	isEligible?: (range: Range) => boolean;
 }): {
 	floatingQuote: FloatingQuoteState | null;
 	clearFloatingQuote: () => void;
@@ -93,6 +97,10 @@ export function useSelectionQuote({
 				setFloatingQuote(null);
 				return;
 			}
+			if (isEligible !== undefined && !isEligible(range)) {
+				setFloatingQuote(null);
+				return;
+			}
 			const text = sel.toString().trim();
 			if (!text) {
 				setFloatingQuote(null);
@@ -100,35 +108,33 @@ export function useSelectionQuote({
 			}
 
 			const rect = range.getBoundingClientRect();
-			const containerRect = container.getBoundingClientRect();
-
-			let lines: string | undefined;
-			const span = getSelectedLineSpan(container, range);
-			if (span !== null) {
-				lines =
-					span.min === span.max ? String(span.min) : `${span.min}–${span.max}`;
+			// edge case: a scrolled-away selection would pin the button to the viewport edge
+			if (rect.bottom < 0 || rect.top > window.innerHeight) {
+				setFloatingQuote(null);
+				return;
 			}
-
-			const top =
-				container.scrollTop + Math.max(0, rect.top - containerRect.top - 32);
-			const left =
-				container.scrollLeft +
-				Math.max(
+			setFloatingQuote({
+				text,
+				range: range.cloneRange(),
+				top: Math.max(0, rect.top - 32),
+				left: Math.max(
 					8,
-					Math.min(
-						containerRect.width - 70,
-						rect.left - containerRect.left + rect.width / 2 - 30,
-					),
-				);
-			setFloatingQuote({ text, lines, top, left });
+					Math.min(window.innerWidth - 70, rect.left + rect.width / 2 - 30),
+				),
+			});
 		};
 
 		document.addEventListener("selectionchange", update);
+		// capture: element scroll does not bubble, but it still runs the capture phase
+		window.addEventListener("scroll", update, true);
+		window.addEventListener("resize", update);
 		return () => {
 			document.removeEventListener("selectionchange", update);
+			window.removeEventListener("scroll", update, true);
+			window.removeEventListener("resize", update);
 			setFloatingQuote(null);
 		};
-	}, [enabled, containerRef]);
+	}, [enabled, containerRef, isEligible]);
 
 	const clearFloatingQuote = () => {
 		setFloatingQuote(null);

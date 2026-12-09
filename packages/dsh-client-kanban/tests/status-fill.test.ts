@@ -1,0 +1,133 @@
+import { Context } from "@deepseek-ai/cordis";
+import { SessionId } from "@deepseek-ai/dsh-session";
+import { expect, test, vi } from "vitest";
+import { KanbanSearch } from "../src/search-host.ts";
+
+test("saves missing statuses from durable events and returns once they are readable", async () => {
+	const ids = ["cold", "saved", "live", "denied", "old-format", "broken"].map(
+		(id) => SessionId(id),
+	);
+	const [cold, saved, live, denied, oldFormat, broken] = ids;
+	const stored = new Map<string, unknown>([[saved, null]]);
+	const coldSnapshot = vi.fn(
+		(header: { id: string }, _inherited: number, _events: unknown[]) => {
+			// edge case: DSH writes the checkpoint after coldSnapshot returns
+			setTimeout(() => stored.set(header.id, null), 30);
+		},
+	);
+	const observeSession = vi.fn(async (id: string) => {
+		if (id === broken) throw new Error("unreadable log");
+		return {
+			header: { id },
+			inheritedEventCount: 0,
+			persistedEventCount: 1,
+			events: ["durable", "synthetic"],
+			[Symbol.dispose]: () => {},
+		};
+	});
+	const ctx = new Context();
+	ctx.provide("typert", { register: vi.fn() });
+	ctx.provide("remoteAccess", {
+		allows: (resource: { id: string }) => resource.id !== denied,
+	});
+	ctx.provide("sessions", {
+		get: (id: string) => (id === live ? {} : undefined),
+	});
+	ctx.provide("sessionPersistence", {
+		stat: async (id: string) => ({
+			header: { id },
+			...(id === oldFormat ? { formatStatus: "migration-required" } : {}),
+		}),
+	});
+	ctx.provide("sessionQuery", { observeSession });
+	ctx.provide("sessionProjectionCache", {
+		cachedSnapshot: (header: { id: string }) =>
+			stored.has(header.id)
+				? { values: { kanban: stored.get(header.id) } }
+				: undefined,
+		coldSnapshot,
+	});
+	const search = new KanbanSearch(ctx);
+
+	const result = await search.fillStatus(
+		{ sessionIds: ids },
+		new AbortController().signal,
+	);
+
+	expect(result).toEqual({ failed: [broken] });
+	expect(observeSession.mock.calls.map(([id]) => id)).toEqual([cold, broken]);
+	expect(coldSnapshot.mock.calls).toEqual([[{ id: cold }, 0, ["durable"]]]);
+	expect(stored.has(cold)).toBe(true);
+});
+
+test("checks checkpoint visibility against observation.header when it differs from stat", async () => {
+	const id = SessionId("changed-header");
+	let savedTag: string | undefined;
+	const ctx = new Context();
+	ctx.provide("typert", { register: vi.fn() });
+	ctx.provide("remoteAccess", { allows: () => true });
+	ctx.provide("sessions", { get: () => undefined });
+	ctx.provide("sessionPersistence", {
+		stat: async () => ({ header: { id, tag: "stat" } }),
+	});
+	ctx.provide("sessionQuery", {
+		observeSession: async () => ({
+			header: { id, tag: "observation" },
+			inheritedEventCount: 0,
+			persistedEventCount: 1,
+			events: ["durable"],
+			[Symbol.dispose]: () => {},
+		}),
+	});
+	ctx.provide("sessionProjectionCache", {
+		cachedSnapshot: (header: { id: string; tag?: string }) =>
+			header.tag === savedTag ? { values: { kanban: null } } : undefined,
+		coldSnapshot: (header: { id: string; tag?: string }) => {
+			setTimeout(() => {
+				savedTag = header.tag;
+			}, 20);
+		},
+	});
+	const search = new KanbanSearch(ctx);
+
+	const result = await search.fillStatus(
+		{ sessionIds: [id] },
+		new AbortController().signal,
+	);
+
+	expect(result).toEqual({ failed: [] });
+});
+
+test("runs cold saves concurrently and bounds failed write waits under 2s total", async () => {
+	const ids = ["w1", "w2", "w3"].map((id) => SessionId(id));
+	const ctx = new Context();
+	ctx.provide("typert", { register: vi.fn() });
+	ctx.provide("remoteAccess", { allows: () => true });
+	ctx.provide("sessions", { get: () => undefined });
+	ctx.provide("sessionPersistence", {
+		stat: async (id: string) => ({ header: { id } }),
+	});
+	ctx.provide("sessionQuery", {
+		observeSession: async (id: string) => ({
+			header: { id },
+			inheritedEventCount: 0,
+			persistedEventCount: 1,
+			events: ["durable"],
+			[Symbol.dispose]: () => {},
+		}),
+	});
+	ctx.provide("sessionProjectionCache", {
+		cachedSnapshot: () => undefined,
+		coldSnapshot: () => {},
+	});
+	const search = new KanbanSearch(ctx);
+	const startedAt = Date.now();
+
+	const result = await search.fillStatus(
+		{ sessionIds: ids },
+		new AbortController().signal,
+	);
+
+	expect(result).toEqual({ failed: ids });
+	expect(Date.now() - startedAt).toBeLessThan(2500);
+});

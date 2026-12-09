@@ -10,15 +10,14 @@ const HASH_TARGETS: Record<string, string> = {
 };
 const GUIDE_PAGES = new Set([
 	"dsh-client-kanban",
-	"dsh-client-split-view",
+	"dsh-client-session-tabs",
 	"dsh-client-review-git",
 	"dsh-client-favicon-notify",
 	"dsh-session-handoff",
 	"dsh-yaml-workflow",
 	"dsh-schedule-script",
-	"dsh-client-pwa",
+	"dsh-client-hint-quote",
 	"dsh-scratch-dir",
-	"dsh-debug",
 	"dsh-log",
 	"cheat-sheet",
 	"faq",

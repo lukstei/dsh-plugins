@@ -1,0 +1,34 @@
+{
+	"actions": [
+		{
+			"type": "execute",
+			"targetPath": "workflow.yaml"
+		},
+		{
+			"type": "resume"
+		}
+	],
+	"behavior": {
+		"subagent": {
+			"failures": {
+				"0": {
+					"stopReason": "error",
+					"diagnostic": "transient upstream failure"
+				}
+			},
+			"continuationFailure": {
+				"kind": "resumability",
+				"code": "NOT_CONTINUABLE",
+				"message": "external backend cannot continue"
+			}
+		}
+	},
+	"expectedState": {
+		"status": "completed",
+		"stepIndex": 2
+	},
+	"expectedResult": {
+		"kind": "success",
+		"textPattern": "Completed workflow \\(2 steps\\)"
+	}
+}

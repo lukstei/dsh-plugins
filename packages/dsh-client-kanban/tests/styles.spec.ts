@@ -1,15 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { KANBAN_CSS } from "../src/client/styles.ts";
 
+const escapeSelector = (selector: string): string =>
+	selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 // Flattened so declarations are asserted on their content, not on line wrapping;
 // anchored to a line start so descendant selectors do not shadow the rule.
 const rule = (selector: string): string => {
-	const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-	const match = new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]+)\\}`).exec(
-		KANBAN_CSS,
-	);
+	const match = new RegExp(
+		`(?:^|\\n)${escapeSelector(selector)}\\s*\\{([^}]+)\\}`,
+	).exec(KANBAN_CSS);
 	if (match === null) throw new Error(`missing rule: ${selector}`);
 	return match[1].replace(/\s+/g, " ");
+};
+
+// Rules inside a media query are indented, so their anchor tolerates it. The same
+// query can appear in several blocks, so the block holding the rule is the target.
+// A block ends at the first brace in column 0, which is how the stylesheet closes
+// every media query.
+const mediaRule = (query: string, selector: string): string => {
+	const open = `@media ${query} {`;
+	const pattern = new RegExp(
+		`(?:^|\\n)\\s*${escapeSelector(selector)}\\s*\\{([^}]+)\\}`,
+	);
+	for (const block of KANBAN_CSS.split(open).slice(1)) {
+		const match = pattern.exec(block.split("\n}")[0]);
+		if (match !== null) return match[1].replace(/\s+/g, " ");
+	}
+	throw new Error(`missing rule: ${selector} in ${query}`);
 };
 
 describe("in-flight session row geometry", () => {
@@ -18,13 +36,12 @@ describe("in-flight session row geometry", () => {
 			".dsh-inflight-header-clickable:hover",
 			".dsh-inflight-ws-header-row:hover",
 			".dsh-inflight-card:hover",
-			".dsh-inflight-card.is-current",
 		]) {
 			expect(rule(selector)).toContain(
 				"background-color: var(--dsw-alias-interactive-bg-hover)",
 			);
 		}
-		expect(rule(".dsh-inflight-card.is-focused")).toContain(
+		expect(rule(".dsh-inflight-card.is-shown")).toContain(
 			"background-color: var(--dsw-alias-interactive-bg-active)",
 		);
 	});
@@ -57,16 +74,6 @@ describe("in-flight session row geometry", () => {
 	it("keeps the 16x20 status slot on every row", () => {
 		expect(rule(".dsh-inflight-card-slot")).toContain("width: 16px");
 		expect(rule(".dsh-inflight-card-slot")).toContain("height: 20px");
-		const toggle = rule(".dsh-inflight-btn-fullscreen-toggle");
-		expect(toggle).toContain("width: 24px");
-		expect(toggle).toContain("height: 24px");
-		expect(toggle).toContain("margin: -4px");
-		const toggleActive = rule(
-			'.dsh-inflight-btn-fullscreen-toggle:is(.is-active, .is-pressed, [aria-pressed="true"])',
-		);
-		expect(toggleActive).toContain(
-			"background: var(--dsw-alias-interactive-bg-active, rgba(0, 0, 0, 0.08))",
-		);
 	});
 
 	it("marks alerts without shifting row content", () => {
@@ -141,35 +148,6 @@ describe("in-flight sidebar header geometry", () => {
 	});
 });
 
-describe("in-flight slot close affordance", () => {
-	it("paints the native 24px compensated target for both slot buttons", () => {
-		for (const selector of [
-			".dsh-inflight-btn-slot-close",
-			".dsh-inflight-btn-fullscreen-toggle",
-		]) {
-			const button = rule(selector);
-			expect(button).toContain("width: 24px");
-			expect(button).toContain("height: 24px");
-			expect(button).toContain("margin: -4px");
-			expect(button).toContain("border-radius: var(--dsw-radius-xs)");
-			expect(KANBAN_CSS.replace(/\s+/g, " ")).toContain(
-				`${selector}:hover, ${selector}:focus-visible {`,
-			);
-		}
-	});
-
-	it("swaps the status indicator for the close button on hover and focus", () => {
-		const close = rule(".dsh-inflight-btn-slot-close");
-		expect(close).toContain("display: none");
-		expect(KANBAN_CSS).toMatch(
-			/\.dsh-inflight-card\.has-slot-close:hover \.dsh-inflight-btn-slot-close,\s*\.dsh-inflight-card\.has-slot-close:focus-within \.dsh-inflight-btn-slot-close\s*\{[^}]*display: inline-flex/,
-		);
-		expect(KANBAN_CSS).toMatch(
-			/\.dsh-inflight-card\.has-slot-close:hover \.dsh-inflight-card-slot-status,\s*\.dsh-inflight-card\.has-slot-close:focus-within \.dsh-inflight-card-slot-status\s*\{[^}]*display: none/,
-		);
-	});
-});
-
 describe("search preview layout and read-only rules", () => {
 	it("hides the embedded composer seat inside the search preview", () => {
 		expect(rule(".dsh-kanban-preview-body [data-composer-seat]")).toContain(
@@ -184,5 +162,30 @@ describe("search preview layout and read-only rules", () => {
 		const focused = rule(".dsh-kanban-result.is-focused");
 		expect(focused).toContain("color-mix");
 		expect(focused).not.toContain("border-left: 3px");
+	});
+});
+
+describe("Done lane truncation", () => {
+	it("shows the truncation note as muted centered text", () => {
+		const note = rule(".dsh-kanban-hidden-note");
+		expect(note).toContain("font-size: 11px");
+		expect(note).toContain("text-align: center");
+		expect(note).toContain("color: var(--dsw-alias-label-tertiary, #94a3b8)");
+	});
+});
+
+describe("lane header affordance", () => {
+	// regression: the wide-screen override used to sit above the base rule, so the
+	// pointer cursor won at every width while folding only worked on narrow screens
+	it("only advertises a click where the lane actually folds", () => {
+		// a cursor or pointer-events declaration here would win over every media block
+		expect(rule(".dsh-kanban-section-header")).not.toMatch(/\bcursor:/);
+		expect(rule(".dsh-kanban-section-header")).not.toContain("pointer-events");
+		expect(
+			mediaRule("(max-width: 767px)", ".dsh-kanban-section-header"),
+		).toContain("cursor: pointer");
+		expect(
+			mediaRule("(min-width: 768px)", ".dsh-kanban-section-header"),
+		).toContain("pointer-events: none");
 	});
 });

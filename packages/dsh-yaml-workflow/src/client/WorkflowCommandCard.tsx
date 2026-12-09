@@ -18,26 +18,42 @@ export type WorkflowCommandCardProps = Pick<
 >;
 
 export interface PausedGateDetails {
+	readonly kind: "gate" | "interrupted" | "failed";
 	readonly gate?: string;
 	readonly nextStepLabel: string;
-	readonly isInterrupted?: boolean;
 	readonly targetName?: string;
+	readonly error?: string;
 }
 
 /**
- * Derives paused gate criteria and next step preview from a workflow run.
+ * Derives paused gate criteria, the failed step, or the next step preview from a workflow run.
  * CONTRACT:
  * - Inputs: WorkflowRun object.
- * - Outputs: PausedGateDetails with gate and nextStepLabel, or undefined if not paused.
+ * - Outputs: PausedGateDetails, or undefined when the run cannot be resumed.
+ *   A pre-upgrade failure was recorded as `aborted` with an error; it is retryable too.
  */
 export function getPausedGateDetails(
 	run: WorkflowRun,
 ): PausedGateDetails | undefined {
-	if (run.state.status !== "paused") {
+	const { state, workflow } = run;
+	const isLegacyFailure =
+		state.status === "aborted" && state.error !== undefined;
+	if (state.status !== "paused" && !isLegacyFailure) {
 		return undefined;
 	}
-	const isInterrupted = run.state.pauseReason === "interrupted";
-	const currentStep = run.workflow.steps[run.state.stepIndex];
+
+	if (state.pauseReason === "failed" || isLegacyFailure) {
+		const failedStep = workflow.steps[state.stepIndex];
+		return {
+			kind: "failed",
+			nextStepLabel: `Step ${state.stepIndex + 1} of ${workflow.steps.length}: ${failedStep.name}`,
+			targetName: failedStep.name,
+			...(state.error === undefined ? {} : { error: state.error }),
+		};
+	}
+
+	const isInterrupted = state.pauseReason === "interrupted";
+	const currentStep = workflow.steps[state.stepIndex];
 	const rawGate =
 		!isInterrupted &&
 		(currentStep?.kind === "prompt" || currentStep?.kind === "subagent")
@@ -47,23 +63,26 @@ export function getPausedGateDetails(
 	const gate = resolveGate(
 		rawGate,
 		run.invocation.resolvedArgs,
-		run.state.outputs,
+		state.outputs,
 		currentStep?.name,
 	);
 
-	const targetIndex = isInterrupted
-		? run.state.stepIndex
-		: run.state.stepIndex + 1;
+	const targetIndex = isInterrupted ? state.stepIndex : state.stepIndex + 1;
 	const targetStep =
-		targetIndex < run.workflow.steps.length
-			? run.workflow.steps[targetIndex]
+		targetIndex < workflow.steps.length
+			? workflow.steps[targetIndex]
 			: undefined;
 	const targetName = targetStep?.name;
 	const nextStepLabel = targetStep
-		? `Step ${targetIndex + 1} of ${run.workflow.steps.length}: ${targetName}`
+		? `Step ${targetIndex + 1} of ${workflow.steps.length}: ${targetName}`
 		: "Workflow complete on resume";
 
-	return { gate, nextStepLabel, isInterrupted, targetName };
+	return {
+		kind: isInterrupted ? "interrupted" : "gate",
+		...(gate === undefined ? {} : { gate }),
+		nextStepLabel,
+		...(targetName === undefined ? {} : { targetName }),
+	};
 }
 
 /**
@@ -104,6 +123,7 @@ export function WorkflowCommandCard({
 	const [copied, setCopied] = useState(false);
 
 	const pausedDetails = isPaused ? getPausedGateDetails(run) : undefined;
+	const isFailed = pausedDetails?.kind === "failed";
 
 	const formattedArgs = Object.entries(invocation.resolvedArgs)
 		.map(([k, v]) => (v.includes(" ") ? `${k}="${v}"` : `${k}=${v}`))
@@ -124,13 +144,15 @@ export function WorkflowCommandCard({
 
 	const cardState = isRunning
 		? "running"
-		: isPaused
-			? "paused"
-			: isAborted
-				? "aborted"
-				: isSuccess
-					? "completed"
-					: "idle";
+		: isFailed
+			? "failed"
+			: isPaused
+				? "paused"
+				: isAborted
+					? "aborted"
+					: isSuccess
+						? "completed"
+						: "idle";
 
 	return (
 		<>
@@ -170,7 +192,12 @@ export function WorkflowCommandCard({
 								Running...
 							</span>
 						)}
-						{isPaused && <span className="dsh-wf-badge-paused">❚❚ Paused</span>}
+						{isPaused && isFailed && (
+							<span className="dsh-wf-badge-failed">✕ Failed</span>
+						)}
+						{isPaused && !isFailed && (
+							<span className="dsh-wf-badge-paused">❚❚ Paused</span>
+						)}
 						{isAborted && (
 							<span className="dsh-wf-badge-aborted">
 								{state.error ? "✕ Failed" : "✕ Aborted"}
@@ -186,7 +213,19 @@ export function WorkflowCommandCard({
 					</div>
 				)}
 
-				{pausedDetails && (
+				{pausedDetails && isFailed && (
+					<div className="dsh-wf-body" data-error="true">
+						<div className="dsh-wf-gate-line">
+							Failed at {pausedDetails.nextStepLabel}
+							{pausedDetails.error ? `: ${pausedDetails.error}` : ""}
+						</div>
+						<div className="dsh-wf-hint-line">
+							Press Retry to run this step again, or Discard to stop the run.
+						</div>
+					</div>
+				)}
+
+				{pausedDetails && !isFailed && (
 					<div className="dsh-wf-body" data-paused="true">
 						{pausedDetails.gate && (
 							<div className="dsh-wf-gate-line">
@@ -194,7 +233,7 @@ export function WorkflowCommandCard({
 							</div>
 						)}
 						<div className="dsh-wf-next-line">
-							{pausedDetails.isInterrupted ? "Resume: " : "Next: "}
+							{pausedDetails.kind === "interrupted" ? "Resume: " : "Next: "}
 							{pausedDetails.nextStepLabel}
 						</div>
 						<div className="dsh-wf-hint-line">

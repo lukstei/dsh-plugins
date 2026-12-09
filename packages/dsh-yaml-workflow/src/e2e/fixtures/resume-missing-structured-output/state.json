@@ -1,0 +1,45 @@
+{
+	"latestRun": {
+		"workflow": {
+			"name": "Resume Missing Structured Output",
+			"args": {},
+			"steps": [
+				{
+					"kind": "subagent",
+					"name": "Scan",
+					"prompt": "Scan the code",
+					"config": {
+						"provider": "spawn"
+					},
+					"outputs": {
+						"findings": {
+							"type": "string"
+						}
+					}
+				},
+				{
+					"kind": "print",
+					"name": "Step 2",
+					"text": "Findings: {{outputs.findings}}"
+				}
+			]
+		},
+		"invocation": {
+			"targetPath": "workflow.yaml",
+			"rawInput": "workflow.yaml",
+			"resolvedArgs": {},
+			"runId": "test-session-run"
+		},
+		"state": {
+			"stepIndex": 2,
+			"status": "completed",
+			"outputs": {
+				"findings": "real finding"
+			}
+		}
+	},
+	"lastResult": {
+		"kind": "success",
+		"text": "Completed workflow (2 steps)"
+	}
+}

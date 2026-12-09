@@ -16,6 +16,7 @@ import type {
 	SessionLogSnapshot,
 	SessionRecord,
 } from "@deepseek-ai/dsh-session-query";
+import { normalizeSessionTitle } from "@deepseek-ai/dsh-session-title";
 import type { WorkspaceId } from "@deepseek-ai/dsh-workspace";
 import {
 	handoffInstruction,
@@ -32,6 +33,8 @@ const LAUNCHED_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const WORKSPACE_ID =
 	"99999999-8888-7777-6666-555555555555" as unknown as WorkspaceId;
 const CREATED = 1700000000000;
+/** `maxTitleBytes` of the composition the plugin ships for. */
+const TITLE_CAP = 80;
 const MODEL = {
 	provider: "deepseek",
 	model: "V4-flash",
@@ -182,7 +185,15 @@ const snapshot = {
 	events,
 } as unknown as SessionLogSnapshot;
 
+interface ProjectionUnit {
+	readonly key: string;
+	readonly init: () => unknown;
+	readonly apply: (state: unknown, event: SessionEvent) => unknown;
+	readonly wire: { readonly view: (state: unknown) => unknown };
+}
+
 interface Harness {
+	readonly projections: ProjectionUnit[];
 	readonly definition: CommandDefinition;
 	readonly followups: unknown[];
 	readonly created: SessionCreateRequest[];
@@ -191,7 +202,11 @@ interface Harness {
 	readonly llmCalls: string[];
 	readonly read: string[];
 	readonly kanban: string[];
+	readonly appended: { type: string; data: unknown }[];
+	readonly ctx: Context;
+	readonly launched: object;
 	readonly titles: { sessionId: unknown; title: string }[];
+	readonly archived: string[];
 }
 
 async function setup(
@@ -203,6 +218,7 @@ async function setup(
 		readonly sourceTitle?: string;
 		readonly logs?: Readonly<Record<string, SessionLogSnapshot | Error>>;
 		readonly listProvidersError?: string;
+		readonly archiveError?: string;
 	} = {},
 ): Promise<Harness> {
 	const definition: CommandDefinition[] = [];
@@ -212,9 +228,18 @@ async function setup(
 	const llmCalls: string[] = [];
 	const read: string[] = [];
 	const kanban: string[] = [];
+	const appended: { type: string; data: unknown }[] = [];
 	const titles: { sessionId: unknown; title: string }[] = [];
+	const archived: string[] = [];
+	const projections: ProjectionUnit[] = [];
 	const launched = {
-		session: { id: LAUNCHED_ID, header: { agentPreset: "code" } },
+		session: {
+			id: LAUNCHED_ID,
+			header: { agentPreset: "code" },
+			append: (type: string, data: unknown) => {
+				appended.push({ type, data });
+			},
+		},
 		model: {
 			current: () => undefined,
 			select: (selection: ModelSelection) => {
@@ -242,8 +267,10 @@ async function setup(
 				? undefined
 				: { title: options.sourceTitle },
 		rename: (session: { id: string }, title: string) => {
-			titles.push({ sessionId: session.id, title });
-			return { title };
+			// The real service normalizes and cuts to the configured byte cap.
+			const accepted = normalizeSessionTitle(title, TITLE_CAP);
+			titles.push({ sessionId: session.id, title: accepted });
+			return { title: accepted };
 		},
 	});
 	ctx.provide("llm", {
@@ -260,6 +287,12 @@ async function setup(
 		},
 	});
 	ctx.provide("workingDirectory", { get: () => cwd });
+	ctx.provide("sessionProjections", {
+		register: async (definition: ProjectionUnit) => {
+			projections.push(definition);
+			return { dispose: async () => {} };
+		},
+	});
 	ctx.provide("sessionQuery", {
 		listSessions: async () => sessions,
 		readSession: async (sessionId: string) => {
@@ -277,6 +310,12 @@ async function setup(
 				sessionIds: options.unassigned === true ? [] : [CURRENT_ID],
 			},
 		],
+		archiveSession: async (sessionId: string) => {
+			if (options.archiveError !== undefined) {
+				throw new Error(options.archiveError);
+			}
+			archived.push(sessionId);
+		},
 	});
 	ctx.provide("sessionController", {
 		create: (request: SessionCreateRequest) => {
@@ -290,8 +329,9 @@ async function setup(
 					: { error: { message: options.resolveError } },
 			),
 	});
-	plugin.apply(ctx, {});
+	await plugin.apply(ctx, { titleMaxBytes: TITLE_CAP });
 	return {
+		projections,
 		definition: definition[0],
 		followups,
 		created,
@@ -299,7 +339,11 @@ async function setup(
 		llmCalls,
 		read,
 		kanban,
+		appended,
+		ctx,
+		launched,
 		titles,
+		archived,
 	};
 }
 
@@ -326,7 +370,7 @@ function invocation(
 
 const records = [{ header: { id: TARGET_ID } }] as unknown as SessionRecord[];
 
-test("renderHandoff summarizes goal, turns, failures and scratch files", () => {
+test("renderHandoff summarizes goal, turns, commits and scratch files", () => {
 	const rendered = renderHandoff(
 		[snapshot],
 		new Map([
@@ -347,8 +391,9 @@ test("renderHandoff summarizes goal, turns, failures and scratch files", () => {
 - created: 2023-11-14T22:13:20.000Z
 - events: 12
 - turns: 2
+- commits: 0
 
-Cut text (\`[N chars omitted]\`) and omitted turns, messages or failures are still in the session logs. When the brief lacks context you need, look it up with the session tools if they are available: \`session_event_read\` (\`session_id\`, \`seq\`) reads one event in full, \`session_event_search\` (\`session_id\`, \`query\`, \`seq_from\`, \`seq_to\`) searches a seq range. Seqs count per session: always pass the \`session_id\` from the \`### Session\` heading above a seq; without it the tools read your own session.
+Cut text (\`[N chars omitted]\`) and omitted turns or messages are still in the session logs. When the brief lacks context you need, look it up with the session tools if they are available: \`session_event_read\` (\`session_id\`, \`seq\`) reads one event in full, \`session_event_search\` (\`session_id\`, \`query\`, \`seq_from\`, \`seq_to\`) searches a seq range. Seqs count per session: always pass the \`session_id\` from the \`### Session\` heading above a seq; without it the tools read your own session.
 
 ## Original goal
 
@@ -378,11 +423,9 @@ Now add tests
 
 Tests are in.
 
-## Failures
+## Commits
 
-### Session \`${TARGET_ID}\`
-
-- **T2** (seq 11) tool \`bash\`: command failed: exit 1
+none
 
 ## Scratch files
 
@@ -628,23 +671,7 @@ test("handoff launch creates the resumed session beside this one", async (t) => 
 	assert.equal(harness.followups.length, 1);
 	assert.match(JSON.stringify(harness.followups[0]), /HANDOFF\.md/);
 	assert.match(JSON.stringify(harness.followups[0]), /\*\*Goal:\*\* /);
-	assert.equal(harness.kanban.length, 2);
-	const resumed = JSON.parse(harness.kanban[1].slice("/kanban ".length)) as {
-		label: string;
-	};
-	assert.match(
-		resumed.label,
-		/^Resumed from session 11111111 \(Handoff at \d{4}-\d\d-\d\d \d\d:\d\d\)$/,
-	);
-	assert.deepEqual(
-		{ ...resumed, label: "" },
-		{
-			action: "add-link",
-			label: "",
-			url: `dsh://sessions/${CURRENT_ID}`,
-			priority: -1000,
-		},
-	);
+	assert.equal(harness.kanban.length, 1);
 	const init = JSON.parse(harness.kanban[0].slice("/kanban ".length)) as {
 		action: string;
 		createdAt: unknown;
@@ -659,15 +686,17 @@ test("handoff launch copies kanban links from the source session", async (t) => 
 
 	const link =
 		'{"action":"add-link","label":"PR","url":"https://x.test/1","priority":-1}';
+	const resumed =
+		'{"action":"add-link","label":"Resumed from session 22222222 (Handoff at 2026-01-01 10:00)","url":"dsh://sessions/22222222","priority":-1000}';
 	const original = snapshot.events;
 	(snapshot as { events: unknown }).events = [
 		...original,
-		{
+		...[link, resumed].map((args, index) => ({
 			type: "command/run",
-			seq: 99,
+			seq: 99 + index,
 			time: CREATED,
-			data: { name: "kanban", args: link },
-		},
+			data: { name: "kanban", args },
+		})),
 	];
 	t.after(() => {
 		(snapshot as { events: unknown }).events = original;
@@ -676,11 +705,78 @@ test("handoff launch copies kanban links from the source session", async (t) => 
 	const harness = await setup(cwd, records);
 	await harness.definition.handler(invocation(harness, ""));
 
-	assert.equal(harness.kanban.length, 3);
-	assert.equal(harness.kanban[1], `/kanban ${link}`);
+	assert.deepEqual(harness.kanban.slice(1), [`/kanban ${link}`]);
 });
 
-test("handoff launch names the new session after the source title", async (t) => {
+test("handoff launch replays the source's git review cards as the first turn's cards", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+
+	const scope = {
+		kind: "commit",
+		repository: "/repo",
+		commit: {
+			sha: "a".repeat(40),
+			subject: "Add thing",
+			author: "A",
+			date: "2023-11-14T22:13:20.000Z",
+		},
+	};
+	const run = (callId: string, seq: number) => ({
+		type: "command/run",
+		seq,
+		time: CREATED,
+		data: {
+			name: "git-review",
+			args: JSON.stringify({ turn: 3, callId, scope }),
+		},
+	});
+	const original = snapshot.events;
+	(snapshot as { events: unknown }).events = [
+		...original,
+		run("c1", 98),
+		run("c1", 99),
+		{ ...run("bad", 100), data: { name: "git-review", args: "{" } },
+	];
+	t.after(() => {
+		(snapshot as { events: unknown }).events = original;
+	});
+
+	const harness = await setup(cwd, records);
+	await harness.definition.handler(invocation(harness, ""));
+
+	// Nothing is appended before the new session's first turn has started.
+	assert.equal(harness.appended.length, 0);
+	const decision = { kind: "enter", messages: [] };
+	const input = {
+		agent: harness.launched,
+		turn: 1,
+		step: 1,
+		messages: [],
+		signal: new AbortController().signal,
+	};
+	for (let step = 0; step < 2; step++) {
+		await (
+			harness.ctx as unknown as {
+				waterfall: (
+					name: string,
+					input: unknown,
+					next: () => Promise<unknown>,
+				) => Promise<unknown>;
+			}
+		).waterfall("agent/pre-step", input, async () => decision);
+	}
+
+	assert.deepEqual(
+		harness.appended.map(({ type }) => type),
+		["command/run", "command/done"],
+	);
+	const data = harness.appended[0].data as { name: string; args: string };
+	assert.equal(data.name, "git-review");
+	assert.deepEqual(JSON.parse(data.args), { turn: 1, callId: "c1", scope });
+});
+
+test("handoff launch numbers the new session after the source title", async (t) => {
 	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
 	t.after(() => rm(cwd, { recursive: true, force: true }));
 
@@ -688,23 +784,78 @@ test("handoff launch names the new session after the source title", async (t) =>
 	await harness.definition.handler(invocation(harness, ""));
 
 	assert.deepEqual(harness.titles, [
-		{ sessionId: LAUNCHED_ID, title: "Fix split panes" },
-		{ sessionId: CURRENT_ID, title: "Fix split panes (Resumed)" },
+		{ sessionId: LAUNCHED_ID, title: "Fix split panes (1)" },
 	]);
 });
 
-test("handoff launch does not stack the (Resumed) suffix on the source title", async (t) => {
+test("handoff launch increments the number of a numbered source title", async (t) => {
 	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
 	t.after(() => rm(cwd, { recursive: true, force: true }));
 
 	const harness = await setup(cwd, records, {
-		sourceTitle: "Fix split panes (Resumed)",
+		sourceTitle: "Fix split panes (1)",
 	});
 	await harness.definition.handler(invocation(harness, ""));
 
 	assert.deepEqual(harness.titles, [
-		{ sessionId: LAUNCHED_ID, title: "Fix split panes (Resumed)" },
+		{ sessionId: LAUNCHED_ID, title: "Fix split panes (2)" },
 	]);
+});
+
+test("handoff launch keeps an at-cap title's number by shortening the title", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+
+	const atCap =
+		"The quoting should also work in the Git review and the artifacts pane in the Spl";
+	assert.equal(Buffer.byteLength(atCap), TITLE_CAP);
+	const harness = await setup(cwd, records, { sourceTitle: atCap });
+	await harness.definition.handler(invocation(harness, ""));
+
+	assert.deepEqual(harness.titles, [
+		{
+			sessionId: LAUNCHED_ID,
+			title: `${atCap.slice(0, -4)} (1)`,
+		},
+	]);
+});
+
+test("numberedTitle follows the fork numbering of the title service", () => {
+	assert.equal(
+		plugin.numberedTitle("Fix split panes", TITLE_CAP),
+		"Fix split panes (1)",
+	);
+	assert.equal(
+		plugin.numberedTitle("Fix split panes (1)", TITLE_CAP),
+		"Fix split panes (2)",
+	);
+	assert.equal(
+		plugin.numberedTitle("Fix split panes (9)", TITLE_CAP),
+		"Fix split panes (10)",
+	);
+	assert.equal(plugin.numberedTitle("修复（2）", TITLE_CAP), "修复（3）");
+	// The service keeps the spacing and the parentheses it finds.
+	assert.equal(
+		plugin.numberedTitle("Fix split panes(1)", TITLE_CAP),
+		"Fix split panes(2)",
+	);
+	assert.equal(plugin.numberedTitle("修复 （2）", TITLE_CAP), "修复 （3）");
+	// The marker keeps its bytes; only the base grows shorter.
+	assert.equal(
+		plugin.numberedTitle("x".repeat(TITLE_CAP), TITLE_CAP),
+		`${"x".repeat(TITLE_CAP - 4)} (1)`,
+	);
+	assert.equal(
+		plugin.numberedTitle(`${"x".repeat(TITLE_CAP - 5)} (9)`, TITLE_CAP),
+		`${"x".repeat(TITLE_CAP - 5)} (10)`,
+	);
+	// edge case: a cap too small for the marker leaves the title unnumbered.
+	assert.equal(plugin.numberedTitle("T", 4), "T");
+	assert.equal(plugin.numberedTitle("abcdef", 3), "abc");
+	assert.equal(
+		Buffer.byteLength(plugin.numberedTitle(`(${"9".repeat(76)})`, TITLE_CAP)),
+		79,
+	);
 });
 
 test("handoff launch falls back to cwd when the session has no workspace", async (t) => {
@@ -735,6 +886,41 @@ test("handoff launch fails loud when the created agent cannot be resolved", asyn
 		text: "Handoff failed: session/not-found",
 	});
 	assert.equal(harness.followups.length, 0);
+	assert.deepEqual(harness.archived, [LAUNCHED_ID]);
+});
+
+test("a failed archive keeps the original handoff error", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+
+	const harness = await setup(cwd, records, {
+		resolveError: "session/not-found",
+		archiveError: "registry down",
+	});
+	const result = await harness.definition.handler(invocation(harness, ""));
+
+	assert.deepEqual(result, {
+		kind: "error",
+		text: "Handoff failed: session/not-found",
+	});
+});
+
+test("a cancelled handoff creates no session", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+
+	const harness = await setup(cwd, records);
+	const result = await harness.definition.handler({
+		...invocation(harness, ""),
+		signal: AbortSignal.abort(new Error("cancelled")),
+	});
+
+	assert.deepEqual(result, {
+		kind: "error",
+		text: "Handoff failed: cancelled",
+	});
+	assert.deepEqual(harness.created, []);
+	assert.deepEqual(harness.archived, []);
 });
 
 test("handoffInstruction formats Goal, State, and Next as a Markdown list", () => {
@@ -806,7 +992,7 @@ test("launchedSessionId only reads the launch marker", () => {
 interface TurnSpec {
 	readonly ask: string;
 	readonly path?: string;
-	readonly failure?: string;
+	readonly commit?: { readonly sha: string; readonly subject: string };
 }
 
 function sessionLog(
@@ -844,23 +1030,28 @@ function sessionLog(
 				},
 			});
 		}
-		if (spec.failure !== undefined) {
+		if (spec.commit !== undefined) {
 			log.push({
-				type: "tool/result",
+				type: "command/run",
 				seq: 0,
 				time: CREATED,
 				data: {
-					turn,
-					step: 1,
-					message: {
-						id: `r${turn}`,
-						role: "tool",
-						content: [],
-						source: { kind: "tool" },
-						toolCallId: `c${turn}`,
-						isError: true,
-					},
-					error: { name: "Error", code: "X", reason: spec.failure },
+					commandId: `git-review-g${turn}`,
+					name: "git-review",
+					args: JSON.stringify({
+						turn,
+						callId: `g${turn}`,
+						scope: {
+							kind: "commit",
+							repository: "/repo",
+							commit: {
+								...spec.commit,
+								author: "A",
+								date: "2023-11-14T22:13:20.000Z",
+							},
+						},
+					}),
+					source: { kind: "user" },
 				},
 			});
 		}
@@ -884,9 +1075,13 @@ function sessionLog(
 
 const BRIEF = "/scratch/HANDOFF.md";
 
-test("a chained handoff keeps goal, turns, failures and scratch files grouped by source session", () => {
+test("a chained handoff keeps goal, turns, commits and scratch files grouped by source session", () => {
 	const a = sessionLog("aaaaaaaa-0000", [
-		{ ask: "original goal", path: "/repo/a.ts", failure: "boom" },
+		{
+			ask: "original goal",
+			path: "/repo/a.ts",
+			commit: { sha: `abcdef1${"0".repeat(33)}`, subject: "Add thing" },
+		},
 	]);
 	const b = sessionLog("bbbbbbbb-0000", [
 		{ ask: handoffInstruction("aaaaaaaa-0000", BRIEF), path: BRIEF },
@@ -929,7 +1124,7 @@ test("a chained handoff keeps goal, turns, failures and scratch files grouped by
 	);
 	assert.match(
 		rendered.markdown,
-		/## Failures\n\n### Session `aaaaaaaa-0000`\n\n- \*\*T1\*\* \(seq 3\) tool `read`: boom\n/,
+		/## Commits\n\n### Session `aaaaaaaa-0000`\n\n- `abcdef1` Add thing \(seq 3, `\/repo`\)\n/,
 	);
 	assert.ok(
 		rendered.markdown.endsWith(
@@ -953,7 +1148,10 @@ test("a ten-link chain stays within the section bounds", () => {
 			specs.push({
 				ask: `ask ${link}.${n}`,
 				path: `/repo/f${link}-${n}.ts`,
-				failure: `fail ${link}.${n}`,
+				commit: {
+					sha: `${link}${String(n).padStart(2, "0")}${"a".repeat(37)}`,
+					subject: `commit ${link}.${n}`,
+				},
 			});
 			files.push(`f${link}-${n}.txt`);
 		}
@@ -967,7 +1165,7 @@ test("a ten-link chain stays within the section bounds", () => {
 		md,
 		/### Session `00000000-0000`\n\n#### T1 \[completed\] \(seq 0–4\)\n\n\*\*User \(seq 1\):\*\* ask 0\.0\n\n#### T2 /,
 	);
-	assert.match(md, /- … 180 older failures omitted/);
+	assert.match(md, /- … 150 older commits omitted/);
 	assert.match(md, /- … 100 files omitted/);
 	assert.match(md, /f9-19\.txt/);
 	assert.doesNotMatch(md, /scratch\/00000000-0000/);
@@ -1084,6 +1282,33 @@ test("a failing read of a listed parent surfaces as an error", async (t) => {
 	assert.match(JSON.stringify(result), /Handoff failed: corrupt log/);
 });
 
+test("the handoffParent projection names the parent from the first ask only", async () => {
+	const harness = await setup("/repo", records);
+	const [unit] = harness.projections;
+	const viewOf = (log: SessionLogSnapshot) =>
+		unit.wire.view(log.events.reduce(unit.apply, unit.init()));
+
+	assert.equal(unit.key, "handoffParent");
+	assert.equal(
+		viewOf(
+			sessionLog("bbbbbbbb-0000", [
+				{ ask: handoffInstruction("aaaaaaaa-0000", BRIEF) },
+				{ ask: handoffInstruction("cccccccc-0000", BRIEF) },
+			]),
+		),
+		"aaaaaaaa-0000",
+	);
+	assert.equal(
+		viewOf(
+			sessionLog("aaaaaaaa-0000", [
+				{ ask: "real goal" },
+				{ ask: handoffInstruction("bbbbbbbb-0000", BRIEF) },
+			]),
+		),
+		null,
+	);
+});
+
 test("an instruction pasted later in a session is an ordinary ask", () => {
 	const log = sessionLog("aaaaaaaa-0000", [
 		{ ask: "real goal" },
@@ -1098,27 +1323,15 @@ test("an instruction pasted later in a session is an ordinary ask", () => {
 	);
 });
 
-test("scratch directories and file names are kept whole, long failure reasons keep head and tail", () => {
+test("scratch directories and file names are kept whole", () => {
 	const longDir = `/repo/${"d".repeat(1000)}`;
 	const longName = `${"p".repeat(1000)}.ts`;
 	const md = renderHandoff(
-		[
-			sessionLog("aaaaaaaa-0000", [
-				{
-					ask: "go",
-					path: "/repo/x.ts",
-					failure: `${"a".repeat(150)}${"b".repeat(150)}`,
-				},
-			]),
-		],
+		[sessionLog("aaaaaaaa-0000", [{ ask: "go", path: "/repo/x.ts" }])],
 		new Map([["aaaaaaaa-0000", { dir: longDir, names: [longName] }]]),
 	).markdown;
 	assert.ok(md.includes(`Directory: \`${longDir}/\``));
 	assert.ok(md.includes(`- \`${longName}\``));
-	assert.match(
-		md,
-		/- \*\*T1\*\* \(seq 3\) tool `read`: a{120} … \[100 chars omitted\] … b{80}\n/,
-	);
 });
 
 test("older turns quote follow-up user messages", () => {
@@ -1247,6 +1460,9 @@ test("host plugin activates without webServer and injects config on webserver/in
 		readSession: async () => snapshot,
 	});
 	ctx.provide("workingDirectory", { get: () => "/repo" });
+	ctx.provide("sessionProjections", {
+		register: async () => ({ dispose: async () => {} }),
+	});
 	ctx.provide("sessionController", {
 		create: async () => ({ sessionId: LAUNCHED_ID, agentPreset: "code" }),
 		resolveAgent: async () => ({ error: { message: "unused" } }),
@@ -1260,11 +1476,15 @@ test("host plugin activates without webServer and injects config on webserver/in
 		listProviders: () => [],
 		resolveCallConfig: async () => undefined,
 	});
-	const config = { defaults: { warmSoft: 42_000 } };
+	const config = { defaults: { warmSoft: 42_000 }, titleMaxBytes: TITLE_CAP };
 	const fiber = ctx.plugin(plugin, config);
 	await fiber.await();
 	assert.equal(fiber.state, 2);
 	assert.deepEqual(registered, ["handoff"]);
+	// The shipped composition mounts with an empty config, so this default is load-bearing.
+	const titleField = plugin.Config.dict;
+	assert.ok(titleField !== undefined);
+	assert.equal(titleField.titleMaxBytes.meta.default, TITLE_CAP);
 
 	const table: unknown[] = [];
 	ctx.emit("webserver/index-inject" as never, table);
@@ -1272,7 +1492,12 @@ test("host plugin activates without webServer and injects config on webserver/in
 		{
 			kind: "global",
 			name: "__DSH_SESSION_HANDOFF_CONFIG__",
-			value: { defaults: { warmSoft: 42_000 }, providers: {}, models: {} },
+			value: {
+				defaults: { warmSoft: 42_000 },
+				providers: {},
+				models: {},
+				titleMaxBytes: TITLE_CAP,
+			},
 		},
 	]);
 	await fiber.dispose();

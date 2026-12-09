@@ -12,6 +12,8 @@ import type {
 } from "@deepseek-ai/dsh-commands";
 import type { Session } from "@deepseek-ai/dsh-session";
 import { defineTool } from "@deepseek-ai/dsh-tools";
+import { AgentToolRegistry } from "@deepseek-ai/dsh-tools/pipeline";
+import { parseModelShortcuts, type WorkflowConfig } from "./config.ts";
 import { DshWorkflowEffectContext } from "./effects.ts";
 import { parseListOutput } from "./parser.ts";
 import {
@@ -64,15 +66,25 @@ export const inject = [
 	"subagents",
 	"tools",
 	"skills",
+	"agents",
+	"workingDirectory",
 ] as const;
+
+export type { WorkflowConfig } from "./config.ts";
+export { Config } from "./config.ts";
 
 /**
  * Registers /wf and /wf-resume slash commands with Cordis commands service.
  * CONTRACT:
  * - Input: Cordis Context instance with injected 'commands' service.
+ * - Throws: When the plugin config is invalid; the plugin must not start then.
  * - Output: Promise<void> (registers projection, commands, and tools in context).
  */
-export async function apply(ctx: Context): Promise<void> {
+export async function apply(
+	ctx: Context,
+	config: WorkflowConfig,
+): Promise<void> {
+	const modelShortcuts = parseModelShortcuts(config.modelShortcuts);
 	const log = ctx.logger("dsh-workflow-runner");
 	const sessionEffects = new WeakMap<Session, DshWorkflowEffectContext>();
 	ctx.on("session/event", (session, event) => {
@@ -104,7 +116,8 @@ export async function apply(ctx: Context): Promise<void> {
 		}),
 	);
 
-	ctx.tools.register(
+	const offeredTools = new AgentToolRegistry();
+	offeredTools.register(
 		defineTool({
 			name: "save_output",
 			description:
@@ -188,6 +201,7 @@ export async function apply(ctx: Context): Promise<void> {
 					ctx,
 					agent,
 					log,
+					modelShortcuts,
 				});
 				effects.recordOutput(
 					currentStepIndex,
@@ -204,13 +218,9 @@ export async function apply(ctx: Context): Promise<void> {
 				};
 			},
 		}),
-		{
-			when: ({ agent }: { agent: Agent }) =>
-				projectionHandle.stateOf(agent.session).status === "running",
-		},
 	);
 
-	ctx.tools.register(
+	offeredTools.register(
 		defineTool({
 			name: "wf_validate",
 			description:
@@ -263,6 +273,7 @@ export async function apply(ctx: Context): Promise<void> {
 					ctx,
 					agent,
 					log,
+					modelShortcuts,
 				});
 				const rawInput =
 					typeof args.args === "string" && args.args.trim().length > 0
@@ -281,13 +292,26 @@ export async function apply(ctx: Context): Promise<void> {
 				};
 			},
 		}),
-		{
-			when: ({ agent }: { agent: Agent }) => {
-				const summary = projectionHandle.stateOf(agent.session);
-				return summary.status !== "idle" || summary.skillInvoked;
-			},
-		},
 	);
+
+	ctx.tools.include(offeredTools);
+	const offerTools = (agent: Agent): void => {
+		const summary = projectionHandle.stateOf(agent.session);
+		const names: string[] = [];
+		if (summary.status === "running") names.push("save_output");
+		if (summary.status !== "idle" || summary.skillInvoked)
+			names.push("wf_validate");
+		offeredTools.set(agent, names);
+	};
+	ctx.on("agent/created", ({ agent }) => {
+		offerTools(agent);
+	});
+	// edge case: the agent loop captures a step's tools before `agent/pre-step`, so offers must follow the Session events themselves.
+	ctx.on("session/event", (session) => {
+		const agent = ctx.agents.get(session.id);
+		if (agent !== undefined) offerTools(agent);
+	});
+	for (const agent of ctx.agents.list()) offerTools(agent);
 
 	ctx.commands.register({
 		name: "wf",
@@ -298,6 +322,7 @@ export async function apply(ctx: Context): Promise<void> {
 				ctx,
 				agent: invocation.agent,
 				log,
+				modelShortcuts,
 			});
 			sessionEffects.set(invocation.agent.session, effects);
 			return requestWorkflow(
@@ -310,13 +335,14 @@ export async function apply(ctx: Context): Promise<void> {
 
 	ctx.commands.register({
 		name: "wf-resume",
-		description: "Resume an interrupted workflow",
+		description: "Resume a paused workflow or retry the failed step",
 		input: { hint: "[instructions]" },
 		handler: (invocation: CommandInvocation): Promise<CommandResult> => {
 			const effects = new DshWorkflowEffectContext({
 				ctx,
 				agent: invocation.agent,
 				log,
+				modelShortcuts,
 			});
 			return requestWorkflowResume(
 				effects,
@@ -334,6 +360,7 @@ export async function apply(ctx: Context): Promise<void> {
 				ctx,
 				agent: invocation.agent,
 				log,
+				modelShortcuts,
 			});
 			return discardWorkflow({ effects });
 		},
@@ -347,6 +374,7 @@ export async function apply(ctx: Context): Promise<void> {
 				ctx,
 				agent: invocation.agent,
 				log,
+				modelShortcuts,
 			});
 			return listWorkflows(effects);
 		},
@@ -361,6 +389,7 @@ export async function apply(ctx: Context): Promise<void> {
 				ctx,
 				agent: invocation.agent,
 				log,
+				modelShortcuts,
 			});
 			return validateWorkflowTarget(invocation.rawInput, effects);
 		},
@@ -384,6 +413,7 @@ export {
 	parseWorkflowSummary,
 	preprocessWorkflow,
 	resolveGate,
+	resolveModelShortcut,
 	resolveWorkflowArgs,
 } from "./parser.ts";
 
@@ -431,6 +461,8 @@ export {
 	type FileOutputBase,
 	FileOutputBaseSchema,
 	type FormatStepPromptOptions,
+	type ModelShortcutMap,
+	type ModelShortcutRoute,
 	type ParsedInvocation,
 	type StepOutputDef,
 	StepOutputDefSchema,

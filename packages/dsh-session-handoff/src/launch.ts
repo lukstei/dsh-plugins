@@ -1,5 +1,12 @@
 import type { SessionEvent, SessionId } from "@deepseek-ai/dsh-session/types";
 
+declare module "@deepseek-ai/dsh-session-projection/types" {
+	interface SessionProjectionMap {
+		/** Session this one was handed off from. */
+		handoffParent: SessionId | null;
+	}
+}
+
 /**
  * First line of the launch result. A slash command has no structured return
  * channel, so the Host encodes the new Session id here and the client reads it

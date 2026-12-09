@@ -10,8 +10,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Context } from "@deepseek-ai/cordis";
-import { MessageId, ToolCallId } from "@deepseek-ai/dsh-llm/brand";
-import { Session } from "@deepseek-ai/dsh-session";
+import { MessageId, ToolCallId } from "@deepseek-ai/dsh-llm";
+import { checkSessionLog } from "@deepseek-ai/dsh-session";
 import {
 	type SessionEvent,
 	type SessionHeader,
@@ -19,9 +19,20 @@ import {
 	SessionLogOffset,
 	SessionSeq,
 } from "@deepseek-ai/dsh-session/types";
+import { ArraySessionData } from "@deepseek-ai/dsh-session-data";
+import { Session } from "@deepseek-ai/dsh-session-store";
 import type {} from "@deepseek-ai/dsh-working-directory";
 import { test, vi } from "vitest";
 import { WorkspaceReviewService } from "../workspace-review-service.ts";
+
+function createSession(id: SessionId, header: SessionHeader) {
+	return Session.fromData(
+		new ArraySessionData(
+			checkSessionLog(id, header, undefined, undefined, "snapshot"),
+		),
+		{ mode: "create" },
+	);
+}
 
 function mockSessionStorage(
 	ctx: Context,
@@ -67,6 +78,10 @@ test.each([
 	"failed",
 	"cwd",
 	"changed-directory",
+	"ignored-legacy-change",
+	"environment-selected",
+	"environment-returned",
+	"environment-moved",
 	"worktree",
 	"missing-fifth",
 	"missing-sixth",
@@ -192,10 +207,34 @@ test.each([
 		}
 		if (scenario === "changed-directory")
 			events.push({
-				type: "working-directory/change",
+				type: "workspace-root/change",
 				seq: SessionSeq(events.length),
 				time: 0,
 				data: { cwd: workspace },
+			});
+		const changeRoot = (cwd: string, remote: boolean) =>
+			events.push({
+				type: "workspace-root/change",
+				seq: SessionSeq(events.length),
+				time: 0,
+				data: remote
+					? { cwd, environment: { id: "remote", cwd: "/remote" } }
+					: { cwd },
+			});
+		if (scenario.startsWith("environment-")) changeRoot(workspace, true);
+		if (scenario === "environment-returned") changeRoot(workspace, false);
+		if (scenario === "environment-moved") {
+			changeRoot(workspace, false);
+			const moved = join(workspace, "moved");
+			mkdirSync(moved);
+			changeRoot(moved, false);
+		}
+		if (scenario === "ignored-legacy-change")
+			events.push({
+				type: "working-directory/change",
+				seq: SessionSeq(events.length),
+				time: 0,
+				data: { cwd: join(workspace, "moved") },
 			});
 		writeFileSync(join(repository, "new.txt"), "new contents\n");
 		const ctx = new Context();
@@ -218,6 +257,7 @@ test.each([
 			if (
 				scenario === "failed" ||
 				scenario === "changed-directory" ||
+				scenario === "environment-moved" ||
 				scenario === "ptc-failed"
 			) {
 				assert.equal(catalog.kind, "unavailable");
@@ -343,8 +383,8 @@ test.each(["resolve", "ensure"])(
 test("catalog uses the Session's effective directory and reports unavailable Git without activating it", async () => {
 	const ctx = new Context();
 	const resolveAgent = vi.fn();
-	const event: SessionEvent<"working-directory/change"> = {
-		type: "working-directory/change",
+	const event: SessionEvent<"workspace-root/change"> = {
+		type: "workspace-root/change",
 		seq: SessionSeq(0),
 		time: 0,
 		data: { cwd: tmpdir() },
@@ -385,8 +425,8 @@ test.each(["recovered", "failed", "cancelled"])(
 			}
 			return project;
 		});
-		const event: SessionEvent<"working-directory/change"> = {
-			type: "working-directory/change",
+		const event: SessionEvent<"workspace-root/change"> = {
+			type: "workspace-root/change",
 			seq: SessionSeq(0),
 			time: 0,
 			data: { cwd: missing },
@@ -633,7 +673,7 @@ test("inspectSession reads from attached in-memory session when available withou
 		isSeeded: false,
 		cwd: tmpdir(),
 	};
-	const session = Session.create(id, [], header);
+	const session = createSession(id, header);
 	ctx.provide("sessions", {
 		get: (targetId: SessionId) =>
 			targetId === session.id ? session : undefined,
@@ -663,7 +703,7 @@ test("WorkspaceReviewService resolves injected services through Cordis plugin fi
 		isSeeded: false,
 		cwd: tmpdir(),
 	};
-	const session = Session.create(id, [], header);
+	const session = createSession(id, header);
 
 	const app = root.plugin(function ProviderFiber(ctx) {
 		ctx.provide("sessions", {
@@ -700,7 +740,7 @@ test("resolve and review endpoints accept files, linked worktrees, and repositor
 			cwd,
 			encoding: "utf8",
 			stdio: ["pipe", "pipe", "pipe"],
-		});
+		}).trim();
 	gitIn(repository, "init", "--initial-branch=main");
 	gitIn(repository, "config", "user.name", "Diff Test");
 	gitIn(repository, "config", "user.email", "diff@example.test");
@@ -759,9 +799,18 @@ test("resolve and review endpoints accept files, linked worktrees, and repositor
 	const service = new WorkspaceReviewService(ctx);
 	const signal = new AbortController().signal;
 	try {
+		gitIn(repository, "checkout", "-q", "feature");
+		const featureSha = gitIn(repository, "rev-parse", "feature");
+		const featureDate = gitIn(
+			repository,
+			"show",
+			"-s",
+			"--format=%aI",
+			featureSha,
+		);
 		const scope = await service.resolve(
 			"owner",
-			{ repository: "initial.txt", branch: "feature" },
+			{ repository: "initial.txt", commit: featureSha },
 			signal,
 		);
 		assert.deepEqual(scope, {
@@ -769,20 +818,28 @@ test("resolve and review endpoints accept files, linked worktrees, and repositor
 			repository: realpathSync(repository),
 			ref: "refs/heads/feature",
 			base: { kind: "manual", ref: "refs/remotes/origin/main" },
-			revision: { kind: "all-commits" },
+			revision: {
+				kind: "commit",
+				commit: {
+					sha: featureSha,
+					subject: "Initial",
+					author: "Diff Test",
+					date: featureDate,
+				},
+			},
 		});
 
 		const worktreeScope = await service.resolve(
 			"owner",
-			{ repository: worktree, branch: "linked-branch" },
+			{ repository: worktree, commit: gitIn(worktree, "rev-parse", "HEAD") },
 			signal,
 		);
-		assert.deepEqual(worktreeScope, {
-			kind: "branch",
-			repository: realpathSync(worktree),
-			ref: "refs/heads/linked-branch",
-			base: { kind: "manual", ref: "refs/remotes/origin/main" },
-			revision: { kind: "all-commits" },
+		assert(worktreeScope.kind === "branch");
+		assert.equal(worktreeScope.repository, realpathSync(worktree));
+		assert.equal(worktreeScope.ref, "refs/heads/linked-branch");
+		assert.deepEqual(worktreeScope.base, {
+			kind: "manual",
+			ref: "refs/remotes/origin/main",
 		});
 		const worktreeView = await service.view(
 			"owner",
@@ -806,17 +863,13 @@ test("resolve and review endpoints accept files, linked worktrees, and repositor
 
 		const separateScope = await service.resolve(
 			"owner",
-			{ repository: separate, branch: "topic" },
+			{ repository: separate, commit: gitIn(separate, "rev-parse", "topic") },
 			signal,
 		);
 		assert.equal(separateScope.repository, realpathSync(separate));
 
 		await assert.rejects(
-			service.resolve(
-				"owner",
-				{ repository: nonGit, branch: "feature" },
-				signal,
-			),
+			service.resolve("owner", { repository: nonGit, commit: "HEAD" }, signal),
 			/No Git repository/,
 		);
 	} finally {
@@ -835,7 +888,7 @@ test("resolve and view work for an explicit repository even when the Session cwd
 			cwd: repo,
 			encoding: "utf8",
 			stdio: ["pipe", "pipe", "pipe"],
-		});
+		}).trim();
 	git("init", "--initial-branch=main");
 	git("config", "user.name", "Diff Test");
 	git("config", "user.email", "diff@example.test");
@@ -867,9 +920,10 @@ test("resolve and view work for an explicit repository even when the Session cwd
 		assert.equal(catalog.kind, "unavailable");
 		const scope = await service.resolve(
 			"owner",
-			{ repository: repo, branch: "feature" },
+			{ repository: repo, commit: git("rev-parse", "HEAD") },
 			signal,
 		);
+		assert.equal(scope.kind, "branch");
 		assert.equal(scope.repository, repo);
 		const view = await service.view(
 			"owner",
@@ -880,5 +934,218 @@ test("resolve and view work for an explicit repository even when the Session cwd
 		assert.equal(view.view.diffs[0].path, "file.txt");
 	} finally {
 		rmSync(workspace, { recursive: true, force: true });
+	}
+});
+
+test("discovers repositories from native and PTC apply_patch events", async () => {
+	const workspace = realpathSync(
+		mkdtempSync(join(tmpdir(), "dsh-apply-patch-review-")),
+	);
+	try {
+		const initRepo = (name: string) => {
+			const dir = join(workspace, name);
+			mkdirSync(dir);
+			execFileSync("git", ["init", "--initial-branch=main"], { cwd: dir });
+			execFileSync(
+				"git",
+				[
+					"-c",
+					"user.name=Test",
+					"-c",
+					"user.email=test@example.com",
+					"commit",
+					"--allow-empty",
+					"-m",
+					"Initial",
+				],
+				{ cwd: dir },
+			);
+			return dir;
+		};
+		const repoAdd = initRepo("repo-add");
+		const repoMeta = initRepo("repo-meta");
+		const repoMoveSrc = initRepo("repo-move-src");
+		const repoMoveDst = initRepo("repo-move-dst");
+		const repoPartialCompleted = initRepo("repo-partial-completed");
+		const repoPartialDst = initRepo("repo-partial-dst");
+		const repoPtc = initRepo("repo-ptc");
+		const repoIgnored = initRepo("repo-ignored");
+
+		for (const [dir, file] of [
+			[repoAdd, "added.txt"],
+			[repoMeta, "updated.txt"],
+			[repoMoveSrc, "moved-from.txt"],
+			[repoMoveDst, "moved-to.txt"],
+			[repoPartialDst, "partial-to.txt"],
+			[repoPtc, "ptc-added.txt"],
+		] as const) {
+			writeFileSync(join(dir, file), "content\n");
+		}
+
+		const events: SessionEvent[] = [];
+		const pushNativePatch = (
+			text: string,
+			diffs: { path: string; oldText: string | null; newText: string }[],
+			options: { isError?: boolean; stopped?: boolean } = {},
+		) => {
+			const callId = ToolCallId(`patch-${events.length}`);
+			events.push({
+				type: "tool/call",
+				seq: SessionSeq(events.length),
+				time: 0,
+				data: {
+					turn: 1,
+					step: 1,
+					callId,
+					name: "apply_patch",
+					arguments: "{}",
+				},
+			});
+			events.push({
+				type: "tool/result",
+				surfaceOp: "append",
+				seq: SessionSeq(events.length),
+				time: 0,
+				data: {
+					turn: 1,
+					step: 1,
+					message: {
+						id: MessageId(`res-${events.length}`),
+						source: { kind: "tool", callId },
+						role: "tool",
+						toolCallId: callId,
+						content: [{ type: "text", text }],
+						isError: options.isError ?? false,
+					},
+					meta: { diffs, stopped: options.stopped ?? false },
+				},
+			});
+		};
+
+		// 1. Creation only: upstream leaves `diffs` empty (`before === null`), path comes from `content`
+		pushNativePatch(
+			`Success. Updated the following files:\nA ${join(repoAdd, "added.txt")}`,
+			[],
+		);
+		// 2. Update/delete: discovered via `meta.diffs` even with minimal text
+		pushNativePatch("Success. No operations in patch.", [
+			{
+				path: join(repoMeta, "updated.txt"),
+				oldText: "old",
+				newText: "new",
+			},
+		]);
+		// 3. Cross-repo move: source in `meta.diffs`, new destination in `content` (`M <dest>`)
+		pushNativePatch(
+			`Success. Updated the following files:\nM ${join(repoMoveDst, "moved-to.txt")}`,
+			[
+				{
+					path: join(repoMoveSrc, "moved-from.txt"),
+					oldText: "old",
+					newText: "",
+				},
+			],
+		);
+		// 4. Stopped patch: completed operations and failed partial move write destination are discovered; unexecuted/unknown lines are ignored
+		pushNativePatch(
+			[
+				"Patch stopped after 1 of 4 operations.",
+				"Completed:",
+				`D ${join(repoPartialCompleted, "deleted.txt")}`,
+				"Failed:",
+				`- operation 2 (move ${join(repoIgnored, "src.txt")} -> ${join(repoPartialDst, "partial-to.txt")}, patch line 2): source delete denied`,
+				`  destination ${join(repoPartialDst, "partial-to.txt")} was written; source ${join(repoIgnored, "src.txt")} remains`,
+				"Outcome unknown:",
+				`- operation 3 (update ${join(repoIgnored, "unknown.txt")}, patch line 8): cancelled`,
+				"Not executed:",
+				`- operation 4 (add ${join(repoIgnored, "skipped.txt")})`,
+			].join("\n"),
+			[],
+			{ stopped: true },
+		);
+		// 5. Failed native & PTC `apply_patch` calls must be ignored
+		pushNativePatch(
+			`Success. Updated the following files:\nA ${join(repoIgnored, "err.txt")}`,
+			[{ path: join(repoIgnored, "err.txt"), oldText: "a", newText: "b" }],
+			{ isError: true },
+		);
+		events.push({
+			type: "tool/ptc-dispatch",
+			seq: SessionSeq(events.length),
+			time: 0,
+			data: {
+				rootCallId: ToolCallId("run"),
+				parentCallId: ToolCallId("run"),
+				subCallId: ToolCallId(`sub-${events.length}`),
+				name: "apply_patch",
+				arguments: {},
+				content: [
+					{
+						type: "text",
+						text: `Success. Updated the following files:\nA ${join(repoIgnored, "ptc-err.txt")}`,
+					},
+				],
+				isError: true,
+				meta: { diffs: [], stopped: false },
+			},
+		});
+		// 6. Successful PTC `apply_patch`
+		events.push({
+			type: "tool/ptc-dispatch",
+			seq: SessionSeq(events.length),
+			time: 0,
+			data: {
+				rootCallId: ToolCallId("run"),
+				parentCallId: ToolCallId("run"),
+				subCallId: ToolCallId(`sub-${events.length}`),
+				name: "apply_patch",
+				arguments: {},
+				content: [
+					{
+						type: "text",
+						text: `Success. Updated the following files:\nA ${join(repoPtc, "ptc-added.txt")}`,
+					},
+				],
+				isError: false,
+				meta: { diffs: [], stopped: false },
+			},
+		});
+
+		const ctx = new Context();
+		mockSessionStorage(ctx, () => ({
+			meta: {
+				version: 4,
+				id: SessionId("patch-session"),
+				createdAt: 0,
+				isSeeded: false,
+				cwd: workspace,
+			},
+			events,
+		}));
+		const service = new WorkspaceReviewService(ctx);
+		const catalog = await service.catalog(
+			"patch-session",
+			new AbortController().signal,
+		);
+		assert.equal(catalog.kind, "git");
+		assert.deepEqual(
+			catalog.repositories.map((repo) => repo.cwd),
+			[
+				repoAdd,
+				repoMeta,
+				repoMoveSrc,
+				repoMoveDst,
+				repoPartialCompleted,
+				repoPartialDst,
+				repoPtc,
+			],
+		);
+	} finally {
+		rmSync(workspace, {
+			recursive: true,
+			force: true,
+			maxRetries: 5,
+			retryDelay: 50,
+		});
 	}
 });

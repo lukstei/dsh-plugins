@@ -22,6 +22,10 @@ describe("dsh-client-notify host service worker route", () => {
 		expect(registeredRoutes[0]?.kind).toBe("exact");
 		expect(registeredRoutes[1]?.path).toBe("/tsctl/sw.js");
 		expect(registeredRoutes[1]?.kind).toBe("exact");
+		expect(registeredRoutes.map((route) => route.auth)).toEqual([
+			"anonymous",
+			"anonymous",
+		]);
 
 		// Test handler response
 		const headers: Record<string, string> = {};

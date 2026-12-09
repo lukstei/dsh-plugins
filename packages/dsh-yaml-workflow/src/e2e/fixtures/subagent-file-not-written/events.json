@@ -52,7 +52,7 @@
 		"data": {
 			"commandId": "wf-state-5",
 			"name": "wf-event",
-			"args": "{\"action\":\"state\",\"stepIndex\":0,\"status\":\"aborted\",\"error\":\"Step 1 subagent output verification failed: declared outputs were missing or unwritten\",\"runId\":\"test-session-run\",\"sessionId\":\"test-session\"}",
+			"args": "{\"action\":\"state\",\"stepIndex\":0,\"status\":\"paused\",\"waveProgress\":{\"0\":{\"done\":{\"_\":{\"structured\":{\"report\":\"REPORT.md\"}}}}},\"pauseReason\":\"failed\",\"error\":\"Step 1 subagent output verification failed: declared outputs were missing or unwritten\",\"runId\":\"test-session-run\",\"sessionId\":\"test-session\"}",
 			"source": {
 				"kind": "user"
 			}

@@ -52,7 +52,7 @@
 		"data": {
 			"commandId": "wf-state-5",
 			"name": "wf-event",
-			"args": "{\"action\":\"state\",\"stepIndex\":0,\"status\":\"aborted\",\"error\":\"Step 1 output verification failed after 3 attempts\",\"runId\":\"test-session-run\",\"sessionId\":\"test-session\"}",
+			"args": "{\"action\":\"state\",\"stepIndex\":0,\"status\":\"paused\",\"pauseReason\":\"failed\",\"error\":\"Step 1 output verification failed after 3 attempts\",\"runId\":\"test-session-run\",\"sessionId\":\"test-session\"}",
 			"source": {
 				"kind": "user"
 			}

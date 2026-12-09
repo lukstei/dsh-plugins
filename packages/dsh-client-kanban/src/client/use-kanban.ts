@@ -1,7 +1,7 @@
 import type { SessionListState } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { WorkspaceSnapshot } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type { ObservableSnapshot } from "@deepseek-ai/dsh-client-store";
-import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session/client";
+import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session-status/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { deriveKanbanBoard, type KanbanBoard } from "./store.ts";
@@ -23,7 +23,7 @@ export function useStore<T>(store: ObservableSnapshot<T>): T {
 /**
  * Purpose: React hook subscribing to session and workspace stores and providing derived KanbanBoard state.
  * Contract:
- * - Inputs: Observable snapshots for sessionsList, workspacesList, sessionStatus, optional timestamp now, and optional split pane session ids.
+ * - Inputs: Observable snapshots for sessionsList, workspacesList, sessionStatus, optional timestamp now, and when the user opened each session.
  * - Outputs: Derived KanbanBoard model.
  * - Throws / Errors: Never throws.
  */
@@ -32,21 +32,14 @@ export function useKanban(
 	workspacesList: ObservableSnapshot<WorkspaceSnapshot>,
 	sessionStatus: ObservableSnapshot<SessionStatusSnapshot>,
 	now?: number,
-	splitSessionIds?: readonly SessionId[],
+	opened?: ReadonlyMap<SessionId, number>,
 ): KanbanBoard {
 	const sessions = useStore(sessionsList);
 	const workspaces = useStore(workspacesList);
 	const status = useStore(sessionStatus);
 
 	return useMemo(
-		() =>
-			deriveKanbanBoard(
-				sessions,
-				workspaces.items,
-				status,
-				now,
-				splitSessionIds,
-			),
-		[sessions, workspaces.items, status, now, splitSessionIds],
+		() => deriveKanbanBoard(sessions, workspaces.items, status, now, opened),
+		[sessions, workspaces.items, status, now, opened],
 	);
 }

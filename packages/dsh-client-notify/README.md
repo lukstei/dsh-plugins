@@ -44,8 +44,8 @@ Install with `dsh plugin --profile <profile> add @lukstei/dsh-client-notify`. Th
 
 No config. The package has a host part and a client part:
 
-- Host (`inject: webServer`): serves the Service Worker script at `/sw.js` and `/tsctl/sw.js` with `service-worker-allowed: /` and `cache-control: no-cache`.
-- Client (`platform: web`, `immediately: true`): needs `remote`, `remote.session`, `sessions`, `uiSession`.
+- Host (`inject: webServer`): serves the Service Worker script at `/sw.js` and `/tsctl/sw.js` with `service-worker-allowed: /` and `cache-control: no-cache`. Both routes declare `auth: anonymous`: the script is static and holds no session data.
+- Client (`platform: web`, `immediately: true`): needs `remote`, `remote.session`, `sessions`, `uiSession`, `uiSession.sessionStatus`.
 
 ### Plugin dependencies
 
@@ -57,12 +57,12 @@ Server-side and client-side entries.
 |---|---|---|---|
 | `webServer` | Required | @deepseek-ai/dsh-host-webserver | Plugin stays pending; never applies. `/sw.js` and `/tsctl/sw.js` are not served, so the Service Worker cannot register. |
 
-**Client-side** (`inject`: `remote`, `remote.session`, `sessions`, `uiSession`):
+**Client-side** (`inject`: `remote`, `remote.session`, `sessions`, `uiSession`, `uiSession.sessionStatus`):
 
 | Plugin / service | Required? | Provided by | Effect without it |
 |---|---|---|---|
 | `remote`, `remote.session` | Required | @deepseek-ai/dsh-api-remotes / @deepseek-ai/dsh-api-session-controller | Plugin stays pending; never applies. No notifications. |
-| `sessions`, `uiSession` | Required | @deepseek-ai/dsh-api-session-controller, @deepseek-ai/dsh-client-ui-session | Plugin stays pending; never applies. |
+| `sessions`, `uiSession`, `uiSession.sessionStatus` | Required | @deepseek-ai/dsh-api-session-controller, @deepseek-ai/dsh-client-ui-session, @deepseek-ai/dsh-client-ui-session-status | Plugin stays pending; never applies. |
 
 Provides the client service `appBadge`.
 
@@ -125,7 +125,7 @@ The Service Worker script handles `install` (`skipWaiting`), `activate` (`client
 ## Further Exploration
 
 - Upstream: [DSH module graph](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/module-graph.md).
-- [`@lukstei/dsh-client-pwa`](../dsh-client-pwa/README.md): PWA manifest and icons for installed-app badges.
+- DSH built-in PWA support: provides the PWA manifest and icons for installed-app badges.
 - [`@lukstei/dsh-client-favicon`](../dsh-client-favicon/README.md): tab favicon status.
 
 <a id="model-experience"></a>

@@ -52,7 +52,7 @@
 		"data": {
 			"commandId": "wf-state-5",
 			"name": "wf-event",
-			"args": "{\"action\":\"state\",\"stepIndex\":0,\"status\":\"aborted\",\"error\":\"Subagent failed unexpectedly\",\"runId\":\"test-session-run\",\"sessionId\":\"test-session\"}",
+			"args": "{\"action\":\"state\",\"stepIndex\":0,\"status\":\"paused\",\"waveProgress\":{\"0\":{\"failed\":{\"_\":{\"stopReason\":\"error\",\"message\":\"Subagent failed unexpectedly\"}}}},\"pauseReason\":\"failed\",\"error\":\"1 of 1 subagent step(s) failed: Step 1 of 2: Failing Subagent (error: Subagent failed unexpectedly)\",\"runId\":\"test-session-run\",\"sessionId\":\"test-session\"}",
 			"source": {
 				"kind": "user"
 			}

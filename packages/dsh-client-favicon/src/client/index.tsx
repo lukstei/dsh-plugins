@@ -1,10 +1,15 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type { ISessions } from "@deepseek-ai/dsh-api-session-controller/client";
 import type {} from "@deepseek-ai/dsh-client-ui-session/client";
+import type {} from "@deepseek-ai/dsh-client-ui-session-status/client";
 import type {} from "./contract.ts";
 import { renderFaviconBadgeUri } from "./favicon.ts";
 
-export const inject = ["sessions", "uiSession"] as const;
+export const inject = [
+	"sessions",
+	"uiSession",
+	"uiSession.sessionStatus",
+] as const;
 
 export function apply(ctx: Context): void {
 	// edge case: shared Context merges host and client session services.

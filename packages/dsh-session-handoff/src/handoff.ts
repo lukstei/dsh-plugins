@@ -1,6 +1,13 @@
 import type { ContentBlock } from "@deepseek-ai/dsh-llm";
-import type { TurnEndReason } from "@deepseek-ai/dsh-session";
+import type { SessionEvent, TurnEndReason } from "@deepseek-ai/dsh-session";
 import type { SessionLogSnapshot } from "@deepseek-ai/dsh-session-query";
+import {
+	presentedReviewScopeSchema,
+	reviewCommit,
+	shortSha,
+} from "@lukstei/util-review-ui/review";
+import type { PresentedReviewScope } from "@lukstei/util-review-ui/types";
+import { z } from "zod";
 
 /**
  * Bounds on quoted text. Quotes keep a head and a tail; the last RECENT_TURNS use a
@@ -12,8 +19,6 @@ const OUTCOME_LIMIT = 240;
 /** Per user message before the recent turns; no message is ever dropped. */
 const OLD_ASK_HEAD = 600;
 const OLD_ASK_TAIL = 200;
-const FAILURE_HEAD = 120;
-const FAILURE_TAIL = 80;
 const RECENT_TURNS = 5;
 const RECENT_HEAD = 1200;
 const RECENT_TAIL = 400;
@@ -21,15 +26,20 @@ const RECENT_TAIL = 400;
 const LAST_HEAD = 15000;
 const LAST_TAIL = 5000;
 /**
- * Bounds on how much a long handoff chain adds: replies, failures and files keep only
+ * Bounds on how much a long handoff chain adds: replies, commits and files keep only
  * their newest entries. User messages carry the constraints, so all of them stay.
  */
 const OLDER_TURNS = 30;
-const FAILURE_MAX = 20;
+const COMMIT_MAX = 50;
 const SCRATCH_FILE_MAX = 100;
 
 /** The first line of every handoff follow-up; names the parent session and its brief. */
 const INSTRUCTION_LINE = /^The handoff brief for session (\S+) is at (.+)\.$/;
+
+const gitReviewArgsSchema = z.object({
+	callId: z.string(),
+	scope: presentedReviewScopeSchema,
+});
 
 export interface RenderedHandoff {
 	readonly markdown: string;
@@ -61,29 +71,69 @@ interface Quote {
 	readonly seq: number;
 }
 
-interface Failure {
-	readonly arc: TurnArc;
+/** One Git review card the session presented. */
+interface PresentedCommit {
+	readonly sessionId: string;
 	readonly seq: number;
-	readonly text: string;
+	readonly scope: PresentedReviewScope;
 }
 
-/**
- * Id of the session whose brief this session was started from, read from the
- * handoff follow-up it received.
- */
+/** The successful `git-review` command runs of one session log, in order, one per call. */
+export function gitReviewRuns(
+	snapshot: SessionLogSnapshot,
+): { callId: string; seq: number; scope: PresentedReviewScope }[] {
+	const runs = new Map<
+		string,
+		{ callId: string; seq: number; scope: PresentedReviewScope }
+	>();
+	for (const event of snapshot.events) {
+		if (event.type !== "command/run" || event.data.name !== "git-review")
+			continue;
+		// edge case: args are persisted JSON; an unreadable one carries no card
+		let args: unknown;
+		try {
+			args = JSON.parse(event.data.args ?? "");
+		} catch {
+			continue;
+		}
+		const parsed = gitReviewArgsSchema.safeParse(args);
+		if (!parsed.success || runs.has(parsed.data.callId)) continue;
+		runs.set(parsed.data.callId, { ...parsed.data, seq: event.seq });
+	}
+	return [...runs.values()];
+}
+
+export interface ParentState {
+	/** The first user message has been seen, so the parent is final. */
+	readonly settled: boolean;
+	readonly parent: string | null;
+}
+
+export const NO_PARENT: ParentState = { settled: false, parent: null };
+
+/** Reads the parent from the handoff follow-up, which can only be the first user message. */
+export function foldParent(
+	state: ParentState,
+	event: SessionEvent,
+): ParentState {
+	if (
+		state.settled ||
+		event.type !== "user/message" ||
+		event.data.source.kind !== "user"
+	)
+		return state;
+	const text = blockText(event.data.content);
+	if (text === "") return state;
+	const match = INSTRUCTION_LINE.exec(text.split("\n", 1)[0]);
+	return { settled: true, parent: match === null ? null : match[1] };
+}
+
+/** Id of the session whose brief this session was started from. */
 export function parentSessionId(
 	snapshot: SessionLogSnapshot,
 ): string | undefined {
-	for (const event of snapshot.events) {
-		if (event.type !== "user/message" || event.data.source.kind !== "user")
-			continue;
-		const text = blockText(event.data.content);
-		if (text === "") continue;
-		// Only the session's first user message can be the handoff follow-up.
-		const match = INSTRUCTION_LINE.exec(text.split("\n", 1)[0]);
-		return match === null ? undefined : match[1];
-	}
-	return undefined;
+	const { parent } = snapshot.events.reduce(foldParent, NO_PARENT);
+	return parent === null ? undefined : parent;
 }
 
 /**
@@ -95,17 +145,19 @@ export function renderHandoff(
 	scratchFiles: ReadonlyMap<string, ScratchListing> = new Map(),
 ): RenderedHandoff {
 	const turns: TurnArc[] = [];
-	const failures: Failure[] = [];
+	const commits: PresentedCommit[] = [];
 	let goal = "";
 	let eventCount = 0;
 
 	for (const snapshot of snapshots) {
 		const sessionId = String(snapshot.session.id);
 		const byId = new Map<number, TurnArc>();
-		const callNames = new Map<string, string>();
 		let open: TurnArc | undefined;
 		let sawUserMessage = false;
 		eventCount += snapshot.events.length;
+		for (const run of gitReviewRuns(snapshot)) {
+			commits.push({ sessionId, seq: run.seq, scope: run.scope });
+		}
 
 		for (const event of snapshot.events) {
 			switch (event.type) {
@@ -165,23 +217,9 @@ export function renderHandoff(
 					arc.lastSeq = event.seq;
 					break;
 				}
-				case "tool/call": {
-					callNames.set(event.data.callId, event.data.name);
-					break;
-				}
 				case "tool/result": {
 					const arc = byId.get(event.data.turn);
-					if (arc === undefined) break;
-					arc.lastSeq = event.seq;
-					if (event.data.message.isError !== true) break;
-					if (arc.isHandoff) break;
-					const callId = event.data.message.toolCallId;
-					const name = callNames.get(callId);
-					failures.push({
-						arc,
-						seq: event.seq,
-						text: `tool \`${name === undefined ? callId : name}\`: ${elide(flatten(errorReason(event.data.error)), FAILURE_HEAD, FAILURE_TAIL)}`,
-					});
+					if (arc !== undefined) arc.lastSeq = event.seq;
 					break;
 				}
 				default:
@@ -195,6 +233,15 @@ export function renderHandoff(
 		turn.index = index + 1;
 	});
 
+	// edge case: a handed-off session carries its parent's cards, so the chain repeats them
+	const uniqueCommits = commits.filter(
+		(commit, index) =>
+			commits.findIndex(
+				(other) =>
+					other.scope.repository === commit.scope.repository &&
+					reviewCommit(other.scope).sha === reviewCommit(commit.scope).sha,
+			) === index,
+	);
 	const current = snapshots[snapshots.length - 1];
 	const id = String(current.session.id);
 	const cwd = current.session.cwd;
@@ -211,8 +258,9 @@ export function renderHandoff(
 		`- created: ${new Date(current.session.createdAt).toISOString()}`,
 		`- events: ${eventCount}`,
 		`- turns: ${work.length}`,
+		`- commits: ${uniqueCommits.length}`,
 		"",
-		"Cut text (`[N chars omitted]`) and omitted turns, messages or failures are still in the session logs. When the brief lacks context you need, look it up with the session tools if they are available: `session_event_read` (`session_id`, `seq`) reads one event in full, `session_event_search` (`session_id`, `query`, `seq_from`, `seq_to`) searches a seq range. Seqs count per session: always pass the `session_id` from the `### Session` heading above a seq; without it the tools read your own session.",
+		"Cut text (`[N chars omitted]`) and omitted turns or messages are still in the session logs. When the brief lacks context you need, look it up with the session tools if they are available: `session_event_read` (`session_id`, `seq`) reads one event in full, `session_event_search` (`session_id`, `query`, `seq_from`, `seq_to`) searches a seq range. Seqs count per session: always pass the `session_id` from the `### Session` heading above a seq; without it the tools read your own session.",
 		"",
 		"## Original goal",
 		"",
@@ -222,9 +270,9 @@ export function renderHandoff(
 		"",
 		work.length === 0 ? "none" : turnList(work),
 		"",
-		"## Failures",
+		"## Commits",
 		"",
-		failures.length === 0 ? "none" : failureList(failures),
+		commitList(uniqueCommits),
 		"",
 		"## Scratch files",
 		"",
@@ -302,21 +350,23 @@ function turnList(work: readonly TurnArc[]): string {
 		.join("\n\n");
 }
 
-/** The newest FAILURE_MAX failures grouped by session, the rest counted. */
-function failureList(failures: readonly Failure[]): string {
-	const kept = failures.slice(-FAILURE_MAX);
-	const dropped = failures.length - kept.length;
-	const groups = sessionRuns(kept, (failure) => failure.arc.sessionId).map(
+/** The newest COMMIT_MAX commits grouped by session, the rest counted. */
+function commitList(commits: readonly PresentedCommit[]): string {
+	if (commits.length === 0) return "none";
+	const kept = commits.slice(-COMMIT_MAX);
+	const dropped = commits.length - kept.length;
+	const groups = sessionRuns(kept, (commit) => commit.sessionId).map(
 		({ sessionId, items }) =>
 			sessionHeading(sessionId, [
 				items
-					.map(
-						({ arc, seq, text }) => `- **T${arc.index}** (seq ${seq}) ${text}`,
-					)
+					.map(({ seq, scope }) => {
+						const commit = reviewCommit(scope);
+						return `- \`${shortSha(commit.sha)}\` ${commit.subject} (seq ${seq}, \`${scope.repository}\`)`;
+					})
 					.join("\n"),
 			]),
 	);
-	if (dropped > 0) groups.unshift(`- … ${dropped} older failures omitted`);
+	if (dropped > 0) groups.unshift(`- … ${dropped} older commits omitted`);
 	return groups.join("\n\n");
 }
 
@@ -378,14 +428,6 @@ function elide(value: string, head: number, tail: number): string {
 	if (trimmed.length <= head + tail) return trimmed;
 	const omitted = trimmed.length - head - tail;
 	return `${trimmed.slice(0, head)} … [${omitted} chars omitted] … ${trimmed.slice(-tail)}`;
-}
-
-function errorReason(
-	error: { name: string; code: string; reason?: string } | undefined,
-): string {
-	if (error === undefined) return "failed";
-	if (error.reason === undefined) return error.code;
-	return error.reason;
 }
 
 /** One session's scratch directory and the names of its top-level files. */

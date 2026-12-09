@@ -373,9 +373,11 @@ export const KANBAN_CSS = `
 .dsh-kanban-preview-matches {
   display: flex;
   flex-direction: column;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2, #e2e8f0);
+  margin: 4px 0 0 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2, #e2e8f0);
+  border-radius: var(--dsw-radius-sm, 6px);
   background: var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-base));
-  flex-shrink: 0;
+  overflow: hidden;
 }
 
 .dsh-kanban-preview-matches-toggle {
@@ -421,14 +423,7 @@ export const KANBAN_CSS = `
   transform: rotate(90deg);
 }
 
-.dsh-kanban-preview-matches-status {
-  font-weight: 400;
-  color: var(--dsw-alias-label-tertiary, #94a3b8);
-}
-
 .dsh-kanban-preview-matches-body {
-  max-height: 200px;
-  overflow-y: auto;
   border-top: 0.5px solid var(--dsw-alias-border-l1, #e2e8f0);
   background: var(--dsw-alias-bg-base);
 }
@@ -458,11 +453,7 @@ export const KANBAN_CSS = `
   transition: background-color 0.12s ease;
 }
 
-.dsh-kanban-preview-match.is-static {
-  cursor: default;
-}
-
-.dsh-kanban-preview-match:not(.is-static):hover {
+.dsh-kanban-preview-match:hover {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
@@ -515,13 +506,6 @@ export const KANBAN_CSS = `
   overflow: hidden;
 }
 
-.dsh-kanban-preview-match-snippet.is-expanded {
-  display: block;
-  white-space: pre-wrap;
-  -webkit-line-clamp: unset;
-  overflow: visible;
-}
-
 .dsh-kanban-preview-matches-error {
   padding: 6px 14px;
   font-size: 11px;
@@ -570,11 +554,49 @@ export const KANBAN_CSS = `
   padding-bottom: 12px;
 }
 
-.dsh-kanban-preview-loading {
+.dsh-kanban-preview-jump {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dsh-kanban-preview-jump-notice {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  background: var(--dsw-alias-bg-base);
+  padding: 6px 14px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary, #64748b);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1, #e2e8f0);
+}
+
+.dsh-kanban-preview-body [data-kanban-match] {
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 7%, transparent);
+}
+
+.dsh-kanban-preview-body ::highlight(dsh-kanban-match) {
+  background-color: color-mix(in srgb, #facc15 45%, transparent);
+}
+
+.dsh-kanban-loading {
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 10px;
+  padding: 32px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary, #64748b);
+}
+
+.dsh-kanban-loading-note {
+  max-width: 36ch;
   font-size: 12px;
   color: var(--dsw-alias-label-tertiary, #94a3b8);
 }
@@ -587,10 +609,6 @@ export const KANBAN_CSS = `
 
   .dsh-kanban-results-hint {
     display: none;
-  }
-
-  .dsh-kanban-preview-matches-body {
-    max-height: 140px;
   }
 }
 
@@ -707,8 +725,9 @@ export const KANBAN_CSS = `
   .dsh-kanban-collapse-icon {
     display: none;
   }
+  /* wide boards do not fold, so the lane header is not a control there */
   .dsh-kanban-section-header {
-    cursor: default;
+    pointer-events: none;
   }
   .dsh-kanban-card-mobile-actions {
     display: none;
@@ -757,6 +776,10 @@ export const KANBAN_CSS = `
     flex-shrink: 0;
     width: 100%;
     box-sizing: border-box;
+  }
+
+  .dsh-kanban-section-header {
+    cursor: pointer;
   }
 
   .dsh-kanban-lane-body {
@@ -852,7 +875,6 @@ export const KANBAN_CSS = `
   align-items: center;
   justify-content: space-between;
   padding: 8px 12px;
-  cursor: pointer;
   user-select: none;
   font-weight: 600;
   font-size: 12px;
@@ -1229,6 +1251,13 @@ export const KANBAN_CSS = `
   font-style: italic;
 }
 
+.dsh-kanban-hidden-note {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, #94a3b8);
+  text-align: center;
+  padding: 4px 0;
+}
+
 .dsh-kanban-recycle-bin {
   margin: 8px 12px;
   padding: 10px;
@@ -1546,15 +1575,11 @@ export const KANBAN_CSS = `
   background-color: var(--dsw-alias-interactive-bg-hover);
 }
 
-.dsh-inflight-card.is-current {
-  background-color: var(--dsw-alias-interactive-bg-hover);
-}
-
-.dsh-inflight-card.is-focused {
+.dsh-inflight-card.is-shown {
   background-color: var(--dsw-alias-interactive-bg-active);
 }
 
-.dsh-inflight-card.is-focused .dsh-inflight-card-title {
+.dsh-inflight-card.is-shown .dsh-inflight-card-title {
   font-weight: 400;
 }
 
@@ -1604,74 +1629,30 @@ export const KANBAN_CSS = `
   justify-content: center;
 }
 
-/* Native row icon buttons keep a 24px hover target on a 16px layout footprint
- * through compensated margins (ui-workspace Rows.module.css .iconButton). */
-.dsh-inflight-btn-slot-close {
-  flex: none;
-  display: none;
+.dsh-inflight-card-slot-close {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  margin: -4px;
+  width: 16px;
+  height: 16px;
   padding: 0;
   border: none;
-  background: transparent;
-  cursor: pointer;
-  color: var(--dsw-alias-label-tertiary, #81858c);
   border-radius: var(--dsw-radius-xs);
-  transition: color 0.12s ease, background-color 0.12s ease;
-  box-sizing: border-box;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, #81858c);
+  cursor: pointer;
 }
 
-.dsh-inflight-card.has-slot-close:hover .dsh-inflight-btn-slot-close,
-.dsh-inflight-card.has-slot-close:focus-within .dsh-inflight-btn-slot-close {
-  display: inline-flex;
+.dsh-inflight-card-slot-close:hover,
+.dsh-inflight-card-slot-close:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
 }
 
-.dsh-inflight-card.has-slot-close:hover .dsh-inflight-card-slot-status,
-.dsh-inflight-card.has-slot-close:focus-within .dsh-inflight-card-slot-status {
-  display: none;
-}
-
-.dsh-inflight-btn-slot-close:hover,
-.dsh-inflight-btn-slot-close:focus-visible {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.05));
-  color: var(--dsw-alias-label-primary, #1e293b);
-}
-
+/* Native row icon buttons keep a 24px hover target on a 16px layout footprint
+ * through compensated margins (ui-workspace Rows.module.css .iconButton). */
 .dsh-inflight-rail-session-dot svg {
   color: var(--dsw-alias-label-tertiary, #81858c);
-}
-
-.dsh-inflight-btn-fullscreen-toggle {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  margin: -4px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  color: var(--dsw-alias-state-business-primary, #3964fe);
-  border-radius: var(--dsw-radius-xs);
-  transition: color 0.12s ease, background-color 0.12s ease;
-  box-sizing: border-box;
-}
-
-.dsh-inflight-btn-fullscreen-toggle:hover,
-.dsh-inflight-btn-fullscreen-toggle:focus-visible {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.05));
-}
-
-.dsh-inflight-btn-fullscreen-toggle:is(.is-active, .is-pressed, [aria-pressed="true"]) {
-  background: var(--dsw-alias-interactive-bg-active, rgba(0, 0, 0, 0.08));
-  color: var(--dsw-alias-state-business-primary, #3964fe);
-}
-
-.dsh-inflight-btn-fullscreen-toggle:is(.is-active, .is-pressed, [aria-pressed="true"]):hover,
-.dsh-inflight-btn-fullscreen-toggle:is(.is-active, .is-pressed, [aria-pressed="true"]):focus-visible {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.12));
 }
 
 .dsh-inflight-card-title {
@@ -1714,10 +1695,10 @@ export const KANBAN_CSS = `
 
 /* Touch / mobile fallback: when hover is unavailable, show actions on the active task */
 @media (hover: none), (pointer: coarse) {
-  .dsh-inflight-card.is-current .dsh-inflight-card-actions {
+  .dsh-inflight-card.is-shown .dsh-inflight-card-actions {
     display: inline-flex;
   }
-  .dsh-inflight-card.is-current .dsh-inflight-card-time {
+  .dsh-inflight-card.is-shown .dsh-inflight-card-time {
     display: none;
   }
 }
@@ -1851,12 +1832,7 @@ export const KANBAN_CSS = `
   background: var(--dsw-alias-interactive-bg-hover, #f1f5f9);
 }
 
-.dsh-inflight-rail-session-dot.is-current {
-  border-color: var(--dsw-alias-border-l2, #cbd5e1);
-  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.04));
-}
-
-.dsh-inflight-rail-session-dot.is-focused {
+.dsh-inflight-rail-session-dot.is-shown {
   border-color: var(--dsw-alias-label-secondary);
   background: var(--dsw-alias-interactive-bg-active);
 }
@@ -1910,44 +1886,46 @@ export const KANBAN_CSS = `
 }
 
 .dsh-kanban-transition-menu {
-  display: inline-flex !important;
-  min-width: 0 !important;
-  flex-shrink: 1 !important;
+  min-width: 0;
+  flex-shrink: 1;
 }
 
 .dsh-kanban-input-chip {
-  height: 28px !important;
-  padding: 0 6px !important;
-  color: var(--dsw-alias-label-secondary, #64748b) !important;
-  font-size: 13px !important;
-  line-height: 20px !important;
-  font-weight: 500 !important;
-  gap: 4px !important;
-  border-radius: var(--dsw-radius-sm, 6px) !important;
-  background: transparent !important;
-  border: none !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  cursor: pointer !important;
   max-width: 180px;
-  min-width: 0 !important;
-  flex-shrink: 1 !important;
   transition: background 0.12s ease, color 0.12s ease;
 }
 
-.dsh-kanban-input-chip:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.05)) !important;
-  color: var(--dsw-alias-label-primary, #0f172a) !important;
+/* The Button primitive declares these on .button/.sm at 0,1,0; the marker
+ * class makes the rule 0,2,0 so it no longer depends on stylesheet order. */
+.dsh-kanban-input-chip.dsh-pin {
+  height: 28px;
+  padding: 0 6px;
+  color: var(--dsw-alias-label-secondary, #64748b);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  gap: 4px;
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: transparent;
+  border: none;
+  min-width: 0;
+  flex-shrink: 1;
 }
 
-.dsh-kanban-input-chip.is-pressed {
-  background: var(--dsw-alias-interactive-bg-active, rgba(0, 0, 0, 0.08)) !important;
-  color: var(--dsw-alias-label-primary, #0f172a) !important;
+.dsh-kanban-input-chip.dsh-pin:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.05));
+  color: var(--dsw-alias-label-primary, #0f172a);
 }
 
-.dsh-kanban-input-chip:disabled {
-  color: var(--dsw-alias-label-dimmed, #94a3b8) !important;
-  cursor: default !important;
+.dsh-kanban-input-chip.dsh-pin.is-pressed:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-active, rgba(0, 0, 0, 0.08));
+  color: var(--dsw-alias-label-primary, #0f172a);
+}
+
+/* 0,3,0: the host's .button:disabled sets opacity 0.4 at 0,2,0. */
+.dsh-kanban-input-chip.dsh-pin:disabled {
+  color: var(--dsw-alias-label-dimmed, #94a3b8);
+  cursor: default;
   opacity: 0.6;
 }
 
@@ -1971,6 +1949,35 @@ export const KANBAN_CSS = `
 
 .dsh-kanban-input-chip:hover .dsh-kanban-input-chip-chevron {
   opacity: 1;
+}
+
+.dsh-kanban-scratch-menu {
+  min-width: min(280px, calc(100vw - 24px));
+  max-width: min(440px, calc(100vw - 24px));
+}
+
+.dsh-kanban-scratch-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dsh-kanban-scratch-name,
+.dsh-kanban-scratch-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-kanban-scratch-name {
+  font-size: 12px;
+  color: var(--dsw-alias-label-primary, #0f172a);
+}
+
+.dsh-kanban-scratch-path {
+  font-size: 10px;
+  color: var(--dsw-alias-label-tertiary, #94a3b8);
 }
 
 `;

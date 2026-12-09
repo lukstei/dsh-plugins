@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-session-handoff",
-	"version": "0.2.2-rc.5.21",
+	"version": "0.2.3-alpha.4.1",
 	"description": "Session handoff brief command for DSH",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -35,7 +35,7 @@
 			"immediately": true,
 			"inject": [
 				"@deepseek-ai/dsh-api-session-controller",
-				"@lukstei/dsh-client-split-view",
+				"@lukstei/dsh-client-session-tabs",
 				"@deepseek-ai/dsh-client-ui-commands",
 				"@deepseek-ai/dsh-client-ui-conversation",
 				"@deepseek-ai/dsh-client-ui-model-selection",
@@ -53,7 +53,8 @@
 		"prepack": "pnpm run build"
 	},
 	"dependencies": {
-		"@lukstei/dsh-scratch-dir": "workspace:*"
+		"@lukstei/dsh-scratch-dir": "workspace:*",
+		"@lukstei/util-review-ui": "workspace:*"
 	},
 	"peerDependencies": {
 		"@deepseek-ai/cordis": "*",
@@ -71,13 +72,15 @@
 		"@deepseek-ai/dsh-llm": "*",
 		"@deepseek-ai/schemastery": "*",
 		"@deepseek-ai/dsh-session": "*",
+		"@deepseek-ai/dsh-session-projection": "*",
 		"@deepseek-ai/dsh-session-query": "*",
 		"@deepseek-ai/dsh-session-title": "*",
 		"@deepseek-ai/dsh-token-meter": "*",
 		"@deepseek-ai/dsh-working-directory": "*",
 		"@deepseek-ai/dsh-workspace": "*",
 		"@zaimokuza/dsh-acp-adapter": "*",
-		"react": "*"
+		"react": "*",
+		"zod": "*"
 	},
 	"devDependencies": {
 		"@deepseek-ai/cordis": "catalog:",
@@ -95,18 +98,20 @@
 		"@deepseek-ai/dsh-llm": "catalog:",
 		"@deepseek-ai/schemastery": "catalog:",
 		"@deepseek-ai/dsh-session": "catalog:",
+		"@deepseek-ai/dsh-session-projection": "catalog:",
 		"@deepseek-ai/dsh-session-query": "catalog:",
 		"@deepseek-ai/dsh-session-title": "catalog:",
 		"@deepseek-ai/dsh-token-meter": "catalog:",
 		"@deepseek-ai/dsh-working-directory": "catalog:",
 		"@deepseek-ai/dsh-workspace": "catalog:",
-		"@lukstei/dsh-client-split-view": "workspace:*",
+		"@lukstei/dsh-client-session-tabs": "workspace:*",
 		"@types/node": "catalog:",
 		"@types/react": "catalog:",
-		"@zaimokuza/dsh-acp-adapter": "0.2.2-rc.5.2",
+		"@zaimokuza/dsh-acp-adapter": "0.2.3-alpha.4.3",
 		"react": "catalog:",
 		"tsdown": "catalog:",
-		"typescript": "catalog:"
+		"typescript": "catalog:",
+		"zod": "catalog:"
 	},
 	"peerDependenciesMeta": {
 		"@zaimokuza/dsh-acp-adapter": {

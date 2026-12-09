@@ -47,20 +47,30 @@ export function getResumeButtonDetails(
 		return undefined;
 	}
 
-	const { gate, isInterrupted, targetName } = details;
+	const { kind, gate, targetName, error } = details;
 	const hasDraft = draft.trim().length > 0;
+	const verb = kind === "failed" ? "Retry" : "Resume";
+	// Only a gate or interruption resume can land past the last step.
+	const suffix =
+		targetName === undefined && kind !== "failed" ? " (Complete)" : "";
 
 	const label = targetName
 		? hasDraft
-			? `Resume with feedback: ${targetName}`
-			: `Resume: ${targetName}`
+			? `${verb} with feedback: ${targetName}`
+			: `${verb}: ${targetName}`
 		: hasDraft
-			? "Resume with feedback (Complete)"
-			: "Resume (Complete)";
+			? `${verb} with feedback${suffix}`
+			: `${verb}${suffix}`;
 
-	const tooltip = isInterrupted
-		? `Resume workflow at current step: ${targetName ?? "Step"}${hasDraft ? ". Feedback will be sent as user instructions." : ""}`
-		: `Resume workflow${gate ? ` (Gate: ${gate})` : ""} → Next: ${targetName ?? "Complete"}${hasDraft ? ". Feedback will be sent as user instructions." : ""}`;
+	const feedbackNote = hasDraft
+		? ". Feedback will be sent as user instructions."
+		: "";
+	const tooltip =
+		kind === "failed"
+			? `Retry workflow at ${targetName ?? "the failed step"}${error === undefined ? "" : `. Last error: ${error}`}${feedbackNote}`
+			: kind === "interrupted"
+				? `Resume workflow at current step: ${targetName ?? "Step"}${feedbackNote}`
+				: `Resume workflow${gate === undefined ? "" : ` (Gate: ${gate})`} → Next: ${targetName ?? "Complete"}${feedbackNote}`;
 
 	return { label, tooltip };
 }

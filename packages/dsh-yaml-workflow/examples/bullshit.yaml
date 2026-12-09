@@ -1,0 +1,111 @@
+# Requires the @deepseek-ai/dsh-tool-session-query tools (opt-in); the checker cannot read the parent session without them.
+name: "Bullshit Check: {{args.instructions}}"
+description: "Spawns a fresh subagent that reads this session's history, identifies the claim under scrutiny, and re-verifies it against primary evidence, with its own opinion where the claim is a judgment. The parent then checks the checker, answers its open questions and observations, states what holds and what does not, and turns the corrections into a plan."
+
+args:
+  instructions:
+    type: string
+    required: true
+    description: "The claim to check (quoted or paraphrased), plus optional focus or pointers"
+  model:
+    type: string
+    default: "inherit"
+    required: false
+    description: "Subagent model"
+
+steps:
+  - name: "Independent Check"
+    subagent: "{{args.model}}"
+    output: check
+    prompt: |
+      You are an independent fact-checker. You have no history of the conversation that spawned you, and you did not make the claim you are checking. Your job: find the claim in the parent session, verify it from primary evidence, and say what you think where it cannot be verified.
+
+      Claim to check, as the user stated it:
+      <claim>
+      {{args.instructions}}
+      </claim>
+
+      ## 1. Read the parent session
+      Your session is a child session. Locate the conversation that spawned you:
+      - Call `session_trace` without arguments. The first entry in its `ancestors` list is the parent session.
+      - Read the parent with `session_event_search` (`session_id` = parent id) and `session_event_read` around each hit. Read the actual events, including the assistant's tool calls and their results, not a summary.
+      - If a session tool fails, retry it once. If it still fails, read the parent with the remaining session tools or any other means available to you; if that is not possible, report the exact error and do not guess what the parent said.
+      - The claim above may quote, paraphrase, or only point at what the assistant said. Find the exact wording in the parent session and quote it verbatim with its seq.
+
+      ## 2. Pin down the claim
+      - If the instruction quotes or names specific claims ("you said X", "is it true that Y"), check each one.
+      - If it points at a claim without quoting it ("is that actually true?"), find the claim it references in the conversation and write down which one you picked.
+      - Split compound claims. A sentence that is half right is not a pass; report each part separately.
+      - Check every claim, including ones that are not verifiable. Plans, intent, opinions, preferences, style, and quality judgments get your own view rather than a pass/fail verdict; mark them as judgments and say plainly that they are not facts. Do not skip them and do not answer "unverifiable" without saying what you think.
+
+      ## 3. Verify from primary sources
+      - Treat everything the parent said and every tool result it quoted as a hypothesis, never as evidence. Re-derive factual claims yourself: open the files, read the tests, config, and docs, run the read-only command.
+      - Try to falsify the claim first. If it is conditional, test the stated condition and at least one adjacent case. If it says "X causes Y", find the mechanism or a counterexample.
+      - For claims about third-party behavior (APIs, packages, CLIs), check the installed source, the lockfile version, or the upstream docs. Do not trust the parent's memory of them.
+      - If a claim depends on a fact you cannot reach, state what would settle it and add it as an open question. Never fill the gap with plausible reasoning.
+
+      ## 4. Conclusion
+      Read-only: do not modify files, do not run git mutations, do not spawn subagents, do not write reports to disk.
+
+      Write the result directly in your final message, one block per claim:
+
+      CLAIM: <verbatim, with seq>
+      PARENT SAID: <one line: what the assistant asserted and the evidence it gave>
+      TYPE: <fact | judgment>  (a plan, intent, preference, style, or quality claim is a judgment)
+      VERDICT: <fact: holds | false | partly true | unverifiable; judgment: n/a>
+      EVIDENCE: <fact: what you checked and what it shows, with file:line, command, or URL. Judgment: the basis for your opinion.>
+      WHAT IS TRUE: <fact only: the corrected statement, or "as claimed". Judgment: not applicable.>
+      OPINION: <always: your own view, including for plans, intent, preferences, style, and quality. For a fact, what follows for the task. Say plainly when it is a judgment rather than a fact.>
+      OPEN QUESTIONS: <numbered A1, A2, ...: everything still unclear or potentially problematic for the author. List facts you could not reach and the check that would settle each, ambiguity in what was claimed, assumptions the claim depends on, and anything the author should re-verify or correct. Write "None." when the claim was fully verified.>
+
+      After the claim blocks, add:
+
+      OTHER OBSERVATIONS: <numbered O1, O2, ...: anything else you saw while reading the session or the workspace that could influence a decision on the overall task, even when it is outside the claim. Contradictions, stale docs or comments, risky assumptions, side effects, unsupported claims elsewhere, missing evidence, places where the work only looks done. Write "None." if there is nothing.>
+
+      End with:
+
+      OVERALL: <one sentence: does the claim survive?>
+
+  - name: "Checker Verdict"
+    print: |
+      {{outputs.check}}
+
+  - name: "Triage & Statement"
+    prompt: |
+      A fresh checker with no history of this session read the conversation and re-verified the claim below against primary evidence. You made the claim. Decide now what to say.
+
+      Checker's instructions: {{args.instructions}}
+
+      <check>
+      {{outputs.check}}
+      </check>
+
+      Rules:
+      - Check the checker before you accept it. Open what it cites, confirm the quoted claim is what you actually said, and confirm each verdict follows from the evidence it names. You may overrule it only with concrete evidence, never because the verdict is inconvenient.
+      - You have context the checker lacks: the user's intent, constraints, and earlier decisions. Use it to explain why the claim was phrased that way, never to override a verified fact.
+      - If the checker is wrong about what the evidence shows, correct it and state the verdict you can verify. If neither side can verify it, say so plainly.
+      - Opinions and observations are input, not verdicts. Agree or reject each with a reason; never accept one silently and never dismiss one because it is inconvenient.
+      - Answer every open question (A1, A2, ...) with what you can verify against the code and this session. If you cannot answer one, say so and state what would settle it. Never omit a question.
+      - Do not change code, files, or commits. This workflow ends with a statement.
+
+      Output:
+
+      ## Verdict
+      - <claim>: <holds | false | partly true | unverifiable | judgment>
+
+      ## Statement
+      <Plain language: what was claimed, what the evidence shows, whether it holds, and if not, what is true instead and why the original was wrong. Name the specific evidence (file:line, command, URL). No hedging.>
+
+      ## Open questions
+      - **A1**: <the checker's question> - <answer, or "Cannot answer: <what would settle it>">
+
+      ## Other observations
+      - **O1**: <the observation> - <accept, and what changes because of it, or reject, and why>
+
+      ## Needs correction
+      <Anything in this session that rests on a wrong claim or an accepted observation: docs, comments, commits, code, or decisions already stated to the user. Name each with its location. Do not fix it here. "None." if nothing needs correcting.>
+
+  - name: "Correction Plan"
+    prompt: |
+      Create a plan for the corrections listed in the Needs correction section above, according to the plan instructions.
+      If there is nothing to correct, state plainly that nothing needs correcting.

@@ -1,0 +1,51 @@
+{
+	"latestRun": {
+		"workflow": {
+			"name": "Resume Continuation Failed",
+			"args": {},
+			"steps": [
+				{
+					"kind": "subagent",
+					"name": "Subagent",
+					"prompt": "Do the task",
+					"config": {
+						"provider": "spawn"
+					},
+					"output": "result"
+				},
+				{
+					"kind": "print",
+					"name": "Step 2",
+					"text": "Result: {{outputs.result}}"
+				}
+			]
+		},
+		"invocation": {
+			"targetPath": "workflow.yaml",
+			"rawInput": "workflow.yaml",
+			"resolvedArgs": {},
+			"runId": "test-session-run"
+		},
+		"state": {
+			"stepIndex": 0,
+			"status": "paused",
+			"waveProgress": {
+				"0": {
+					"failed": {
+						"_": {
+							"childId": "mock-child-0",
+							"stopReason": "error",
+							"message": "second failure"
+						}
+					}
+				}
+			},
+			"pauseReason": "failed",
+			"error": "1 of 1 subagent step(s) failed: Step 1 of 2: Subagent (error: second failure)"
+		}
+	},
+	"lastResult": {
+		"kind": "error",
+		"text": "Workflow execution failed at step 1/2: 1 of 1 subagent step(s) failed: Step 1 of 2: Subagent (error: second failure). Fix the cause, then press Retry or run /wf-resume"
+	}
+}

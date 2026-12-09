@@ -42,7 +42,7 @@ Install with `dsh plugin --profile <profile> add @lukstei/dsh-client-kanban`. Th
       instructions: 'Collect task tickets and pull requests. Use concise labels.'
 ```
 
-Host entry (`inject`: `commands`, `sessionProjections`, `tools`) registers the `kanban` session projection, the `/kanban` command, the optional `kanban_add_link` tool and scoped search. The client entry (`platform: web`, `immediately: true`) needs `slots`, `uiWorkspace`, `sessions`, `workspaces`, `uiSession`, `layout`; `remote` / `remote.kanban` is optional (required for search only).
+Host entry (`inject`: `commands`, `sessionProjections`, `tools`, `agents`) registers the `kanban` session projection, the `/kanban` command, the optional `kanban_add_link` tool and scoped search. The client entry (`platform: web`, `immediately: true`) needs `slots`, `uiWorkspace`, `sessions`, `workspaces`, `uiSession`, `uiSession.sessionStatus`, `layout`; `remote` / `remote.kanban` is optional (required for search and status filling).
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -53,28 +53,30 @@ Host entry (`inject`: `commands`, `sessionProjections`, `tools`) registers the `
 
 Server-side and client-side entries.
 
-**Server-side** (`inject`: `commands`, `sessionProjections`, `tools`):
+**Server-side** (`inject`: `commands`, `sessionProjections`, `tools`, `agents`):
 
 | Plugin / service | Required? | Provided by | Effect without it |
 |---|---|---|---|
 | `commands` | Required | @deepseek-ai/dsh-commands | Plugin stays pending; never applies. No `/kanban` command. |
 | `sessionProjections` | Required | @deepseek-ai/dsh-session-projection | Plugin stays pending; never applies. No board state. |
 | `tools` | Required | @deepseek-ai/dsh-tools | Plugin stays pending; never applies. No `kanban_add_link` tool. |
-| `sessionQuery`, `remoteAccess`, `typert` (child plugin `KanbanSearch`) | Required for search only | @deepseek-ai/dsh-session-query (+ a backend such as `session-query-sqlite`), @deepseek-ai/dsh-api-remote-access, @deepseek-ai/dsh-typert-registry | `KanbanSearch` is mounted with `ctx.plugin(KanbanSearch)` and not awaited: it stays pending and board search is unavailable. Board, command and tool still work. |
+| `agents` | Required | @deepseek-ai/dsh-agent | Plugin stays pending; never applies. No board, command or tool. |
+| `sessionQuery`, `sessionPersistence`, `sessionProjectionCache`, `sessions`, `remoteAccess`, `typert` (child plugin `KanbanSearch`) | Required for search and status filling | @deepseek-ai/dsh-session-query (+ a backend such as `session-query-sqlite`), @deepseek-ai/dsh-session-persistence, @deepseek-ai/dsh-session-projection-cache, @deepseek-ai/dsh-session-store, @deepseek-ai/dsh-api-remote-access, @deepseek-ai/dsh-typert-registry | `KanbanSearch` is mounted with `ctx.plugin(KanbanSearch)` and not awaited: it stays pending, board search is unavailable and closed sessions without a saved status get no card. Board, command and tool still work. |
 
-**Client-side** (`inject`: `slots`, `uiWorkspace`, `sessions`, `workspaces`, `uiSession`, `layout`, plus optional `remote` / `remote.kanban` for search):
+**Client-side** (`inject`: `slots`, `uiWorkspace`, `sessions`, `workspaces`, `uiSession`, `uiSession.sessionStatus`, `layout`, plus optional `remote` / `remote.kanban` for search and status filling and `remote` + `remote.workspaceFiles` for the scratch menu):
 
 | Plugin / service | Required? | Provided by | Effect without it |
 |---|---|---|---|
-| `slots`, `uiWorkspace`, `sessions`, `workspaces`, `uiSession`, `layout` | Required | @deepseek-ai/dsh-client-ui-slots, @deepseek-ai/dsh-client-ui-workspace, @deepseek-ai/dsh-api-session-controller, @deepseek-ai/dsh-api-workspace-controller, @deepseek-ai/dsh-client-ui-session, @deepseek-ai/dsh-client-ui-layout (also `dsh-api-remotes`, `dsh-client-ui-sidebar`, `-chat`, `-conversation` in `dsh.client.inject`) | Plugin stays pending; never applies. No board. |
-| `remote`, `remote.kanban` | Required for search only | @deepseek-ai/dsh-api-gateway and this package's host `KanbanSearch` | Nested search plugin stays pending and the search box is hidden; board and sidebar still work. |
-| `splitView` | Optional | [`@lukstei/dsh-client-split-view`](../dsh-client-split-view/README.md) | Nested `ctx.plugin({inject: ['splitView']})` stays pending. Sessions open through `uiWorkspace.openSession`; no pane focus, fallback panel, or pane status dots. |
+| `slots`, `uiWorkspace`, `sessions`, `workspaces`, `uiSession`, `uiSession.sessionStatus`, `layout` | Required | @deepseek-ai/dsh-client-ui-slots, @deepseek-ai/dsh-client-ui-workspace, @deepseek-ai/dsh-api-session-controller, @deepseek-ai/dsh-api-workspace-controller, @deepseek-ai/dsh-client-ui-session, @deepseek-ai/dsh-client-ui-session-status, @deepseek-ai/dsh-client-ui-layout (also `dsh-api-remotes`, `dsh-client-ui-sidebar`, `-chat`, `-conversation` in `dsh.client.inject`) | Plugin stays pending; never applies. No board. |
+| `remote`, `remote.kanban` | Required for search and status filling | @deepseek-ai/dsh-api-gateway and this package's host `KanbanSearch` | Nested plugin stays pending, the search box is hidden and missing statuses are not filled; board and sidebar still work. |
+| `sessionTabs` | Optional | [`@lukstei/dsh-client-session-tabs`](../dsh-client-session-tabs/README.md) | Nested `ctx.plugin({inject: ['sessionTabs']})` stays pending. Sessions open through `uiWorkspace.openSession`; no opened-session rows, next-view choice, or status dot slot. |
+| `remote`, `remote.workspaceFiles` | Optional | @deepseek-ai/dsh-api-gateway and @deepseek-ai/dsh-api-workspace-files | Nested plugin stays pending and the session toolbar has no **Scratch files** button; board, sidebar and status dots still work. The nested plugin declares `remote` as well: Cordis admits the `remote` property access by that name, not by `remote.workspaceFiles`. |
 | `faviconBadge` | Optional | [`@lukstei/dsh-client-favicon`](../dsh-client-favicon/README.md) | Nested plugin stays pending. Review count is not shown in the favicon. |
 | `appBadge` | Optional | [`@lukstei/dsh-client-notify`](../dsh-client-notify/README.md) | Nested plugin stays pending. Recent-review count is not set on the app icon. |
 
 Code import (no mount): [`@lukstei/util-review-ui`](../util-review-ui/README.md) (`session-link`), inlined into the host and client builds.
 
-Type-only imports of the sibling client contracts (`split-view`, `favicon`, `notify`) exist for typing; they do not mount anything.
+Type-only imports of the sibling client contracts (`session-tabs`, `favicon`, `notify`) exist for typing; they do not mount anything.
 
 Used by: nothing.
 
@@ -92,13 +94,17 @@ Only sessions started from Kanban (`/kanban` init) appear. Unmanaged sessions ar
 Order of checks: pending interaction (Review), running or active subagent (Active), `doneAt` (Done), `reviewAt` (Review), blank or held (To Do), else Review. Sending a user message clears `doneAt`, `heldAt` and `reviewAt`.
 
 - Done cards expire seven days after `doneAt` and are hidden from the board unless pinned. The session itself is not deleted.
+- The Done lane mounts only its 30 topmost cards (pinned first, then newest turn) so a long Done history does not slow the board down. The header count and the `Showing 30 of N` note still report the full number; search and every other lane stay unlimited.
 - A blank session with no prompt, hold, review or done marker is hidden.
-- Moves: drag cards between lane drop zones, or use the card buttons and the prompt-bar transition dropdown (`conversation.input.left`). Allowed between distinct stopped lanes, plus To Do → Active (starts the prepared prompt). Active cards cannot be moved; Review and Done cannot go straight to Active.
+- Moves: drag cards between lane drop zones, or use the card buttons and the prompt-bar transition dropdown (`conversation.input.left`). Allowed between distinct stopped lanes, plus To Do → Active (starts the prepared prompt). Active cards cannot be moved; Review and Done cannot go straight to Active. The dropdown lists only lane transitions; it has no minimize entry.
 - Quick actions: Done, Reopen (back to Review), Hold, Unhold, Pin (Done only), Delete. Moves do not send a prompt.
-- Lanes fold individually. The search box filters cards and runs a scoped content search over the board's sessions (user and assistant messages, 50 sessions max, ordered newest-first). Focusing a result loads matching message excerpts in the preview pane (5 at a time with **Show more matches**).
-- The in-flight sidebar lists in-flight sessions. Clicks, double click and Cmd/Ctrl-click gestures are in the [end user guide](#end-user-guide).
+- Lanes fold individually. The search box filters cards and runs a scoped content search over the board's sessions (50 sessions max, ordered newest-first). Only typed prompts (`source.kind` `user`) and assistant text blocks count: the full-text index only narrows the candidates, and the host reads each candidate's log, caching its message text in memory until the stored revision changes. The first index build is not cancelled with its request. Focusing a result loads matching message excerpts beneath it, newest first (5 at a time with **Show more matches**). Clicking one jumps the preview to it: `loadThrough(seq)` loads history, collapsed rows are opened by dispatching `beforematch` (an internal DSH Chat behavior), and the query phrase is marked with the CSS Custom Highlight API. The query and the focused result live in a page-lifetime store that the client plugin creates (`KanbanSearchViewStore` in `src/client/search-state.ts`), not in the pane: opening a result unmounts the board's main panel, and returning restores the same results with the same session focused, while a reload starts empty. Clearing (Escape, **Clear search**, or the input's own clear button) also clears that store. The results list keeps its scroll offset for the same query in the same workspace and starts at the top for a new query or workspace; it restores the previous position, not specific rows. Limits: Chat stores one scroll position per session, so a jump also moves where **Open session** lands. With `session-query-sqlite` `path: ':memory:'` the index is rebuilt after every restart; a file path keeps it, for one DSH process only.
+- The in-flight sidebar lists sessions in the Active and Review lanes plus the ones you opened. A listed session that is neither Active nor Review shows a close button instead of its status dot (sidebar and workspace toolbar). Only what you did is stored: when you opened each session (`localStorage` key `dsh-client-kanban:opened:v2`, shared between windows). A row stays across reloads until you close it, you delete it with the board's delete action in this window, the session is archived, or it is marked Done or put on Hold after you opened it, from anywhere (button, `/kanban` command, handoff, another window). Marking an already Done session Done again keeps its first time, so a Done row you reopened stays. Only the shown row is tinted. Gestures are in the [end user guide](#end-user-guide).
+- Ordering: workspaces keep the registry order of the native sidebar (drag them there to change it), with sessions outside any workspace last. Inside a workspace: alerts first, then running, then the start of the session's newest turn. Because the time is a turn boundary and not streamed activity, a session keeps its row for the whole turn however many steps it produces; only a new turn reorders it. Equal times fall back to the session id, so list order never depends on the order the Host sent. The relative time label shows that turn start. The app badge alone measures from the last turn end.
+- A session is live while the board lists it in Active or Review; sessions without a Kanban record and subagents never are. When the shown session is Done or On Hold and you have not opened it since, Kanban closes it, but only while the workspace is on screen: from the board, settings or the native view it does so when you return. A missing status (for example during a reconnect) closes nothing. Every close shows the listed row that followed it in the sidebar, and the board when none is left.
+- ⌘ (macOS) or Ctrl + ↑/↓ shows the next/previous sidebar row while the workspace is on screen, as a window keydown listener because the Web shortcut registry rejects these chords.
 - Sidebar mode (workspaces or kanban) is kept in `localStorage` (`dsh-sidebar-view-mode`). The sidebar icon (`sidebar.panellist`) shows only while the mode is not kanban.
-- While the sidebar mode is `kanban`, `uiWorkspace.startSession()` (the native **New Session** button and `Cmd/Ctrl+N`) wraps to run `startTask` for the current session's workspace (or stored board workspace when the board is open, else the most recent workspace), skipping creation when already viewing an unstarted blank Kanban session. Calls passing `workspaceId` or `options` pass through to the original `startSession`.
+- While the sidebar mode is `kanban`, `uiWorkspace.startSession()` (the native **New Session** button and `Cmd/Ctrl+N`) wraps to run `startTask` for the current session's workspace (or stored board workspace when the board is open, else the first workspace), skipping creation when already viewing an unstarted blank Kanban session. Calls passing `workspaceId` or `options` pass through to the original `startSession`.
 - Prepared task prompts are seeded as the session draft (`dsh.conversation.<id>` in `localStorage`) until the task starts.
 
 ### `/kanban` command
@@ -115,16 +121,17 @@ The agent saves links with `kanban_add_link`:
 
 - Only absolute `http(s)` URLs, `dsh://sessions/{id}` URLs (opened in the app instead of a browser tab) and non-empty labels are accepted. One call saves one link to the caller's session. The same URL again updates its label and priority.
 - Lower `priority` sorts first (default `0`). Ties keep collection order.
-- The link icon on a card or in-flight row opens the list; a web link opens in a new tab. A session link opens the session; with Split View it opens the owning session like a card click, then stacks the linked one over its pane (`splitView.openLinkedSession`). Sessions without links show no icon.
+- The link icon on a board card, or after the session title in the session workspace (`sessionTabs.title.suffix`, id `kanban.session-links`), opens the list; a web link opens in a new tab. A session link opens the session; with the session workspace it opens the linked one as a window over the pane (from a title: the slot's `openSession`), from a card after opening the owning session like a card click. Sessions without links show no icon, and sidebar rows have none.
 - Links are stored in `/kanban` command events, so they reload with the session. Adding a link does not change the lane or enroll an unmanaged session. Deleted tasks reject links.
 
 ### Optional integrations
 
 All are optional and activation does not wait for them.
 
-- [`@lukstei/dsh-client-split-view`](../dsh-client-split-view/README.md): pane navigation and status dots (gestures in the [end user guide](#end-user-guide)). Sessions open in a pane stay listed in the sidebar even when Done or On Hold. Closing the last pane returns to Kanban (`setFallbackPanelId('kanban')`). Without it, sessions open through `uiWorkspace.openSession`.
+- [`@lukstei/dsh-client-session-tabs`](../dsh-client-session-tabs/README.md): the one-session main view, the status dot in its toolbar and the pane windows (gestures in the [end user guide](#end-user-guide)). Kanban is the list side: it selects a session with `select`, ends one with `close`, supplies the status dot slot, and answers `setNextView` with the next sidebar row or the board. Without it, sessions open through `uiWorkspace.openSession`.
+- The **Scratch files** button in that toolbar (`sessionTabs.toolbar.actions`, id `kanban.scratch-files`, order 11) lists the scratch directory (`.agents/scratch/<session id>`) of the shown session and of each handoff parent, grouped per session with the shown session first. Picking a row opens the file as a window over the session, addressed by the owning session. A group ends with **More files not shown** when the walk depth (4), the file cap (100 per session) or the host listing limit leaves entries out. It appears only while `sessionTabs` and `remote.workspaceFiles` are both present.
 - [`@lukstei/dsh-client-favicon`](../dsh-client-favicon/README.md): receives the review lane count (`faviconBadge`), reset to 0 on unload.
-- [`@lukstei/dsh-client-notify`](../dsh-client-notify/README.md): receives the count of recent review sessions (30-minute window, refreshed every 60 s) through `appBadge`.
+- [`@lukstei/dsh-client-notify`](../dsh-client-notify/README.md): receives the count of review sessions whose last turn ended in the 30-minute window, refreshed every 60 s, through `appBadge`.
 
 -----
 
@@ -139,17 +146,21 @@ Architecture: functional core, imperative shell.
 | File | Role |
 |---|---|
 | [src/index.ts](src/index.ts) | Host: projection, `/kanban`, `kanban_add_link`, mounts `KanbanSearch` |
-| [src/fold.ts](src/fold.ts) | Pure fold of `command/run` (`kanban`) and message events into `KanbanState`; `toKanbanRecord` sorts links by priority |
+| [src/fold.ts](src/fold.ts) | Pure fold of `command/run` (`kanban`) and turn-boundary events into `KanbanState`; `toKanbanRecord` sorts links by priority |
 | [src/types.ts](src/types.ts) | Link and payload schemas, `KanbanRecord`, `ONE_WEEK_MS` |
-| [src/search.ts](src/search.ts), [src/search-host.ts](src/search-host.ts) | Strict `kanban/search` (`SEARCH_RESULT_LIMIT` 50) and `kanban/searchEvents` (`PER_SESSION_EVENT_LIMIT` 5) remotes and their host service, filtered by `remoteAccess` |
-| [src/client/index.tsx](src/client/index.tsx) | Client entry: slots, hydration, commands, badges |
+| [src/search.ts](src/search.ts), [src/search-host.ts](src/search-host.ts) | Strict `kanban/search` (`SEARCH_RESULT_LIMIT` 50) and `kanban/searchEvents` (`PER_SESSION_EVENT_LIMIT` 5) and `kanban/fillStatus` remotes and their host service, filtered by `remoteAccess` |
+| [src/client/index.tsx](src/client/index.tsx) | Client entry: slots, status filling, commands, badges |
 | [src/client/store.ts](src/client/store.ts) | Pure classification, filtering, sorting, transitions |
-| [src/client/navigation.ts](src/client/navigation.ts) | Navigation shim, replaced by split view when present |
-| `src/client/Kanban*.tsx`, `InFlightSidebar.tsx`, `SessionLinks.tsx`, `styles.ts`, `sidebar-mode.ts` | UI |
+| [src/client/opened-sessions.ts](src/client/opened-sessions.ts) | Persisted open times, closing a finished shown session and the next-view answer |
+| [src/client/navigation.ts](src/client/navigation.ts) | Navigation shim: select/close/status against the session workspace when present, plain `openSession` otherwise |
+| `src/client/Kanban*.tsx`, `InFlightSidebar.tsx`, `SessionLinks.tsx`, `ScratchFilesMenu.tsx`, `styles.ts`, `sidebar-mode.ts`, `search-state.ts` | UI |
+| [src/client/scratch-files.ts](src/client/scratch-files.ts) | Handoff chain, scratch path and the bounded scratch-file walk |
 
-Persisted state is the `kanban` session projection (`stateVersion` 12), folded from session events, with no host KV domain or other storage. `initialized`/`deleted` flags are internal; `toKanbanRecord` returns `null` for uninitialized or deleted sessions. Fold rules: `done` and `hold` clear `reviewAt`; `reopen` clears `doneAt` and sets `reviewAt`; `unhold` is ignored if `doneAt` or `reviewAt` is set; `pin` needs `doneAt`.
+Persisted state is the `kanban` session projection (`stateVersion` 13), folded from session events, with no host KV domain or other storage. `initialized`/`deleted` flags are internal; `toKanbanRecord` returns `null` for uninitialized or deleted sessions. Fold rules: `done` and `hold` clear `reviewAt`; `reopen` clears `doneAt` and sets `reviewAt`; `unhold` is ignored if `doneAt` or `reviewAt` is set; `pin` needs `doneAt`; `turn/start` stamps `lastTurnStartedAt` and `turn/end` stamps `lastTurnEndedAt`, and messages never do.
 
-The client hydrates projections lazily for sessions relevant to the sidebar (see `isSessionRelevantToSidebar` in [src/client/store.ts](src/client/store.ts)). UI registrations: `main` key `kanban`, `sidebar.workspaces` (priority -10, kanban mode only), `sidebar.panellist`, `conversation.input.left`, `conversation.chat.commandview`, and the split slots when `splitView` is present.
+The session list carries only statuses the host has already saved, so a closed session loses its status after a `stateVersion` bump. The client sends such sessions to `kanban/fillStatus` in one request (all non-subagent sessions of the selected board workspace, plus those relevant to the sidebar, see `isSessionRelevantToSidebar` in [src/client/store.ts](src/client/store.ts)) and then reloads the list once. The host reads each log, saves the checkpoint through `sessionProjectionCache.coldSnapshot`, and answers after the write is readable. Sessions that are live, already saved or awaiting a format migration are skipped. A session the host reports as failed is requested again on later list or status changes, up to 3 times; the count starts over when the remote reconnects or the page reloads.
+
+UI registrations: `main` key `kanban`, `sidebar.workspaces` (priority -10, kanban mode only), `sidebar.panellist`, `conversation.input.left`, `conversation.chat.commandview`, and the `sessionTabs.title.status` (dot) / `sessionTabs.tab.status` (dot, or close when not live) / `sessionTabs.title.suffix` / `sessionTabs.subagent.status` / `sessionTabs.toolbar.actions` (scratch menu) slots when `sessionTabs` is present.
 
 Tests: [tests/](tests/). Stories: `pnpm run ladle`.
 

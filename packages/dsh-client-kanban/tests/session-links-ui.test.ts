@@ -1,41 +1,14 @@
-const mockSplitView = {
-	getSnapshot: () => ({
-		sessionIds: [],
-		focusedSessionId: undefined,
-		maximizedSessionId: undefined,
-		suspended: false,
-		hoveredSessionId: undefined,
-		overlays: new Map(),
-		overlayDepths: new Map(),
-	}),
-	subscribe: () => () => {},
-	isSuspended: () => false,
-	isSplitActive: () => false,
-	toggleSession: () => {},
-	openSession: () => {},
-	removeSession: () => {},
-	setHoveredSession: () => {},
-	openLinkedSession: () => {},
-	resetToSingle: () => {},
-	suspend: () => {},
-	resume: () => {},
-	setFocus: () => {},
-	toggleMaximize: () => {},
-	reorderSession: () => {},
-};
-
 import assert from "node:assert/strict";
 import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/client";
-import type { WorkspaceSnapshot } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import { Menu } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { ComponentProps, DragEvent } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { InFlightSidebar } from "../src/client/InFlightSidebar.tsx";
 import { KanbanCard } from "../src/client/KanbanCard.tsx";
-import { SessionLinks } from "../src/client/SessionLinks.tsx";
-import { deriveKanbanBoard } from "../src/client/store.ts";
-import { useKanban } from "../src/client/use-kanban.ts";
+import {
+	SessionLinks,
+	TitleSessionLinks,
+} from "../src/client/SessionLinks.tsx";
 
 const ui = vi.hoisted(() => ({
 	open: false,
@@ -43,13 +16,7 @@ const ui = vi.hoisted(() => ({
 	jsx: vi.fn((_type: unknown, _props: unknown) => null),
 }));
 vi.mock("react", () => ({
-	useState: (initial: unknown) => [
-		initial === false ? ui.open : 1_000_000_000,
-		ui.setOpen,
-	],
-	useEffect: () => {},
-	useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) =>
-		getSnapshot(),
+	useState: () => [ui.open, ui.setOpen],
 }));
 vi.mock("react/jsx-dev-runtime", () => ({
 	jsxDEV: ui.jsx,
@@ -58,8 +25,8 @@ vi.mock("react/jsx-dev-runtime", () => ({
 vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	Menu: "Menu",
 	IconCloseOutlineRegular: "IconCloseOutlineRegular",
+	IconLinkOutlineRegular: "IconLinkOutlineRegular",
 }));
-vi.mock("../src/client/use-kanban.ts", () => ({ useKanban: vi.fn() }));
 
 const links = [
 	{ label: "Issue", url: "https://jira.example/ABC-1", priority: 0 },
@@ -85,7 +52,11 @@ test.each([
 	{ entries: links.slice(0, 1) },
 	{ entries: links },
 ])("shows the collected URLs behind an icon for $entries", ({ entries }) => {
-	const result = SessionLinks({ links: entries, onOpenSession: vi.fn() });
+	const result = SessionLinks({
+		links: entries,
+		onOpenSession: vi.fn(),
+		triggerClassName: "trigger",
+	});
 	if (entries.length === 0) {
 		expect(result).toBe(false);
 		expect(ui.jsx).not.toHaveBeenCalled();
@@ -120,17 +91,12 @@ test.each([
 	assert(trigger);
 	// edge case: JSX fixture props are recovered by component identity
 	const props = trigger[1] as ComponentProps<"button">;
-	expect(props.className).toBe(
-		"dsh-inflight-btn-action dsh-session-links-trigger",
+	expect(props.className).toBe("trigger dsh-session-links-trigger");
+	const icon = ui.jsx.mock.calls.find(
+		([type]) => type === "IconLinkOutlineRegular",
 	);
-	const icon = ui.jsx.mock.calls.find(([type]) => type === "svg");
 	assert(icon);
-	expect(icon[1]).toMatchObject({
-		width: "14",
-		height: "14",
-		viewBox: "0 0 24 24",
-		strokeWidth: "2",
-	});
+	expect(icon[1]).toEqual({ size: 14 });
 	expect(props["aria-label"]).toBe(`Session links (${entries.length})`);
 	expect(props["aria-haspopup"]).toBe("menu");
 	expect(props["aria-expanded"]).toBe(false);
@@ -155,7 +121,7 @@ test("opens selected URLs safely, closes, and renders updated projections", () =
 	vi.stubGlobal("window", { open });
 	ui.open = true;
 	const onOpenSession = vi.fn();
-	SessionLinks({ links, onOpenSession });
+	SessionLinks({ links, onOpenSession, triggerClassName: "trigger" });
 	const menu = menuProps();
 	assert(menu.onSelect);
 	menu.onSelect(links[1].url);
@@ -175,6 +141,7 @@ test("opens selected URLs safely, closes, and renders updated projections", () =
 	SessionLinks({
 		links: [{ ...links[0], label: "Updated issue" }],
 		onOpenSession: vi.fn(),
+		triggerClassName: "trigger",
 	});
 	expect(menuProps().items).toHaveLength(1);
 	expect(
@@ -188,90 +155,47 @@ test("opens selected URLs safely, closes, and renders updated projections", () =
 	).toBe(true);
 });
 
-test("both card surfaces use the same collected-link component", () => {
+// edge case: fixture ID uses DSH's branded session identity
+const id = "linked" as SessionId;
+const session: SessionSummary = {
+	id,
+	displayTitle: "Linked task",
+	running: false,
+	blank: false,
+	updatedAt: 1000,
+	retainedBy: {},
+	projectionValues: { kanban: { sessionId: id, createdAt: 1000, links } },
+};
+
+function openFirstLink(open: (...args: unknown[]) => void, ...args: unknown[]) {
+	const call = ui.jsx.mock.calls.find(([type]) => type === SessionLinks);
+	assert(call);
+	// edge case: JSX fixture props are recovered by component identity
+	const props = call[1] as ComponentProps<typeof SessionLinks>;
+	expect(props.links).toEqual(links);
 	// edge case: fixture ID uses DSH's branded session identity
-	const id = "linked" as SessionId;
-	const session: SessionSummary = {
-		id,
-		displayTitle: "Linked task",
-		running: false,
-		blank: false,
-		updatedAt: 1000,
-		retainedBy: {},
-		projectionValues: { kanban: { sessionId: id, createdAt: 1000, links } },
-	};
-	const onSelect = vi.fn();
+	props.onOpenSession("other" as SessionId);
+	expect(open).toHaveBeenLastCalledWith(...args);
+}
+
+test("board cards and titles use the same collected-link component", () => {
 	const onOpenLink = vi.fn();
-	const openFromCard = () => {
-		const call = ui.jsx.mock.calls.find(([type]) => type === SessionLinks);
-		assert(call);
-		// edge case: JSX fixture props are recovered by component identity
-		const props = call[1] as ComponentProps<typeof SessionLinks>;
-		expect(props.links).toEqual(links);
-		// edge case: fixture ID uses DSH's branded session identity
-		props.onOpenSession("other" as SessionId);
-		expect(onOpenLink).toHaveBeenLastCalledWith(id, "other");
-	};
 	KanbanCard({
 		session,
 		lane: "review",
 		isSelected: false,
-		onSelect,
+		onSelect: vi.fn(),
 		onOpenLink,
 	});
-	openFromCard();
+	openFirstLink(onOpenLink, id, "other");
 	ui.jsx.mockClear();
-	const list = {
-		ids: [id],
-		byId: { [id]: session },
-		phase: "ready" as const,
-		projectionsBySession: {},
-	};
-	const workspaces: WorkspaceSnapshot = {
-		items: [],
-		archivedSessionIds: [],
-		pinnedSessionIds: [],
-		state: "idle",
-		phase: "ready",
-		error: null,
-	};
-	const status = new Map<SessionId, never>();
-	vi.mocked(useKanban).mockReturnValue(
-		deriveKanbanBoard(list, [], status, 1_000_000_000),
-	);
-	InFlightSidebar({
-		wide: true,
-		expandSidebar: () => {},
-		sessionsList: { getSnapshot: () => list, subscribe: () => () => {} },
-		workspacesList: {
-			getSnapshot: () => workspaces,
-			subscribe: () => () => {},
-		},
-		sessionStatus: { getSnapshot: () => status, subscribe: () => () => {} },
-		selectSession: onSelect,
-		openSessionLink: onOpenLink,
-		selectPanel: () => {},
-		searchSessions: async () => ({
-			ok: true,
-			value: { items: [], hasMore: false },
-		}),
-		searchSessionEvents: async () => ({
-			ok: true,
-			value: { items: [] },
-		}),
-		searchResultLimit: 20,
-		startTask: async () => {},
-		prepareTask: async () => {},
-		startPreparedTask: async () => {},
-		markDone: async () => {},
-		reopen: async () => {},
-		deleteSession: async () => {},
-		holdSession: async () => {},
-		unholdSession: async () => {},
-		pinSession: async () => {},
-		unpinSession: async () => {},
-		navigation: mockSplitView,
+	const openSession = vi.fn();
+	TitleSessionLinks({
+		sessionId: id,
+		openSession,
+		useSessions: ((select: (state: unknown) => unknown) =>
+			select({ byId: { [id]: session } })) as never,
+		openLink: onOpenLink,
 	});
-	openFromCard();
-	expect(onSelect).not.toHaveBeenCalled();
+	openFirstLink(onOpenLink, "other", openSession);
 });

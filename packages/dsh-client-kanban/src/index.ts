@@ -8,6 +8,7 @@ import type {
 import type { SessionEvent, SessionHeader } from "@deepseek-ai/dsh-session";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { defineTool } from "@deepseek-ai/dsh-tools";
+import { AgentToolRegistry } from "@deepseek-ai/dsh-tools/pipeline";
 import Schema from "@deepseek-ai/schemastery";
 import { z } from "zod";
 import { foldKanbanEvent, initialKanbanState, toKanbanRecord } from "./fold.ts";
@@ -15,7 +16,12 @@ import { KanbanSearch } from "./search-host.ts";
 import { kanbanLinkSchema, kanbanPayloadSchema } from "./types.ts";
 
 export const name = "dsh-client-kanban";
-export const inject = ["commands", "sessionProjections", "tools"] as const;
+export const inject = [
+	"commands",
+	"sessionProjections",
+	"tools",
+	"agents",
+] as const;
 
 const defaultConfig = {
 	linkTool: {
@@ -60,7 +66,8 @@ const kanbanRecordSchema = z.object({
 	prompt: z.string().optional(),
 	pinnedAt: z.number().optional(),
 	links: z.array(kanbanLinkSchema).readonly(),
-	lastActivityAt: z.number().optional(),
+	lastTurnStartedAt: z.number().optional(),
+	lastTurnEndedAt: z.number().optional(),
 });
 
 const kanbanStateSchema = kanbanRecordSchema.extend({
@@ -73,7 +80,7 @@ export type KanbanState = z.infer<typeof kanbanStateSchema>;
 /**
  * Purpose: Register the Kanban projection, commands, link tool, and scoped search.
  * Contract:
- * - Inputs: Cordis context providing commands, sessionProjections, and tools, and validated plugin configuration.
+ * - Inputs: Cordis context providing commands, sessionProjections, tools, and agents, and validated plugin configuration.
  * - Outputs: void; collected links persist in the caller's command events.
  * - Throws / Errors: Missing services, invalid tool input, and failed command dispatch propagate.
  */
@@ -93,7 +100,7 @@ export async function apply(
 		apply: (state: KanbanState, event: SessionEvent) =>
 			foldKanbanEvent(state, event),
 		wire: { viewSchema: kanbanRecordSchema.nullable(), view: toKanbanRecord },
-		stateVersion: 12,
+		stateVersion: 13,
 	});
 
 	ctx.effect(() => {
@@ -135,7 +142,8 @@ export async function apply(
 	});
 
 	if (!config.linkTool.enabled) return;
-	ctx.tools.register(
+	const offeredTools = new AgentToolRegistry();
+	offeredTools.register(
 		defineTool({
 			name: "kanban_add_link",
 			description: `Collect a confirmed HTTP(S) URL or DSH session link (dsh://sessions/{session-id}) for the current session. Reusing a URL updates its label and priority without duplicating it. Does not change Kanban status. ${config.linkTool.instructions}`,
@@ -200,11 +208,23 @@ export async function apply(
 				return link;
 			},
 		}),
-		{
-			when: ({ agent }: { agent: Agent }) => {
-				const state = kanbanHandle.stateOf(agent.session);
-				return state.initialized && !state.deleted;
-			},
-		},
 	);
+
+	ctx.tools.include(offeredTools);
+	const offerTools = (agent: Agent): void => {
+		const state = kanbanHandle.stateOf(agent.session);
+		offeredTools.set(
+			agent,
+			state.initialized && !state.deleted ? ["kanban_add_link"] : [],
+		);
+	};
+	ctx.on("agent/created", ({ agent }) => {
+		offerTools(agent);
+	});
+	// edge case: the agent loop captures a step's tools before `agent/pre-step`, so offers must follow the Session events themselves.
+	ctx.on("session/event", (session) => {
+		const agent = ctx.agents.get(session.id);
+		if (agent !== undefined) offerTools(agent);
+	});
+	for (const agent of ctx.agents.list()) offerTools(agent);
 }

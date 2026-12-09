@@ -3,15 +3,11 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Context } from "@deepseek-ai/cordis";
-import type { Agent } from "@deepseek-ai/dsh-agent";
+import { type Agent, agentEvents } from "@deepseek-ai/dsh-agent";
 import type { Session, SessionEvent } from "@deepseek-ai/dsh-session";
 import type { ProjectionHandle } from "@deepseek-ai/dsh-session-projection";
-import type {
-	ToolActivationContext,
-	ToolDefinition,
-	ToolRegistrationOptions,
-	ToolRunContext,
-} from "@deepseek-ai/dsh-tools";
+import ToolsService, { type ToolRunContext } from "@deepseek-ai/dsh-tools";
+import { NativeToolRegistry, ToolStep } from "@deepseek-ai/dsh-tools/pipeline";
 import { test } from "vitest";
 import { z } from "zod";
 import { formatDuration, shouldRenderPill } from "./client.tsx";
@@ -49,7 +45,31 @@ function makeBatchText(prompt: string, scheduleId = "sch-test"): string {
 	)}`;
 }
 
-function setupMockServices(
+/** Mounts the real tools service; returns the live Agents the plugin can look up. */
+async function mountTools(ctx: Context): Promise<Map<string, Agent>> {
+	const agents = new Map<string, Agent>();
+	ctx.provide("agents", {
+		list: () => [...agents.values()],
+		get: (id: string) => agents.get(id),
+	});
+	ctx.provide("systemPrompt", { tools: () => () => {} });
+	await ctx.plugin(ToolsService);
+	await ctx.plugin(
+		Object.assign(
+			(inner: Context) => {
+				inner.tools.setRoot(new NativeToolRegistry());
+			},
+			{ inject: ["tools"] },
+		),
+	);
+	return agents;
+}
+
+/** Names the next model step of this Agent would declare. */
+const declaredTools = (ctx: Context, agent: Agent): string[] =>
+	ToolStep.capture(ctx.tools, agent).declarations.map((tool) => tool.name);
+
+async function setupMockServices(
 	ctx: Context,
 	overrides?: {
 		scheduleList?: Array<{
@@ -58,9 +78,16 @@ function setupMockServices(
 			target: { kind: string; sessionId: string };
 		}>;
 		onScheduleEdit?: (req: ScheduleEditRequest) => unknown;
+		workingDirectoryGet?: (session: Session) => string;
 	},
-) {
+): Promise<Map<string, Agent>> {
 	ctx.skills = { register: () => () => {} };
+	ctx.provide("workingDirectory", {
+		get: (session: Session) =>
+			overrides?.workingDirectoryGet
+				? overrides.workingDirectoryGet(session)
+				: session.header.cwd,
+	});
 	ctx.schedule = {
 		list: async ({ limit = 100, offset = 0 } = {}) => {
 			const entries = overrides?.scheduleList ?? [];
@@ -107,7 +134,7 @@ function setupMockServices(
 			return handle;
 		},
 	};
-	ctx.provide("tools", { register: () => {} });
+	return mountTools(ctx);
 }
 
 test.for([true, false])(
@@ -353,7 +380,7 @@ export function main(ctx) {
 		session: mockSession,
 	} as unknown as Agent;
 
-	setupMockServices(ctx, {
+	await setupMockServices(ctx, {
 		scheduleList: [
 			{
 				id: "sch-test",
@@ -453,7 +480,7 @@ export function main() {
 		session: mockSession,
 	} as unknown as Agent;
 
-	setupMockServices(ctx, {
+	await setupMockServices(ctx, {
 		scheduleList: [
 			{
 				id: "sch-test",
@@ -530,7 +557,7 @@ export function main() {
 		session: mockSession,
 	} as unknown as Agent;
 
-	setupMockServices(ctx, {
+	await setupMockServices(ctx, {
 		scheduleList: [
 			{
 				id: "sch-test",
@@ -604,12 +631,12 @@ export function main(ctx) {
 	);
 
 	const ctx = new Context();
-	const registeredTools = new Map<
-		string,
-		{ def: ToolDefinition; opts: ToolRegistrationOptions }
-	>();
+	await mountTools(ctx);
 
 	ctx.provide("skills", { register: () => () => {} });
+	ctx.provide("workingDirectory", {
+		get: (session: Session) => session.header.cwd,
+	});
 	ctx.schedule = {
 		list: async () => ({
 			items: [],
@@ -621,11 +648,6 @@ export function main(ctx) {
 		create: async () => {},
 		edit: async () => {},
 	};
-	ctx.provide("tools", {
-		register: (def: ToolDefinition, opts: ToolRegistrationOptions) => {
-			registeredTools.set(def.name, { def, opts });
-		},
-	});
 	ctx.provide("sessionProjections", {
 		register: async () => ({
 			stateOf: () => initialScheduleScriptSummary(),
@@ -635,7 +657,7 @@ export function main(ctx) {
 
 	await apply(ctx);
 
-	const testTool = registeredTools.get("test_schedule_script");
+	const testTool = ctx.tools.get("test_schedule_script");
 	assert.ok(testTool);
 
 	const mockAgent = {
@@ -645,10 +667,9 @@ export function main(ctx) {
 
 	// 1. Successful execution
 	const successOutput = toolResultSchema.parse(
-		await testTool.def.execute(
-			{ script_path: scriptPath, state: { val: 42 } },
-			{ agent: mockAgent } as ToolRunContext,
-		),
+		await testTool.execute({ script_path: scriptPath, state: { val: 42 } }, {
+			agent: mockAgent,
+		} as ToolRunContext),
 	);
 
 	assert.equal(successOutput.success, true);
@@ -658,7 +679,7 @@ export function main(ctx) {
 
 	// 2. Failing execution with critical error
 	const failOutput = toolResultSchema.parse(
-		await testTool.def.execute(
+		await testTool.execute(
 			{ script_path: path.join(dir, "non-existent.ts"), state: {} },
 			{ agent: mockAgent } as ToolRunContext,
 		),
@@ -670,13 +691,9 @@ export function main(ctx) {
 
 test("plugin registers embedded skill and conditionally admits tools", async () => {
 	const ctx = new Context();
-	setupMockServices(ctx);
+	const agents = await setupMockServices(ctx);
 	const registeredSkills: Array<Parameters<Context["skills"]["register"]>[0]> =
 		[];
-	const registeredTools = new Map<
-		string,
-		{ def: ToolDefinition; opts: ToolRegistrationOptions }
-	>();
 
 	ctx.skills = {
 		register: (skill) => {
@@ -685,29 +702,47 @@ test("plugin registers embedded skill and conditionally admits tools", async () 
 		},
 	};
 
-	ctx.tools.register = (def, opts = {}) => {
-		registeredTools.set(def.name, { def, opts });
-		return () => {};
-	};
-
 	await apply(ctx);
 
 	assert.equal(registeredSkills[0].name, "schedule-script");
 
-	assert.ok(registeredTools.has("test_schedule_script"));
-	assert.ok(registeredTools.has("schedule_script"));
+	for (const name of ["schedule_script", "test_schedule_script"])
+		assert.ok(ctx.tools.get(name));
 
-	for (const name of ["schedule_script", "test_schedule_script"]) {
-		const registered = registeredTools.get(name);
-		assert.ok(registered);
-		assert.ok(registered.opts.when);
-		assert.equal(
-			registered.opts.when({
-				agent: { session: { id: "inactive-sess" } },
-			} as ToolActivationContext),
-			false,
-		);
-	}
+	// type-safe: tool offering reads only the Agent id and its Session.
+	const agent = {
+		id: "inactive-sess",
+		session: { id: "inactive-sess" },
+	} as unknown as Agent;
+	agents.set(agent.id, agent);
+	await agentEvents(ctx, agent).serial("agent/created", { source: "startup" });
+	assert.deepEqual(declaredTools(ctx, agent), []);
+});
+
+test("tools are offered at load to Agents whose Session already used the skill", async () => {
+	const ctx = new Context();
+	const agents = await setupMockServices(ctx);
+	// type-safe: tool offering reads only the Agent id and its Session.
+	const agent = {
+		id: "sess-live",
+		session: { id: "sess-live" },
+	} as unknown as Agent;
+	agents.set(agent.id, agent);
+	ctx.emit("session/event", agent.session, {
+		type: "tool/call",
+		data: {
+			callId: "call-1",
+			name: "skill",
+			arguments: JSON.stringify({ name: "schedule-script" }),
+		},
+	} as SessionEvent);
+
+	await apply(ctx);
+
+	assert.deepEqual(declaredTools(ctx, agent), [
+		"test_schedule_script",
+		"schedule_script",
+	]);
 });
 
 test.for([false, true])(
@@ -750,7 +785,7 @@ export async function main(ctx) {
 		} as unknown as Agent;
 
 		let deletions = 0;
-		setupMockServices(ctx, {
+		await setupMockServices(ctx, {
 			onScheduleEdit: () => {
 				deletions++;
 			},
@@ -855,7 +890,7 @@ export function main() {
 		session: mockSession,
 	} as unknown as Agent;
 
-	setupMockServices(ctx, {
+	await setupMockServices(ctx, {
 		scheduleList: [
 			{
 				id: "sch-wake",
@@ -943,7 +978,7 @@ export function main() {
 		session: mockSession,
 	} as unknown as Agent;
 
-	setupMockServices(ctx, {
+	await setupMockServices(ctx, {
 		scheduleList: [
 			...Array.from({ length: 100 }, (_, i) => ({
 				id: `other-${i}`,
@@ -1051,7 +1086,7 @@ export function main() {
 		} as unknown as Agent;
 
 		const stored = { scriptPath, state: {}, timeoutMs: 5000 };
-		setupMockServices(ctx, {
+		await setupMockServices(ctx, {
 			scheduleList: [
 				{
 					id: scenario === "inactive" ? "sch-other-active" : "sch-unauthorized",
@@ -1109,30 +1144,22 @@ export function main() {
 
 test("A1: tool admission activates session on tool/call with arguments property", async () => {
 	const ctx = new Context();
-	const registeredTools = new Map<
-		string,
-		{ def: ToolDefinition; opts: ToolRegistrationOptions }
-	>();
-
-	setupMockServices(ctx);
-	ctx.tools.register = (def, opts = {}) => {
-		registeredTools.set(def.name, { def, opts });
-		return () => {};
-	};
-
+	const agents = await setupMockServices(ctx);
 	await apply(ctx);
 
 	const mockSession = { id: "sess-arguments" };
-	const mockAgent = { id: "agent-arguments", session: mockSession };
+	// type-safe: tool offering reads only the Agent id and its Session.
+	const mockAgent = {
+		id: "sess-arguments",
+		session: mockSession,
+	} as unknown as Agent;
+	agents.set(mockAgent.id, mockAgent);
+	await agentEvents(ctx, mockAgent).serial("agent/created", {
+		source: "startup",
+	});
 
-	const scheduleTool = registeredTools.get("schedule_script");
-	assert.ok(scheduleTool);
-	assert.ok(scheduleTool.opts.when);
 	// Initially gated
-	assert.equal(
-		scheduleTool.opts.when({ agent: mockAgent } as ToolActivationContext),
-		false,
-	);
+	assert.deepEqual(declaredTools(ctx, mockAgent), []);
 
 	// Emit tool/call with arguments (canonical DSH event shape)
 	ctx.emit(
@@ -1148,11 +1175,11 @@ test("A1: tool admission activates session on tool/call with arguments property"
 		} as SessionEvent,
 	);
 
-	// Now admitted!
-	assert.equal(
-		scheduleTool.opts.when({ agent: mockAgent } as ToolActivationContext),
-		true,
-	);
+	// Now admitted, in the next step captured after the event
+	assert.deepEqual(declaredTools(ctx, mockAgent), [
+		"test_schedule_script",
+		"schedule_script",
+	]);
 });
 
 test.for(["deleted", "missing", "rejected", "retry", "fatal-retry"])(
@@ -1213,7 +1240,7 @@ export function main() {
 			session: mockSession,
 		} as unknown as Agent;
 
-		setupMockServices(ctx, {
+		await setupMockServices(ctx, {
 			scheduleList: [
 				{
 					id: "sch-stopper",
@@ -1371,7 +1398,7 @@ export function main() {
 		session: mockSession,
 	} as unknown as Agent;
 
-	setupMockServices(ctx, {
+	await setupMockServices(ctx, {
 		scheduleList: [
 			{
 				id: "sch-multi",
@@ -1477,7 +1504,7 @@ test("A1: ScheduleService.list paged result filters out tasks targeted to other 
 		session: mockSession,
 	} as unknown as Agent;
 
-	setupMockServices(ctx, {
+	await setupMockServices(ctx, {
 		scheduleList: [
 			{
 				id: "sch-other",
@@ -1579,15 +1606,7 @@ test.for(["same", "different"])(
 			}),
 		});
 
-		const registeredTools = new Map<
-			string,
-			{ def: ToolDefinition; opts: ToolRegistrationOptions }
-		>();
-		ctx.provide("tools", {
-			register: (def: ToolDefinition, opts: ToolRegistrationOptions) => {
-				registeredTools.set(def.name, { def, opts });
-			},
-		});
+		await mountTools(ctx);
 
 		const createdSchedules: ScheduleCreateRequest[] = [];
 		ctx.schedule = {
@@ -1618,6 +1637,9 @@ test.for(["same", "different"])(
 			edit: async () => {},
 		};
 		ctx.skills = { register: () => () => {} };
+		ctx.provide("workingDirectory", {
+			get: (session: Session) => session.header.cwd,
+		});
 
 		await apply(ctx);
 
@@ -1648,10 +1670,10 @@ test.for(["same", "different"])(
 
 		const toolContext = { agent: mockAgent } as ToolRunContext;
 		// Execute schedule_script tool for task2
-		const scheduleTool = registeredTools.get("schedule_script");
+		const scheduleTool = ctx.tools.get("schedule_script");
 		assert.ok(scheduleTool);
 		const schedResult = toolResultSchema.parse(
-			await scheduleTool.def.execute(
+			await scheduleTool.execute(
 				{
 					script_path: script2,
 					title: "Task 2",
@@ -1665,7 +1687,7 @@ test.for(["same", "different"])(
 		assert.equal(createdSchedules.length, 1);
 		assert.equal(currentSummaryState.scriptStatus, "idle");
 		const duplicate = toolResultSchema.parse(
-			await scheduleTool.def.execute(
+			await scheduleTool.execute(
 				{
 					script_path: scenario === "same" ? script2 : script1,
 					title: "Duplicate",
@@ -1966,15 +1988,7 @@ export function main(ctx) {
 
 	const ctx = new Context();
 	let currentSummaryState = initialScheduleScriptSummary();
-	const registeredTools = new Map<
-		string,
-		{ def: ToolDefinition; opts: ToolRegistrationOptions }
-	>();
-	ctx.provide("tools", {
-		register: (def: ToolDefinition, opts: ToolRegistrationOptions) => {
-			registeredTools.set(def.name, { def, opts });
-		},
-	});
+	await mountTools(ctx);
 	ctx.provide("sessionProjections", {
 		register: async () => ({
 			stateOf: () => currentSummaryState,
@@ -2008,6 +2022,9 @@ export function main(ctx) {
 		edit: async () => {},
 	};
 	ctx.skills = { register: () => () => {} };
+	ctx.provide("workingDirectory", {
+		get: (session: Session) => session.header.cwd,
+	});
 
 	await apply(ctx);
 
@@ -2036,12 +2053,12 @@ export function main(ctx) {
 		session: mockSession,
 	} as unknown as Agent;
 
-	const scheduleTool = registeredTools.get("schedule_script");
+	const scheduleTool = ctx.tools.get("schedule_script");
 	assert.ok(scheduleTool);
 
 	// Schedule with mandatory initial state
 	const schedResult = toolResultSchema.parse(
-		await scheduleTool.def.execute(
+		await scheduleTool.execute(
 			{
 				script_path: scriptPath,
 				title: "Seed Task",
@@ -2109,7 +2126,7 @@ export function main(ctx) {
 	);
 
 	const ctx = new Context();
-	setupMockServices(ctx, {
+	await setupMockServices(ctx, {
 		scheduleList: [
 			{
 				id: "sch-test",
@@ -2351,4 +2368,78 @@ test("runner preserves reserved state keys and explicit null state", async () =>
 			{ state },
 		);
 	}
+});
+
+test("runVerifiedJob and test_schedule_script resolve cwd via ctx.workingDirectory.get instead of stale header.cwd", async ({
+	onTestFinished,
+}) => {
+	const initialDir = await mkdtemp(path.join(tmpdir(), "sch-wd-init-"));
+	const movedDir = await mkdtemp(path.join(tmpdir(), "sch-wd-moved-"));
+	onTestFinished(async () => {
+		await rm(initialDir, { recursive: true, force: true });
+		await rm(movedDir, { recursive: true, force: true });
+	});
+
+	const scriptPath = path.join(movedDir, "cwd-check.ts");
+	await writeFile(
+		scriptPath,
+		"export async function main(ctx) { return { state: ctx.state, prompt: process.cwd() }; }",
+		"utf8",
+	);
+
+	const ctx = new Context();
+	const payloadPrompt = formatScriptPrompt({
+		scriptPath: "cwd-check.ts",
+		state: { step: 1 },
+	});
+	await setupMockServices(ctx, {
+		scheduleList: [
+			{
+				id: "sch-moved",
+				prompt: payloadPrompt,
+				target: { kind: "session", sessionId: "sess-moved" },
+			},
+		],
+		workingDirectoryGet: () => movedDir,
+	});
+	await apply(ctx);
+
+	const testTool = ctx.tools.get("test_schedule_script");
+	assert.ok(testTool);
+	const session = {
+		id: "sess-moved",
+		header: { cwd: initialDir },
+		append: () => {},
+		snapshotEvents: () => [],
+	};
+	const toolRes = (await testTool.execute(
+		{ script_path: "cwd-check.ts", state: { step: 1 } },
+		{
+			agent: { id: "sess-moved", session },
+		} as unknown as ToolRunContext,
+	)) as { success: boolean; prompt?: string };
+	assert.equal(toolRes.success, true);
+	assert.ok(toolRes.prompt?.endsWith(path.basename(movedDir)));
+
+	const messages: PreStep["messages"] = [
+		{
+			role: "user",
+			content: [
+				{ type: "text", text: makeBatchText(payloadPrompt, "sch-moved") },
+			],
+		} as unknown as PreStep["messages"][number],
+	];
+	await ctx.waterfall(
+		"agent/pre-step",
+		{
+			agent: { id: "sess-moved", session } as unknown as Agent,
+			messages,
+			signal: new AbortController().signal,
+		} as unknown as PreStep,
+		async () => ({ kind: "enter", messages: [] }),
+	);
+	const firstContent = messages[0].content[0];
+	assert.equal(firstContent.type, "text");
+	assert.ok(toolRes.prompt !== undefined);
+	assert.ok(firstContent.text.includes(path.basename(movedDir)));
 });

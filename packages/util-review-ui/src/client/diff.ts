@@ -3,6 +3,77 @@ export interface DiffHunkLine {
 	line: string;
 }
 
+/** A final newline ends the last line; it does not start another one. */
+function linesOf(content: string): string[] {
+	return content.replace(/\n$/, "").split("\n");
+}
+
+/** Beyond this many edits the trace memory grows too large; the caller falls back to a block replace. */
+const MAX_EDITS = 2000;
+
+/**
+ * Shortest edit script (Myers O(ND)): cost follows the number of edits, not the file size.
+ * @returns the line ops, or null when more than MAX_EDITS edits are needed.
+ */
+function myersDiff(a: string[], b: string[]): DiffHunkLine[] | null {
+	const n = a.length;
+	const m = b.length;
+	const max = Math.min(n + m, MAX_EDITS);
+	const offset = max + 1;
+	const v = new Int32Array(2 * max + 3);
+	const trace: Int32Array[] = [];
+	for (let d = 0; d <= max; d++) {
+		trace.push(v.slice());
+		for (let k = -d; k <= d; k += 2) {
+			let x =
+				k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])
+					? v[offset + k + 1]
+					: v[offset + k - 1] + 1;
+			let y = x - k;
+			while (x < n && y < m && a[x] === b[y]) {
+				x++;
+				y++;
+			}
+			v[offset + k] = x;
+			if (x >= n && y >= m) return backtrack(a, b, trace, offset);
+		}
+	}
+	return null;
+}
+
+function backtrack(
+	a: string[],
+	b: string[],
+	trace: Int32Array[],
+	offset: number,
+): DiffHunkLine[] {
+	const ops: DiffHunkLine[] = [];
+	let x = a.length;
+	let y = b.length;
+	for (let d = trace.length - 1; d >= 0; d--) {
+		const v = trace[d];
+		const k = x - y;
+		const prevK =
+			k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])
+				? k + 1
+				: k - 1;
+		const prevX = v[offset + prevK];
+		const prevY = prevX - prevK;
+		while (x > prevX && y > prevY) {
+			ops.push({ type: " ", line: a[x - 1] });
+			x--;
+			y--;
+		}
+		if (d > 0) {
+			if (x === prevX) ops.push({ type: "+", line: b[prevY] });
+			else ops.push({ type: "-", line: a[prevX] });
+		}
+		x = prevX;
+		y = prevY;
+	}
+	return ops.reverse();
+}
+
 export function createUnifiedDiff(
 	path: string,
 	before: string | null,
@@ -10,7 +81,7 @@ export function createUnifiedDiff(
 ): string {
 	if (before === null && after === null) return "";
 	if (before === null) {
-		const lines = (after ?? "").split("\n");
+		const lines = linesOf(after ?? "");
 		return [
 			`--- /dev/null`,
 			`+++ b/${path}`,
@@ -19,7 +90,7 @@ export function createUnifiedDiff(
 		].join("\n");
 	}
 	if (after === null) {
-		const lines = (before ?? "").split("\n");
+		const lines = linesOf(before ?? "");
 		return [
 			`--- a/${path}`,
 			`+++ /dev/null`,
@@ -28,8 +99,10 @@ export function createUnifiedDiff(
 		].join("\n");
 	}
 
-	const a = before.split("\n");
-	const b = after.split("\n");
+	// edge case: a newline-only change must keep its empty row, or the diff would be empty
+	const terminated = before.endsWith("\n") && after.endsWith("\n");
+	const a = terminated ? linesOf(before) : before.split("\n");
+	const b = terminated ? linesOf(after) : after.split("\n");
 
 	if (before === after) return "";
 
@@ -50,53 +123,16 @@ export function createUnifiedDiff(
 	const aMid = a.slice(prefix, aEnd + 1);
 	const bMid = b.slice(prefix, bEnd + 1);
 
-	let ops: { type: " " | "-" | "+"; line: string }[];
-
-	if (aMid.length * bMid.length > 500000) {
-		// Large replacement fallback
-		ops = [
-			...a.slice(0, prefix).map((l) => ({ type: " " as const, line: l })),
-			...aMid.map((l) => ({ type: "-" as const, line: l })),
-			...bMid.map((l) => ({ type: "+" as const, line: l })),
-			...a.slice(aEnd + 1).map((l) => ({ type: " " as const, line: l })),
-		];
-	} else {
-		const m = aMid.length;
-		const n = bMid.length;
-		const dp = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
-		for (let i = 0; i < m; i++) {
-			for (let j = 0; j < n; j++) {
-				dp[i + 1][j + 1] =
-					aMid[i] === bMid[j]
-						? dp[i][j] + 1
-						: Math.max(dp[i + 1][j], dp[i][j + 1]);
-			}
-		}
-
-		let i = m;
-		let j = n;
-		const midOps: { type: " " | "-" | "+"; line: string }[] = [];
-		while (i > 0 || j > 0) {
-			if (i > 0 && j > 0 && aMid[i - 1] === bMid[j - 1]) {
-				midOps.push({ type: " ", line: aMid[i - 1] });
-				i--;
-				j--;
-			} else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
-				midOps.push({ type: "+", line: bMid[j - 1] });
-				j--;
-			} else {
-				midOps.push({ type: "-", line: aMid[i - 1] });
-				i--;
-			}
-		}
-		midOps.reverse();
-
-		ops = [
-			...a.slice(0, prefix).map((l) => ({ type: " " as const, line: l })),
-			...midOps,
-			...a.slice(aEnd + 1).map((l) => ({ type: " " as const, line: l })),
-		];
-	}
+	const midOps = myersDiff(aMid, bMid) ?? [
+		// edge case: past the edit cap the file is effectively rewritten, so one block is accurate
+		...aMid.map((l) => ({ type: "-" as const, line: l })),
+		...bMid.map((l) => ({ type: "+" as const, line: l })),
+	];
+	const ops: DiffHunkLine[] = [
+		...a.slice(0, prefix).map((l) => ({ type: " " as const, line: l })),
+		...midOps,
+		...a.slice(aEnd + 1).map((l) => ({ type: " " as const, line: l })),
+	];
 
 	const context = 3;
 	// Find hunks (regions containing changes with up to 3 lines of context)

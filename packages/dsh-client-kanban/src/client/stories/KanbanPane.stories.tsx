@@ -6,11 +6,12 @@ import type { WorkspaceSnapshot } from "@deepseek-ai/dsh-api-workspace-controlle
 import type {
 	SessionStatus,
 	SessionStatusSnapshot,
-} from "@deepseek-ai/dsh-client-ui-session/client";
+} from "@deepseek-ai/dsh-client-ui-session-status/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { Story } from "@ladle/react";
 import { useState } from "react";
 import { KanbanPane } from "../KanbanPane.tsx";
+import { KanbanSearchViewStore } from "../search-state.ts";
 import {
 	createMockObservable,
 	createMockSession,
@@ -21,6 +22,7 @@ export const FullBoard: Story = () => {
 	const [selectedSessionId, setSelectedSessionId] = useState<SessionId>(
 		"session-2" as SessionId,
 	);
+	const [searchViewStore] = useState(() => new KanbanSearchViewStore());
 
 	const sessions: SessionSummary[] = [
 		createMockSession(
@@ -102,6 +104,7 @@ export const FullBoard: Story = () => {
 			sessionId: "session-2" as SessionId,
 		},
 		completionUnread: false,
+		completionFailed: false,
 	};
 
 	const sessionStatusSnapshot: SessionStatusSnapshot = new Map<
@@ -131,6 +134,7 @@ export const FullBoard: Story = () => {
 					value: { items: [] },
 				})}
 				searchResultLimit={50}
+				searchViewStore={searchViewStore}
 				renderPreview={() => null}
 				currentSessionId={selectedSessionId}
 				selectPanel={() => {}}
