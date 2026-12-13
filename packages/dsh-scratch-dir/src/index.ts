@@ -4,6 +4,10 @@ import type { Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-agent";
 import type {} from "@deepseek-ai/dsh-system-prompt";
 import type {} from "@deepseek-ai/dsh-working-directory";
+import {
+	scratchDirectory as joinScratchDirectory,
+	SCRATCH_ROOT,
+} from "@lukstei/dsh-util/scratch";
 
 export const name = "scratch-dir";
 export const inject = ["systemPrompt", "workingDirectory"];
@@ -16,10 +20,7 @@ export function scratchDirectory(
 	cwd: string,
 	sessionId: string,
 ): string | undefined {
-	const root = path.resolve(cwd, ".agents", "scratch");
-	const dir = path.resolve(root, sessionId);
-	if (path.dirname(dir) !== root) return undefined;
-	return dir;
+	return joinScratchDirectory(path.resolve(cwd, SCRATCH_ROOT), sessionId);
 }
 
 async function ensureScratchDirectory(

@@ -14,7 +14,6 @@ import {
 	handoffChain,
 	type ListScratchDirectory,
 	loadScratchFiles,
-	scratchDirectoryPath,
 } from "../src/client/scratch-files.ts";
 
 const signal = new AbortController().signal;
@@ -73,9 +72,51 @@ function listOf(
 	};
 }
 
-describe("scratch paths", () => {
-	test("names the session directory under the workspace scratch root", () => {
-		expect(scratchDirectoryPath(SessionId("abc"))).toBe(".agents/scratch/abc");
+describe("scratch path guard", () => {
+	test("names the session directory under the workspace scratch root", async () => {
+		const listed: string[] = [];
+		await loadScratchFiles(
+			SessionId("abc"),
+			async (path) => {
+				listed.push(path);
+				return {
+					ok: false,
+					error: new RemoteError("workspace-file/not-found", "missing", {
+						path,
+					}),
+				};
+			},
+			signal,
+		);
+		expect(listed).toEqual([".agents/scratch/abc"]);
+	});
+
+	test("reports an id that is not one path segment as missing without reading", async () => {
+		const parent = SessionId("..");
+		let reads = 0;
+		for (const id of [
+			SessionId(""),
+			parent,
+			SessionId("a/b"),
+			SessionId("a\\b"),
+		]) {
+			expect(
+				await loadScratchFiles(
+					id,
+					async (path) => {
+						reads += 1;
+						return {
+							ok: false,
+							error: new RemoteError("workspace-file/not-found", "missing", {
+								path,
+							}),
+						};
+					},
+					signal,
+				),
+			).toEqual({ status: "missing" });
+		}
+		expect(reads).toBe(0);
 	});
 });
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { MessageId, ToolCallId } from "@deepseek-ai/dsh-llm";
-import { GIT_REVIEW_TOOL } from "@lukstei/util-review-ui/review";
-import type { PresentedReviewScope } from "@lukstei/util-review-ui/types";
+import { GIT_REVIEW_TOOL } from "@lukstei/dsh-util/review";
+import type { PresentedReviewScope } from "@lukstei/dsh-util/types";
 import { test } from "vitest";
 import { gitReviewDefinition } from "./review-turn.ts";
 

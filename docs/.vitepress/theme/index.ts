@@ -14,6 +14,7 @@ const GUIDE_PAGES = new Set([
 	"dsh-client-review-git",
 	"dsh-client-favicon-notify",
 	"dsh-session-handoff",
+	"dsh-sidecar",
 	"dsh-yaml-workflow",
 	"dsh-schedule-script",
 	"dsh-client-hint-quote",

@@ -60,6 +60,9 @@ test("session-tabs client activation and navigation", async () => {
 
 	const factories = new Map<string, Record<string, unknown> | undefined>();
 	ctx.provide("slots", {
+		entriesOfSlot: () => [],
+		getVersion: () => 0,
+		subscribe: () => () => {},
 		registerFactory: (def: {
 			name: string;
 			children?: Record<string, unknown>;
@@ -87,6 +90,8 @@ test("session-tabs client activation and navigation", async () => {
 				"sessionTabs.pane",
 				"sessionTabs.overlay",
 				"sessionTabs.toolbar.actions",
+				"sessionTabs.panel.section",
+				"sessionTabs.panel.section.actions",
 				"conversation.session.header.utilities",
 			]);
 			if (!validSlots.has(def.name)) {
@@ -293,6 +298,8 @@ test("session-tabs client activation and navigation", async () => {
 	expect(Object.keys(mainChildren)).toEqual([
 		"sessionTabs.pane",
 		"sessionTabs.toolbar.actions",
+		"sessionTabs.panel.section",
+		"sessionTabs.panel.section.actions",
 	]);
 	expect(Object.keys(factories.get("sessionTabs.title") ?? {})).toEqual([
 		"sessionTabs.title.status",
@@ -349,6 +356,15 @@ test("session-tabs client activation and navigation", async () => {
 			slot.def.id === "native-view",
 	);
 	expect(nativeView?.def).toMatchObject({ order: 100 });
+
+	// The side panel's toggle sits between the plugins' actions and the
+	// native-view button, and opens the panel's sections.
+	const panelToggle = registeredSlots.find(
+		(slot) =>
+			slot.def.name === "sessionTabs.toolbar.actions" &&
+			slot.def.id === "session-panel",
+	);
+	expect(panelToggle?.def).toMatchObject({ order: 90 });
 	const jobsInject = jobsPill?.def as unknown as {
 		inject: () => {
 			jobs: { getSnapshot: () => unknown };

@@ -4,21 +4,7 @@ title: FAQ and safety notes
 
 # FAQ and safety notes
 
-**Do scheduled scripts run in a sandbox?** No. They run with your user permissions. Read a script before you confirm it.
-
-**Which permission preset does the sandbox gate need?** The `sandbox-gate` preset: `sandbox: danger-full-access` (the gate wraps commands in its own sandbox) and `approval: ask` (so escalation approval requests are shown). Add it under the `permission` plugin's `presets` and set `defaultPreset: sandbox-gate`:
-
-```yaml
-- id: permission
-  config:
-    presets:
-      sandbox-gate:
-        sandbox: danger-full-access
-        approval: ask
-        name: Gate
-        description: Default preset for dsh-sandbox-gate
-    defaultPreset: sandbox-gate
-```
+**Do scheduled scripts run in a sandbox?** Yes. They run through the harness shell tool under your session's active sandbox policy. Still read a script before you confirm it.
 
 **Where do scratch folders go?** Into `.agents/scratch/<session-id>` in the working directory. The plugin does not clean them up.
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Context } from "@deepseek-ai/cordis";
 import { test } from "vitest";
+import { provideShell } from "../test/mocks/shell.ts";
 import * as clientPlugin from "./client.tsx";
 import * as plugin from "./index.ts";
 
@@ -13,10 +14,13 @@ test("plugin validates required service injections without missing property acce
 	assert.ok(plugin.inject.includes("schedule"));
 	assert.ok(plugin.inject.includes("agents"));
 	assert.ok(plugin.inject.includes("workingDirectory"));
+	assert.ok(plugin.inject.includes("shell"));
+	assert.ok(plugin.inject.includes("sandboxPolicy"));
 
 	const ctx = new Context();
 
 	// Provide mock services declared in inject
+	provideShell(ctx);
 	ctx.provide("commands", { execute: async () => {} });
 	ctx.provide("sessionProjections", {
 		register: async () => ({

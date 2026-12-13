@@ -13,12 +13,15 @@ import type {
 import type { Session } from "@deepseek-ai/dsh-session";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import { AgentToolRegistry } from "@deepseek-ai/dsh-tools/pipeline";
+import { readSessionLog } from "@lukstei/dsh-util/hack/session-log-refold";
 import { parseModelShortcuts, type WorkflowConfig } from "./config.ts";
 import { DshWorkflowEffectContext } from "./effects.ts";
 import { parseListOutput } from "./parser.ts";
 import {
 	discardWorkflow,
+	isWorkflowExecuting,
 	listWorkflows,
+	pauseInterruptedRun,
 	requestWorkflow,
 	requestWorkflowResume,
 	startPendingWorkflows,
@@ -152,7 +155,7 @@ export async function apply(
 				if (!agent) {
 					return { success: false, message: "No active agent session" };
 				}
-				const events = agent.session.snapshotEvents();
+				const events = readSessionLog(agent.session);
 				const run = foldWorkflowState(events);
 				if (!run) {
 					return {
@@ -202,6 +205,7 @@ export async function apply(
 					agent,
 					log,
 					modelShortcuts,
+					subagentWith: config.subagentWith,
 				});
 				effects.recordOutput(
 					currentStepIndex,
@@ -274,6 +278,7 @@ export async function apply(
 					agent,
 					log,
 					modelShortcuts,
+					subagentWith: config.subagentWith,
 				});
 				const rawInput =
 					typeof args.args === "string" && args.args.trim().length > 0
@@ -305,6 +310,24 @@ export async function apply(
 	};
 	ctx.on("agent/created", ({ agent }) => {
 		offerTools(agent);
+		// A throw here vetoes agent creation, so a repair failure is logged, not propagated.
+		try {
+			if (!isWorkflowExecuting(agent.id)) {
+				pauseInterruptedRun(
+					new DshWorkflowEffectContext({
+						ctx,
+						agent,
+						log,
+						modelShortcuts,
+						subagentWith: config.subagentWith,
+					}),
+				);
+			}
+		} catch (error: unknown) {
+			log.warn(
+				`Workflow restart recovery failed: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
 	});
 	// edge case: the agent loop captures a step's tools before `agent/pre-step`, so offers must follow the Session events themselves.
 	ctx.on("session/event", (session) => {
@@ -323,6 +346,7 @@ export async function apply(
 				agent: invocation.agent,
 				log,
 				modelShortcuts,
+				subagentWith: config.subagentWith,
 			});
 			sessionEffects.set(invocation.agent.session, effects);
 			return requestWorkflow(
@@ -343,6 +367,7 @@ export async function apply(
 				agent: invocation.agent,
 				log,
 				modelShortcuts,
+				subagentWith: config.subagentWith,
 			});
 			return requestWorkflowResume(
 				effects,
@@ -361,6 +386,7 @@ export async function apply(
 				agent: invocation.agent,
 				log,
 				modelShortcuts,
+				subagentWith: config.subagentWith,
 			});
 			return discardWorkflow({ effects });
 		},
@@ -375,6 +401,7 @@ export async function apply(
 				agent: invocation.agent,
 				log,
 				modelShortcuts,
+				subagentWith: config.subagentWith,
 			});
 			return listWorkflows(effects);
 		},
@@ -390,6 +417,7 @@ export async function apply(
 				agent: invocation.agent,
 				log,
 				modelShortcuts,
+				subagentWith: config.subagentWith,
 			});
 			return validateWorkflowTarget(invocation.rawInput, effects);
 		},
@@ -439,7 +467,9 @@ export {
 	discardWorkflow,
 	executeValidatedWorkflow,
 	executeWorkflow,
+	isWorkflowExecuting,
 	listWorkflows,
+	pauseInterruptedRun,
 	resumeWorkflow,
 	type ValidatedWorkflow,
 	validateWorkflowInvocation,
@@ -470,6 +500,8 @@ export {
 	StepOutputsMapSchema,
 	type SubagentConfig,
 	SubagentConfigSchema,
+	type SubagentStep,
+	SubagentStepSchema,
 	type TransitionResult,
 	WORKFLOW_EVENT_NAME,
 	type WorkflowArg,

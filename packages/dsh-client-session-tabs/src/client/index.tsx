@@ -5,12 +5,19 @@ import type {} from "@deepseek-ai/dsh-api-job-controller/client";
 import type { ISessions } from "@deepseek-ai/dsh-api-session-controller/client";
 import type {} from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type {} from "@deepseek-ai/dsh-api-workspace-files/remote";
+import type { MainPanelId } from "@deepseek-ai/dsh-client-ui-layout/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import { clientSessionService } from "@lukstei/dsh-util/hack/client-sessions";
 import "./contract.ts";
 import "./dsh.d.ts";
 import { SessionJobsPill } from "./JobsPill.tsx";
 import { SessionNativeViewAction } from "./NativeViewAction.tsx";
 import { handOffToSidebar, installNavigation } from "./navigation.ts";
+import {
+	PANEL_SECTION_SLOT,
+	projectSections,
+	sessionPanelStore,
+} from "./panel-store.ts";
 import {
 	BackToSessionsHeaderAction,
 	SessionPaneContent,
@@ -20,6 +27,7 @@ import {
 	type TabOverlayServices,
 } from "./SessionTabs.tsx";
 import { SessionTitle } from "./SessionTitle.tsx";
+import { SessionPanelToggle } from "./SidePanel.tsx";
 import { SessionSubagentPill } from "./SubagentPill.tsx";
 import { sessionTabsStore } from "./session-tabs-store.ts";
 import { registerSessionTabsStyles } from "./styles.ts";
@@ -48,8 +56,10 @@ export const inject = [
 const PLUGIN_ID = "dsh-client-session-tabs";
 
 export function apply(ctx: ClientContext): void {
-	// type-safe: the shared Context merges the Host SessionStore with the Client ISessions; the web runtime provides ISessions.
-	const sessions = ctx.sessions as unknown as ISessions;
+	const sessions = clientSessionService<ISessions>(ctx.sessions, [
+		"list",
+		"retain",
+	]);
 
 	const getActiveSessionId = (): SessionId | undefined => {
 		if (ctx.layout.panelInfo.getSnapshot().activePanelId !== null) {
@@ -62,7 +72,8 @@ export function apply(ctx: ClientContext): void {
 	// edge case: captured before installNavigation patches it, or the native fallback would select a pane again
 	const openNativeSession = ctx.uiWorkspace.openSession.bind(ctx.uiWorkspace);
 	sessionTabsStore.setCallbacks(
-		(id) => ctx.layout.selectPanel(id as never),
+		// smell: upstream brands MainPanelId and exports no factory; the panel key we register can only be admitted by casting to that brand.
+		(id) => ctx.layout.selectPanel(id as MainPanelId),
 		openNativeSession,
 		() => sessions,
 		() => ctx.layout.panelInfo.getSnapshot().activePanelId,
@@ -75,12 +86,33 @@ export function apply(ctx: ClientContext): void {
 		"session-workspace: styles",
 	);
 
+	// The side panel's roster is the section list's registrations; the toggle and
+	// the card read the same store, so a section appearing shows the button.
+	ctx.effect(() => {
+		const syncSections = (): void => {
+			sessionPanelStore.setSections(
+				projectSections(ctx.slots.entriesOfSlot(PANEL_SECTION_SLOT)),
+			);
+		};
+		syncSections();
+		return ctx.slots.subscribe(PANEL_SECTION_SLOT, syncSections);
+	}, "session-workspace: panel sections");
+
+	ctx.effect(
+		() => () => {
+			sessionPanelStore.dispose();
+		},
+		"session-workspace: panel lifecycle",
+	);
+
 	// The pane and its layout are always available; only the windows below depend on file/server services.
 	ctx.plugin({
 		inject: ["slots", "uiWorkspace", "sessions", "workspaces"],
 		apply(paneCtx) {
-			// type-safe: the shared Context merges the Host SessionStore with the Client ISessions.
-			const paneSessions = paneCtx.sessions as unknown as ISessions;
+			const paneSessions = clientSessionService<ISessions>(paneCtx.sessions, [
+				"list",
+				"retain",
+			]);
 			// edge case: a Workspace picked in a pane hero opens as the main Session and takes the draft, as the native hero does.
 			const paneServices: SessionPaneServices = {
 				openWorkspace: (workspaceId, adopt) =>
@@ -135,6 +167,14 @@ export function apply(ctx: ClientContext): void {
 								"sessionTabs.pane": { kind: "single", scope: "session" },
 								"sessionTabs.toolbar.actions": {
 									kind: "list",
+									scope: "session",
+								},
+								"sessionTabs.panel.section": {
+									kind: "list",
+									scope: "session",
+								},
+								"sessionTabs.panel.section.actions": {
+									kind: "keyed",
 									scope: "session",
 								},
 							},
@@ -194,7 +234,22 @@ export function apply(ctx: ClientContext): void {
 							SessionNativeViewAction,
 						),
 				);
+				// The side panel's toggle sits between the plugins' actions and the
+				// native-view button; it draws only while a section is registered.
+				const releasePanel = paneCtx.slots.inject(
+					"sessionTabs.toolbar.actions",
+					() =>
+						paneCtx.slots.register(
+							{
+								name: "sessionTabs.toolbar.actions",
+								id: "session-panel",
+								order: 90,
+							},
+							SessionPanelToggle,
+						),
+				);
 				return () => {
+					releasePanel();
 					releaseNativeView();
 					releaseSubagents();
 				};

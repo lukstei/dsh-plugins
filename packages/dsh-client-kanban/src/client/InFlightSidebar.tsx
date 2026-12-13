@@ -4,17 +4,19 @@ import { IconRefreshOutlineRegular } from "@deepseek-ai/dsh-client-ui-primitives
 import type { SidebarSectionOwnerProps } from "@deepseek-ai/dsh-client-ui-sidebar/client";
 import type { InjectFace } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
+import {
+	sessionAlertLabel,
+	sessionLaneLabel,
+} from "@lukstei/dsh-util/client/session-activity.ts";
+import { formatCompactAge } from "@lukstei/dsh-util/time";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { KanbanLane } from "../types.ts";
 import { CloseSessionButton } from "./CloseSessionButton.tsx";
 import { KanbanIcon } from "./KanbanIcon.tsx";
 import type { KanbanPaneInjected } from "./KanbanPane.tsx";
-import { KanbanStatusDot } from "./KanbanStatusDot.tsx";
 import type { createNavigation } from "./navigation.ts";
 import { sidebarModeStore } from "./sidebar-mode.ts";
 import {
-	formatKanbanAlertLabel,
-	formatRelativeTime,
 	getKanbanSessionTitle,
 	getSessionTurnStart,
 	setStoredKanbanWorkspace,
@@ -71,19 +73,6 @@ export interface InFlightSidebarInjected
 
 export type InFlightSidebarProps = SidebarSectionOwnerProps &
 	InjectFace<InFlightSidebarInjected>;
-
-function laneLabel(lane: KanbanLane): string {
-	switch (lane) {
-		case "active":
-			return "In Progress";
-		case "review":
-			return "In Review";
-		case "todo":
-			return "On Hold";
-		case "done":
-			return "Done";
-	}
-}
 
 /**
  * Purpose: Render a dedicated in-flight Kanban preview in the left sidebar grouped by workspace.
@@ -229,8 +218,8 @@ export function InFlightSidebar({
 					const alert = board.getAlert(session.id);
 					const shown = tabsState.selectedId === session.id;
 					const alertLabel =
-						alert !== undefined ? formatKanbanAlertLabel(alert) : undefined;
-					const statusLabel = alertLabel ?? laneLabel(lane);
+						alert !== undefined ? sessionAlertLabel(alert) : undefined;
+					const statusLabel = alertLabel ?? sessionLaneLabel(lane);
 					const sessionTitle = getKanbanSessionTitle(session);
 
 					return (
@@ -247,7 +236,7 @@ export function InFlightSidebar({
 							title={`${sessionTitle} (${statusLabel})`}
 							aria-label={`${sessionTitle} (${statusLabel})`}
 						>
-							<KanbanStatusDot state={alert ? "alert" : lane} />
+							<SessionActivityDot state={alert ? "alert" : lane} />
 						</button>
 					);
 				})}
@@ -418,9 +407,9 @@ export function InFlightSidebar({
 										const opened = !board.liveSessionIds.has(session.id);
 										const alertLabel =
 											alert !== undefined
-												? formatKanbanAlertLabel(alert)
+												? sessionAlertLabel(alert)
 												: undefined;
-										const statusTitle = alertLabel ?? laneLabel(lane);
+										const statusTitle = alertLabel ?? sessionLaneLabel(lane);
 
 										const sessionTitle = getKanbanSessionTitle(
 											session,
@@ -444,7 +433,9 @@ export function InFlightSidebar({
 															aria-hidden="true"
 															title={statusTitle}
 														>
-															<KanbanStatusDot state={alert ? "alert" : lane} />
+															<SessionActivityDot
+																state={alert ? "alert" : lane}
+															/>
 														</span>
 													)}
 												</span>
@@ -462,9 +453,7 @@ export function InFlightSidebar({
 													</button>
 												</div>
 												<span className="dsh-inflight-card-time">
-													{formatRelativeTime(getSessionTurnStart(session), now)
-														.replace("just now", "now")
-														.replace(" ago", "")}
+													{formatCompactAge(getSessionTurnStart(session), now)}
 												</span>
 												<div className="dsh-inflight-card-actions">
 													{lane === "done" ? (

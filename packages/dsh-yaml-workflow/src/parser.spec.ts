@@ -24,6 +24,7 @@ import {
 	preprocessWorkflow,
 	resolveGate,
 	resolveModelShortcut,
+	resolveRawSubagent,
 	resolveWorkflowArgs,
 } from "./parser.ts";
 import { validateWorkflow } from "./rules.ts";
@@ -549,14 +550,90 @@ steps:
 		assert.equal(doc.steps[2].kind, "prompt");
 	});
 
+	it("parses and rejects `with` on a subagent configuration object", () => {
+		const doc = parseWorkflowDocument(`
+steps:
+  - prompt: "Bare subagent"
+    subagent:
+      model: "@lukas/deepseek-reasoner:high"
+      with: [agents-md, skills]
+`);
+		const step = doc.steps[0];
+		assert.equal(step.kind, "subagent");
+		if (step.kind === "subagent") {
+			assert.deepEqual(step.config, {
+				provider: "spawn",
+				preset: "lukas",
+				model: "deepseek-reasoner",
+				thinking: "high",
+				with: ["agents-md", "skills"],
+			});
+			assert.deepEqual(interpolateSubagentConfig(step.config).with, [
+				"agents-md",
+				"skills",
+			]);
+		}
+		assert.throws(() =>
+			parseWorkflowDocument(`
+steps:
+  - prompt: "x"
+    subagent:
+      with: [unknown]
+`),
+		);
+		assert.throws(() =>
+			parseWorkflowDocument(`
+steps:
+  - prompt: "x"
+    subagent:
+      with: []
+`),
+		);
+		for (const key of ["preset", "llmProvider", "thinking"]) {
+			assert.throws(
+				() =>
+					parseWorkflowDocument(`
+steps:
+  - prompt: "x"
+    subagent:
+      ${key}: "a"
+`),
+				/Unrecognized key/,
+			);
+		}
+	});
+
+	it("keeps a templated object model raw and merges provider and with after interpolation", () => {
+		const doc = parseWorkflowDocument(`
+steps:
+  - prompt: "x"
+    subagent:
+      provider: "fork"
+      model: "{{args.model}}"
+      with: [skills]
+`);
+		const step = doc.steps[0];
+		assert.equal(step.kind, "subagent");
+		if (step.kind === "subagent") {
+			assert.equal(step.rawSubagent, "{{args.model}}");
+			assert.deepEqual(resolveRawSubagent("@rev/acp-x/gpt:high", step.config), {
+				provider: "fork",
+				preset: "rev",
+				llmProvider: "acp-x",
+				model: "gpt",
+				thinking: "high",
+				with: ["skills"],
+			});
+		}
+	});
+
 	it("parses subagent defined as configuration object", () => {
 		const doc = parseWorkflowDocument(`
 steps:
   - prompt: "Object subagent"
     subagent:
       provider: "fork"
-      model: "deepseek-reasoner"
-      thinking: "high"
+      model: "deepseek-reasoner:high"
 `);
 		assert.equal(doc.steps.length, 1);
 		assert.equal(doc.steps[0].kind, "subagent");

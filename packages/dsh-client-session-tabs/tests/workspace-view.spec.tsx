@@ -176,7 +176,10 @@ describe("SessionToolbar", () => {
 		act(() => {
 			root.render(createElement(Harness));
 		});
-		expect(container.textContent).toBe("DOTRepo/Parent/UPSubagent: ChildLINKS");
+		// the toolbar adds the short session id inside the title's line, before the suffix slot
+		expect(container.textContent).toBe(
+			"DOTRepo/Parent/UPSubagent: ChildchildLINKS",
+		);
 	});
 
 	it("opens the native view from its own button", () => {

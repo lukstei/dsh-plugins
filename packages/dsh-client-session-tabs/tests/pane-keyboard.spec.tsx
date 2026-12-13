@@ -34,7 +34,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	useClipboardCopy: () => ({ copied: false, onCopy: () => {} }),
 	writeClipboard: () => Promise.resolve(true),
 }));
-vi.mock("@lukstei/util-review-ui/client/QuoteSource.tsx", () => ({
+vi.mock("@lukstei/dsh-util/client/QuoteSource.tsx", () => ({
 	QuoteSource: ({ children }: { children?: ReactNode }) => children,
 }));
 

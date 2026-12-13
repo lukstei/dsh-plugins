@@ -14,6 +14,72 @@ import type { StateDotState } from "@deepseek-ai/dsh-client-ui-primitives";
 export const isJobLive = (job: JobView): boolean =>
 	job.status === "running" || job.status === "stopping";
 
+/** How long a job runs before the pill's label counts it as ongoing. */
+export const JOB_PILL_ACTIVE_AFTER_MS = 500;
+
+/**
+ * How long an announced job stays counted after it settles. Without it, a job
+ * that crosses the entry threshold and ends right away would blink the label.
+ */
+export const JOB_PILL_ACTIVE_LINGER_MS = 1_000;
+
+/** The window in which the pill's label counts one job as ongoing. */
+interface JobActivityWindow {
+	/** Epoch ms the label starts counting the job. */
+	readonly activatesAt: number;
+	/** Epoch ms the label stops counting it; absent while the job can still run. */
+	readonly expiresAt?: number;
+}
+
+/**
+ * The label's counting window for one job, or undefined when it never
+ * qualifies because it settled inside the entry delay. A settled job's window
+ * still starts at its entry crossing, so a settle frame that arrives ahead of
+ * the clock sample does not drop the count.
+ */
+const jobActivityWindow = (job: JobView): JobActivityWindow | undefined => {
+	const activatesAt = job.startedAt + JOB_PILL_ACTIVE_AFTER_MS;
+	if (isJobLive(job)) return { activatesAt };
+	if (
+		job.finishedAt === undefined ||
+		job.finishedAt - job.startedAt < JOB_PILL_ACTIVE_AFTER_MS
+	) {
+		return undefined;
+	}
+	return { activatesAt, expiresAt: job.finishedAt + JOB_PILL_ACTIVE_LINGER_MS };
+};
+
+/** Whether the pill's label shows one job as ongoing at `now`. */
+const isAnnouncedActive = (job: JobView, now: number): boolean => {
+	const window = jobActivityWindow(job);
+	return (
+		window !== undefined &&
+		now >= window.activatesAt &&
+		(window.expiresAt === undefined || now < window.expiresAt)
+	);
+};
+
+/**
+ * Epoch ms when the label's ongoing set changes without a new roster frame:
+ * the next window start or end. The caller arms one timer for this instant
+ * instead of polling.
+ */
+export const nextJobActivityAt = (
+	jobs: readonly JobView[],
+	now: number,
+): number | undefined => {
+	let next: number | undefined;
+	for (const job of jobs) {
+		const window = jobActivityWindow(job);
+		if (window === undefined) continue;
+		for (const at of [window.activatesAt, window.expiresAt]) {
+			if (at === undefined || at <= now) continue;
+			if (next === undefined || at < next) next = at;
+		}
+	}
+	return next;
+};
+
 /**
  * Status marker semantics, matching the native Background jobs section:
  * `stopping` and `killed` ended (or are ending) on request, and so does a
@@ -96,10 +162,19 @@ export interface JobPillCopy {
 	readonly tooltip: string;
 }
 
-/** Trigger copy for one session's roster; only ongoing jobs count in the numerator. */
-export const jobPillCopy = (jobs: readonly JobView[]): JobPillCopy => {
+/**
+ * Trigger copy for one session's roster. Only jobs that kept the pill's entry
+ * delay count in the numerator, so short commands never flip it; the menu
+ * itself always lists the live state. The single-job tooltip stays truthful,
+ * because its label cannot change either way, and a multi-job roster says
+ * "finished" only once nothing is live.
+ */
+export const jobPillCopy = (
+	jobs: readonly JobView[],
+	now: number,
+): JobPillCopy => {
 	const total = jobs.length;
-	const active = jobs.filter(isJobLive).length;
+	const active = jobs.filter((job) => isAnnouncedActive(job, now)).length;
 	const label =
 		total === 1
 			? "1 job"
@@ -112,6 +187,8 @@ export const jobPillCopy = (jobs: readonly JobView[]): JobPillCopy => {
 			? `${isJobLive(single) ? "Background job running" : "Background job finished"}: ${single.label}. Click to inspect.`
 			: active > 0
 				? `${active} active of ${total} background jobs. Click to inspect.`
-				: `${total} background jobs finished. Click to inspect.`;
+				: jobs.some(isJobLive)
+					? `${total} background jobs. Click to inspect.`
+					: `${total} background jobs finished. Click to inspect.`;
 	return { label, tooltip };
 };

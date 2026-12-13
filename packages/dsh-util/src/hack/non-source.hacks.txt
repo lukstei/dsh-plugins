@@ -1,0 +1,125 @@
+# Hacks with no code to host a header (an external fork edit, a vendor server, a script
+# with no module). One entry per blank-line-separated block; each starts at `@dsh-hack`.
+# Fields as in src/hack/*.ts headers, one per line, plus optional `@proposed` / `@site`.
+# Read by scripts/upstream-hacks.ts; lines before the first `@dsh-hack` are ignored.
+
+@dsh-hack H-N-1-launch-fingerprint
+@kind private-surface
+@env host
+@layer acp-adapter
+@detect manual
+@gap any `command` / `args` / `env` / `HOME` edit of an ACP profile blocks its existing sessions with `ACP_RECONCILIATION_REQUIRED`
+@breaks if the adapter fork is rebased and the `acpLaunchFingerprintsCompatible` edit (checks `profileId` + `descriptorId` only) is lost, profile edits block sessions again
+@removal-trigger upstream makes launch-identity strictness configurable, or restarts the runtime on edit instead of blocking
+@proposed configurable launch-identity strictness
+@site the local adapter fork's launch-fingerprint.ts (`acp-adapter-compatibility` edit)
+
+@dsh-hack H-N-2-approval-persistence
+@kind capability-gap
+@env host
+@layer core
+@detect manual
+@gap the approval service keeps no persistent rule memory, so approved commands are cached in a flat file of SHA256 hashes
+@breaks if the approval request shape or the command text it hashes changes, cached approvals stop matching and prompts return
+@removal-trigger upstream ships a persistent approval rule API
+@proposed `ctx.approval.registerPersistentRule`
+@site packages/dsh-jev-approval/src/cache.ts
+
+@dsh-hack H-N-3-approval-correlation
+@kind capability-gap
+@env host
+@layer core
+@detect integration-test
+@gap `tools/pre-execute` and `approval/request` share no context, so a `pendingCalls` map with a 60s timeout correlates a request to its tool call
+@breaks if either hook changes its timing or ordering, a request finds no call (or a stale one) and loses its facts
+@removal-trigger upstream passes the `ToolExecution` into the `ApprovalRequest`
+@proposed `ToolExecution` carried on `ApprovalRequest`
+@site packages/dsh-jev-approval/src/index.ts
+
+@dsh-hack H-N-4-service-worker-script
+@kind capability-gap
+@env host
+@layer core
+@detect manual
+@gap client plugins have no service-worker or PWA registration hook, so a raw worker script is served from a Node HTTP endpoint
+@breaks if the web server changes its route handling or scope rules, the worker no longer registers
+@removal-trigger upstream adds static-asset and worker registration for client plugins
+@proposed web-server static asset and worker registration API
+@site packages/dsh-client-notify/src/index.ts
+
+@dsh-hack H-N-5-command-log-state-store
+@kind capability-gap
+@env host
+@layer core
+@detect integration-test
+@gap there is no public session-state write or typed plugin RPC for session-scoped state, so Kanban state is written by executing `/kanban` on the agent and rebuilt by replaying those `command/run` records (two writers: kanban and session handoff); slash-command formatting for workflow UI actions (`/wf-resume`, `/wf-abort`) uses the same channel
+@breaks if a registered-name filter or a tightened `command/run` schema drops these records, the board empties and workflow actions stop reaching the host
+@removal-trigger upstream exposes a typed session-state write API or session-scoped command execution
+@proposed typed session-state write API
+@site packages/dsh-client-kanban/src/index.ts, packages/dsh-session-handoff/src/index.ts, packages/dsh-yaml-workflow/src/client/actions.ts
+
+@dsh-hack H-N-6-standalone-typert
+@kind capability-gap
+@env build
+@layer core
+@detect manual
+@gap `WorkspaceTypertGenerator` assumes the upstream monorepo root, so a fake `/tmp` monorepo with dummy `packages/` is staged to generate Typert output for an external package
+@breaks if the generator changes its workspace discovery, staging produces an empty or wrong output
+@removal-trigger upstream ships a standalone Typert generator for external packages
+@proposed standalone Typert generator
+@site packages/dsh-client-review-git/scripts/gen-typert.ts
+
+@dsh-hack H-N-7-agent-compaction
+@kind method-override
+@env host
+@layer acp-adapter
+@detect runtime-guard
+@gap in-place compaction breaks external ACP sessions and the adapter advertises no compaction opt-out, so `compaction.compactIfNeeded` is replaced to return `null`
+@breaks if the compaction service renames `compactIfNeeded` or changes its contract, compaction runs on ACP sessions again
+@removal-trigger the adapter or host exposes a provider capability to opt out of compaction
+@proposed `capabilities: { compaction: false }` and a host compaction bypass
+@site packages/dsh-acp-adapter-policy/src/tool-filter.ts
+
+@dsh-hack H-N-8-host-vcs-service
+@kind capability-gap
+@env host
+@layer core
+@detect integration-test
+@gap DSH has no host VCS service, so the review plugin spawns `git` and parses its output
+@breaks if git output formats change, the review diff and branch lists parse wrongly
+@removal-trigger upstream provides a host VCS service
+@proposed `ctx.vcs.getWorkingDiff` / `listBranches`
+@site packages/dsh-client-review-git/src/git-service.ts
+
+@dsh-hack H-N-9-tool-command-safety
+@kind capability-gap
+@env host
+@layer core
+@detect manual
+@gap every shell command reaches the sandbox as an opaque `run_command` string with no semantic intent or read-only annotation, so a per-binary / subcommand reject table matches the first command of each statement
+@breaks if tools start passing structured commands, or wrap shells (`sudo`, `bash -lc`), the table is bypassed or stale
+@removal-trigger upstream annotates tool calls with semantic intent or read-only markers
+@proposed read-only / intent annotations on tool calls
+@site packages/util-sandbox/src/shell-reject.ts
+
+@dsh-hack H-N-10-session-append-types
+@kind capability-gap
+@env host
+@layer core
+@detect typecheck
+@gap `Session.append` has generic overloads that cannot be correlated across a union of record types, so a plugin writing its own `command/run` records must cast the method to one hand-written signature
+@breaks the cast pins the parameters, so a change to `append` cannot surface as a type error: records are appended with misplaced arguments and the session log carries an event its reader cannot parse
+@removal-trigger upstream ships an envelope-based append (`appendEvent({ type, data })`) or overloads that distribute over the record union
+@proposed envelope-based overload (`appendEvent({ type, data })`)
+@site packages/dsh-yaml-workflow/src/effects.ts
+
+@dsh-hack H-N-11-host-session-event-typing
+@kind capability-gap
+@env host
+@layer core
+@detect typecheck
+@gap the Cordis `Context` a host plugin receives exports no host session/event map, so subscribing to `session/event` casts `ctx.on` to a hand-written handler signature
+@breaks the hand-written signature keeps compiling through a payload change, so the handler reads a field that no longer exists and misses an aborted turn
+@removal-trigger the host exports its event map on the plugin `Context`, so `ctx.on("session/event", ...)` is typed without a cast
+@proposed typed `session/event` map on the plugin `Context`
+@site packages/dsh-yaml-workflow/src/effects.ts

@@ -1,5 +1,7 @@
 /** CSS styling for the Kanban board using DSH design tokens. */
 import type { Context as ClientContext } from "@deepseek-ai/cordis";
+import { SESSION_ACTIVITY_CSS } from "@lukstei/dsh-util/client/session-activity.ts";
+import { installStyles } from "@lukstei/dsh-util/client/styles.ts";
 
 export const KANBAN_CSS = `
 .dsh-kanban-pane {
@@ -220,6 +222,40 @@ export const KANBAN_CSS = `
 
 .dsh-kanban-search-input::placeholder {
   color: var(--dsw-alias-label-tertiary);
+}
+
+.dsh-kanban-search-roles {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0.5px solid var(--dsw-alias-border-l2, #cbd5e1);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.dsh-kanban-search-role {
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-secondary, #64748b);
+  border: none;
+  padding: 5px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.dsh-kanban-search-role + .dsh-kanban-search-role {
+  border-left: 0.5px solid var(--dsw-alias-border-l2, #cbd5e1);
+}
+
+.dsh-kanban-search-role:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-kanban-search-role.is-active {
+  background: var(--dsw-alias-state-business-primary, #2563eb);
+  color: #fff;
 }
 
 .dsh-kanban-search-status {
@@ -1154,49 +1190,13 @@ export const KANBAN_CSS = `
   height: 1cap;
 }
 
-.dsh-kanban-pane-status .dsh-kanban-badge-dot {
+.dsh-kanban-pane-status .dsh-activity-dot {
   position: absolute;
   inset: 0;
   margin: auto;
 }
 
-.dsh-kanban-badge-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  display: inline-block;
-  flex-shrink: 0;
-  transition: background-color 0.1s ease;
-}
-
-.dsh-kanban-badge-dot.is-active {
-  background: var(--dsw-alias-state-success-primary);
-  animation: dsh-pulse 1.5s infinite;
-}
-
-.dsh-kanban-badge-dot.is-review {
-  background: var(--dsw-alias-state-warn-primary);
-}
-
-.dsh-kanban-badge-dot.is-alert {
-  background: var(--dsw-alias-state-error-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-error-primary) 20%, transparent);
-  animation: dsh-pulse 1.5s infinite;
-}
-
-.dsh-kanban-badge-dot.is-todo {
-  background: var(--dsw-alias-state-idle-primary);
-}
-
-.dsh-kanban-badge-dot.is-done {
-  background: var(--dsw-alias-label-tertiary, #94a3b8);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dsh-kanban-badge-dot:is(.is-active, .is-alert) {
-    animation: none;
-  }
-}
+${SESSION_ACTIVITY_CSS}
 
 .dsh-kanban-badge-alert-pill {
   display: inline-flex;
@@ -1211,14 +1211,8 @@ export const KANBAN_CSS = `
   border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent);
 }
 
-.dsh-kanban-badge-alert-pill .dsh-kanban-badge-dot {
+.dsh-kanban-badge-alert-pill .dsh-activity-dot {
   background: var(--dsw-alias-state-error-primary);
-}
-
-@keyframes dsh-pulse {
-  0% { opacity: 1; }
-  50% { opacity: 0.4; }
-  100% { opacity: 1; }
 }
 
 .dsh-kanban-btn-action {
@@ -1986,12 +1980,5 @@ export function registerKanbanStyles(
 	_ctx: ClientContext,
 	pluginId: string,
 ): () => void {
-	if (typeof document === "undefined") return () => {};
-	const styleEl = document.createElement("style");
-	styleEl.setAttribute("data-plugin", pluginId);
-	styleEl.textContent = KANBAN_CSS;
-	document.head.appendChild(styleEl);
-	return () => {
-		styleEl.remove();
-	};
+	return installStyles(KANBAN_CSS, pluginId);
 }

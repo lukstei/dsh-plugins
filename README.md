@@ -16,7 +16,7 @@ DeepSeek Harness (DSH) is an open-source agent harness with a web client. The st
 1. **Focus.** The [Kanban sidebar](https://lukstei.github.io/dsh-plugins/guide/dsh-client-kanban) lists only running sessions and those waiting for you, instead of every session. The board is there when you want to plan tasks.
 2. **Run in parallel.** Keep the session that needs you in focus and switch from the [Kanban sidebar](https://lukstei.github.io/dsh-plugins/guide/dsh-client-kanban); files and reviews stack on top of it.
 3. **Spot attention requests.** The [tab icon and desktop notifications](https://lukstei.github.io/dsh-plugins/guide/dsh-client-favicon-notify) tell you when an agent stops or waits for approval.
-4. **Review.** Inspect the [branch, commit, or working tree diff](https://lukstei.github.io/dsh-plugins/guide/dsh-client-review-git) without leaving the session and quote lines back to the agent.
+4. **Review.** Inspect the [diff of a commit the agent presents](https://lukstei.github.io/dsh-plugins/guide/dsh-client-review-git) without leaving the session and quote lines back to the agent.
 5. **Hand off or close.** Start a [fresh session with a brief](https://lukstei.github.io/dsh-plugins/guide/dsh-session-handoff) when context fills up, or move the card to Done.
 
 **[Read the user guide with live demos and a gesture cheat sheet →](https://lukstei.github.io/dsh-plugins/)**
@@ -78,8 +78,9 @@ To remove a plugin, run `dsh plugin --profile <web|desktop> remove <package>`. T
 
 These packages work without the Kanban workspace suite. Install any of them with `dsh plugin --profile <profile> add <package>`; each ships a default `cordis.patch.yml`, so it mounts with working defaults. Usage, examples and overrides are in the [user guide](https://lukstei.github.io/dsh-plugins/).
 
+- **[Sidecar card](https://lukstei.github.io/dsh-plugins/guide/dsh-sidecar)** (`@lukstei/dsh-sidecar`): a cheap model keeps a status card per session. Sends nothing until you set its `model`.
 - **[YAML workflows](https://lukstei.github.io/dsh-plugins/guide/dsh-yaml-workflow)** (`@lukstei/dsh-yaml-workflow`): run multi-step prompt routines from YAML with `/wf <file>`, with subagent fan-out, conditionals and approval gates. Includes example review, socratic and writing workflows.
-- **[Scheduled background scripts](https://lukstei.github.io/dsh-plugins/guide/dsh-schedule-script)** (`@lukstei/dsh-schedule-script`): poll a condition on an interval without spending tokens; the agent wakes only when the script returns a prompt. Scripts run with your user permissions.
+- **[Scheduled background scripts](https://lukstei.github.io/dsh-plugins/guide/dsh-schedule-script)** (`@lukstei/dsh-schedule-script`): poll a condition on an interval without spending tokens; the agent wakes only when the script returns a prompt. Scripts run in the same sandbox as the agent's shell.
 - **[Per-session scratch folders](https://lukstei.github.io/dsh-plugins/guide/dsh-scratch-dir)** (`@lukstei/dsh-scratch-dir`): a git-ignored `.agents/scratch/<session-id>` folder for plans, notes and throwaway scripts.
 - **[File and stdout logger](https://lukstei.github.io/dsh-plugins/guide/dsh-log)** (`@lukstei/dsh-log`): route logger output to stdout or files with per-logger levels.
 
@@ -89,11 +90,12 @@ These packages work without the Kanban workspace suite. Install any of them with
 | --- | --- |
 | [`@lukstei/dsh-client-kanban`](packages/dsh-client-kanban/README.md)<br>See only the sessions that need you: running ones and ones waiting for review | • **Optional:** `dsh-client-session-tabs` (the one-session main view + status dot)<br>• **Optional:** `dsh-client-favicon` (review ticks in tab ring)<br>• **Optional:** `dsh-client-notify` (review count in app badge) |
 | [`@lukstei/dsh-client-session-tabs`](packages/dsh-client-session-tabs/README.md)<br>One session at full width, with files, reviews and related sessions stacked on top | |
-| [`@lukstei/dsh-client-review-git`](packages/dsh-client-review-git/README.md)<br>Review git changes without leaving the session | • **Required:** `git` on host<br>• **Optional:** `dsh-client-session-tabs` (toolbar review button + review window) |
+| [`@lukstei/dsh-client-review-git`](packages/dsh-client-review-git/README.md)<br>Review a presented commit without leaving the session | • **Required:** `git` on host<br>• **Required to open a review:** `dsh-client-session-tabs` (review window) |
 | [`@lukstei/dsh-client-notify`](packages/dsh-client-notify/README.md)<br>Get desktop alerts and a chime when an agent stops or asks | • **Optional:** `dsh-client-kanban` (includes review count in badge) |
 | [`@lukstei/dsh-client-favicon`](packages/dsh-client-favicon/README.md)<br>Read agent status from a pinned tab | • **Optional:** `dsh-client-kanban` (orange review ticks) |
 | [`@lukstei/dsh-client-hint-quote`](packages/dsh-client-hint-quote/README.md)<br>Quote a visible sentence into the composer with keyboard hints | |
 | [`@lukstei/dsh-session-handoff`](packages/dsh-session-handoff/README.md)<br>Continue a long session in a fresh one | • **Optional:** `dsh-client-session-tabs` (handoff ring, model picker UI, the new session opens in place; `/handoff` works on host without it) |
+| [`@lukstei/dsh-sidecar`](packages/dsh-sidecar/README.md)<br>See each session's goal, current request and problems at a glance | • **Required:** a model set in its config<br>• **Optional:** `dsh-client-session-tabs` (side panel; otherwise the native Session panel)<br>• **Optional:** `dsh-client-review-git` (opens presented commit diffs)<br>• **Optional:** `dsh-client-kanban` (Turn activity dot lane)<br>• **Optional:** `dsh-session-handoff` (carries timeline across handoffs) |
 | [`@lukstei/dsh-yaml-workflow`](packages/dsh-yaml-workflow/README.md)<br>Rerun a multi-step routine from a YAML file | |
 | [`@lukstei/dsh-schedule-script`](packages/dsh-schedule-script/README.md)<br>Poll something in the background without spending tokens | |
 | [`@lukstei/dsh-scratch-dir`](packages/dsh-scratch-dir/README.md)<br>Give each session a git-ignored folder for notes and scripts | |
@@ -103,7 +105,7 @@ Plugin names link to the technical README (config fields, service contracts). Ea
 
 ## FAQ
 
-Safety notes (unsandboxed scheduled scripts, scratch folders) are in the [user guide FAQ](https://lukstei.github.io/dsh-plugins/guide/faq).
+Safety notes (scheduled scripts, scratch folders) are in the [user guide FAQ](https://lukstei.github.io/dsh-plugins/guide/faq).
 
 ## Development
 

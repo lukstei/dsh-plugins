@@ -6,13 +6,13 @@ Vimium-style keyboard hints for the DSH web client. A hotkey labels the quotable
 
 ## End user guide
 
-Press `F3`, type a label, and the sentence is quoted into the composer. Full guide: <https://lukstei.github.io/dsh-plugins/guide/dsh-client-hint-quote>
+Press `F4`, type a label, and the sentence is quoted into the composer. Full guide: <https://lukstei.github.io/dsh-plugins/guide/dsh-client-hint-quote>
 
 ```sh
 dsh plugin --profile <web|desktop> add @lukstei/dsh-client-hint-quote
 ```
 
-1. Press `F3`.
+1. Press `F4`.
 2. Type the label next to the sentence.
 3. Send your reply with the quote attached.
 
@@ -22,7 +22,7 @@ Client-only plugin, no config. Injects `slots`.
 
 ### Plugin dependencies
 
-Client-side only (`dsh.client`, no host entry). Client `inject`: `slots` (required; the client plugin stays pending without it). Provides the `conversation.input.right` slot. Code import (no mount): `@lukstei/util-review-ui` for the quote chip, the selection hook and the quote target splitting.
+Client-side only (`dsh.client`, no host entry). Client `inject`: `slots` (required; the client plugin stays pending without it). Provides the `conversation.input.right` slot. Code import (no mount): `@lukstei/dsh-util` for the quote chip, the selection hook and the quote target splitting.
 
 ## Understand the implementation
 
@@ -30,8 +30,8 @@ Client-side only (`dsh.client`, no host entry). Client `inject`: `slots` (requir
 - `labels.ts`: prefix-free label generation, seeded shuffle of the pool, labels kept per target key.
 - `colors.ts`: alternating amber/lilac slots, anchored on a target that was already on screen.
 - `keys.ts`: pure key transition and hotkey match.
-- `index.tsx`: a slot component in `conversation.input.right` renders a hidden marker in each composer card and maps it to that session's `inputActions` (the hotkey resolves the focused card, else the only composer with layout; the whole page is scanned, and the visibility check drops hidden or covered text) and shows a Quote button for selections inside a single agent step of the same `[data-conversation-content]` via `useSelectionQuote` from `@lukstei/util-review-ui` (skipping reasoning, controls and `data-text-interaction-source`, where upstream's own popup applies); a capture-phase `keydown` listener runs hint mode with a fixed overlay of badges.
-- Quoting goes through `quoteOf` and `quoteToComposer` from `util-review-ui`, which add path and lines for file views, the path relative to the composer's session folder when inside it (`captureInsertion` → newline → `insertQuote` → `persistDraft`; clipboard fallback copies it as a markdown quote). The caret is refocused with a DOM `focus()` on the card's editable.
+- `index.tsx`: a slot component in `conversation.input.right` renders a hidden marker in each composer card and maps it to that session's `inputActions` (the hotkey resolves the focused card, else the only composer with layout; the whole page is scanned, and the visibility check drops hidden or covered text) and shows a Quote button for selections inside a single agent step of the same `[data-conversation-content]` via `useSelectionQuote` from `@lukstei/dsh-util` (skipping reasoning, controls and `data-text-interaction-source`, where upstream's own popup applies); a capture-phase `keydown` listener runs hint mode with a fixed overlay of badges.
+- Quoting goes through `quoteOf` and `quoteToComposer` from `@lukstei/dsh-util`, which add path and lines for file views, the path relative to the composer's session folder when inside it (`captureInsertion` → newline → `insertQuote` → `persistDraft`; clipboard fallback copies it as a markdown quote). The caret is refocused with a DOM `focus()` on the card's editable.
 
 ## Model Experience
 

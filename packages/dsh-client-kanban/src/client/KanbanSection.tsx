@@ -1,9 +1,10 @@
 import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import type { SessionAlert } from "@lukstei/dsh-util/client/session-activity.ts";
 import { useState } from "react";
 import type { KanbanLane } from "../types.ts";
 import { KanbanCard } from "./KanbanCard.tsx";
-import { isKanbanTransitionAllowed, type KanbanSessionAlert } from "./store.ts";
+import { isKanbanTransitionAllowed } from "./store.ts";
 
 export interface KanbanSectionProps {
 	readonly lane: KanbanLane;
@@ -14,7 +15,7 @@ export interface KanbanSectionProps {
 	readonly selectedSessionId?: SessionId;
 	readonly isPreparing?: boolean;
 	readonly activeDragSourceLane?: KanbanLane;
-	readonly getAlert?: (id: SessionId) => KanbanSessionAlert | undefined;
+	readonly getAlert?: (id: SessionId) => SessionAlert | undefined;
 	readonly onSelect: (id: SessionId) => void;
 	readonly onOpenLink: (ownerId: SessionId, id: SessionId) => void;
 	readonly onDropSession: (

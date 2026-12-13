@@ -1,13 +1,13 @@
 import type { ToolCallBlock } from "@deepseek-ai/dsh-client-ui-chat/client";
 import type { TypertRemoteNamespace } from "@deepseek-ai/dsh-typert-protocol";
-import type { ReviewScope } from "@lukstei/util-review-ui/types";
+import type { PresentedReviewScope } from "@lukstei/dsh-util/types";
 import type {} from "../../lib/typert.remote-client.js";
 
 declare module "@deepseek-ai/dsh-client-ui-slots" {
 	interface SlotFactoryMap {
 		"gitdiff.review": {
 			scope: "session";
-			props: { scope?: ReviewScope };
+			props: { scope?: PresentedReviewScope };
 			inject: { api: TypertRemoteNamespace<"workspaceReview"> };
 		};
 	}

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { executeScript } from "@lukstei/dsh-schedule-script";
+import { bashShell } from "./mocks/shell.ts";
 
 test("the built executor propagates errors and disposes temporary files", async ({
 	mock,
@@ -27,13 +28,12 @@ test("the built executor propagates errors and disposes temporary files", async 
 	);
 
 	const context = { state: {}, sessionId: "dist-regression" };
-	const result = await executeScript(successScript, context);
+	const run = (script) =>
+		executeScript(bashShell(), undefined, script, context, 30000, scratch.path);
+	const result = await run(successScript);
 	assert.deepEqual(result.state, { ok: true });
 	assert.deepEqual(await readdir(executorTmp), []);
 
-	await assert.rejects(
-		() => executeScript(failureScript, context),
-		/scheduled script failed/,
-	);
+	await assert.rejects(() => run(failureScript), /scheduled script failed/);
 	assert.deepEqual(await readdir(executorTmp), []);
 });

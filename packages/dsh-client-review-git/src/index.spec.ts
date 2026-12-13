@@ -18,16 +18,17 @@ test("plain Node imports the published host and Remote entries and activates the
 		import { TYPERT } from "@lukstei/dsh-client-review-git/typert";
 		import remote from "@lukstei/dsh-client-review-git/remote";
 		assert.equal(plugin.name, "dsh-client-git-diff");
-		assert.deepEqual(plugin.inject, ["sessionController", "workingDirectory", "sessions", "sessionPersistence"]);
+		assert.equal(plugin.inject, undefined);
 		const ctx = new Context();
-		for (const name of plugin.inject) ctx.provide(name, {});
 		ctx.provide("tools", { register: () => () => {} });
+		ctx.provide("agents", { turnBoundaryOf: () => ({ lastTurn: 1 }) });
+		ctx.provide("workingDirectory", { ensure: async () => "/repo" });
 		const fiber = ctx.plugin({ apply: plugin.apply });
 		await fiber.await();
 		assert.equal(ctx.workspaceReview.typertRemote.serviceKey, "workspaceReview");
-		assert.deepEqual(remoteMethods(ctx.workspaceReview).map(method => method.method).sort(), ["catalog", "commits", "file", "resolve", "view"]);
-		assert.equal(TYPERT.invocations.length, 5);
-		assert.equal(remote.descriptors.length, 5);
+		assert.deepEqual(remoteMethods(ctx.workspaceReview).map(method => method.method).sort(), ["file", "view"]);
+		assert.equal(TYPERT.invocations.length, 2);
+		assert.equal(remote.descriptors.length, 2);
 		await fiber.dispose();
 		console.log("host load passed");
 	`,

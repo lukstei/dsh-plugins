@@ -840,20 +840,33 @@ describe("dsh-client-notify pending interaction alerts", () => {
 		);
 	});
 
-	it("ignores plan-review and subagents", () => {
+	it("alerts for a subagent's request", () => {
+		setupPlugin();
+		snapshotMap.set("subagent-1" as SessionId, {
+			pendingInteraction: {
+				key: "app-sub",
+				kind: "approval",
+				sessionId: "subagent-1" as SessionId,
+				toolName: "bash",
+			} as unknown as SessionPendingInteraction,
+		});
+
+		for (const l of statusListeners) l();
+
+		expect(showSpy).toHaveBeenCalledWith(
+			"DeepSeek Harness",
+			"Tool approval requested: bash",
+			"alert",
+		);
+	});
+
+	it("ignores plan-review", () => {
 		setupPlugin();
 		snapshotMap.set("session-1" as SessionId, {
 			pendingInteraction: {
 				key: "plan-1",
 				kind: "plan-review",
 				sessionId: "session-1" as SessionId,
-			} as SessionPendingInteraction,
-		});
-		snapshotMap.set("subagent-1" as SessionId, {
-			pendingInteraction: {
-				key: "q-sub",
-				kind: "question",
-				sessionId: "subagent-1" as SessionId,
 			} as SessionPendingInteraction,
 		});
 

@@ -3,6 +3,7 @@ import type {
 	PropsRenderFactories,
 	PropsRuntime,
 } from "@deepseek-ai/dsh-client-ui-slots";
+import { conversationPanePhase } from "@lukstei/dsh-util/hack/conversation-pane-phase";
 import { KanbanMatchJump } from "./KanbanMatchJump.tsx";
 
 // edge case: the preview hides the composer seat holding the Hero Workspace picker; resolving without `adopt` declines any pick.
@@ -34,20 +35,20 @@ export function KanbanSessionPreview({
 	const session = useSession((value) => value);
 	const conversation = useConversation((value) => value);
 	const summaryBlank = useSessions((state) => state.byId[sessionId]?.blank);
-	// smell: phase duplicated from session tabs because ui-conversation is not importable from a platform bundle
-	const active =
-		conversation.activeTargets.size > 0 ||
-		(!session.blank && !session.awaitingFirstTurn) ||
-		session.running;
-	const blank = !active && !session.promptAttempted;
-	const hero = blank && (session.openState === "open" || summaryBlank === true);
-	const settling =
-		blank && session.openState === "loading" && summaryBlank !== true;
+	const { phase, hero } = conversationPanePhase({
+		activeTargets: conversation.activeTargets.size,
+		blank: session.blank,
+		awaitingFirstTurn: session.awaitingFirstTurn,
+		running: session.running,
+		promptAttempted: session.promptAttempted,
+		openState: session.openState,
+		summaryBlank,
+	});
 	const content = renderFactorySlot(
 		"conversation.content",
 		{
 			variant: "embedded",
-			phase: settling ? "settling" : hero ? "hero" : "active",
+			phase,
 			hero,
 			onWorkspaceSelected: declineWorkspacePick,
 		},

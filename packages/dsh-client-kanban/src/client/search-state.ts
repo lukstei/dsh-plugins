@@ -1,11 +1,13 @@
 /** Page-lifetime memory of the board search, so leaving the board and returning keeps it. */
 import type { WorkspaceId } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import type { KanbanSearchRole } from "../search.ts";
 
 export interface KanbanSearchView {
 	readonly query: string;
 	readonly focusedId?: SessionId;
 	readonly workspaceId?: WorkspaceId | "ungrouped";
+	readonly role?: KanbanSearchRole;
 }
 
 const EMPTY_SEARCH_VIEW: KanbanSearchView = { query: "" };
@@ -25,18 +27,21 @@ export class KanbanSearchViewStore {
 
 	set = (next: KanbanSearchView): void => {
 		const query = next.query.trim();
-		// edge case: a cleared search must not resurrect the session it last focused
+		// edge case: a cleared search must not resurrect the session or the role it last used
+		const role = query === "" ? undefined : next.role;
 		const view =
 			query === "" || next.focusedId === undefined
-				? { query: next.query, workspaceId: next.workspaceId }
+				? { query: next.query, workspaceId: next.workspaceId, role }
 				: {
 						query: next.query,
 						focusedId: next.focusedId,
 						workspaceId: next.workspaceId,
+						role,
 					};
-		// edge case: a changed query or workspace is a different result list, so the old pixel offset does not apply
+		// edge case: a changed query, role or workspace is a different result list, so the old pixel offset does not apply
 		if (
 			query !== this.view.query.trim() ||
+			role !== this.view.role ||
 			next.workspaceId !== this.view.workspaceId
 		) {
 			this.resultsScrollTop = 0;

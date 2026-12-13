@@ -3,20 +3,19 @@ import type { InputActions } from "@deepseek-ai/dsh-client-ui-conversation/clien
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type {} from "@deepseek-ai/dsh-client-ui-session/client";
 import type { PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
-import { QuoteButton } from "@lukstei/util-review-ui/client/QuoteButton.tsx";
+import { QuoteButton } from "@lukstei/dsh-util/client/QuoteButton.tsx";
+import { quoteOf, quoteToComposer } from "@lukstei/dsh-util/client/quote.ts";
+import { useSelectionQuote } from "@lukstei/dsh-util/client/useSelectionQuote.ts";
 import {
-	quoteOf,
-	quoteToComposer,
-} from "@lukstei/util-review-ui/client/quote.ts";
-import { useSelectionQuote } from "@lukstei/util-review-ui/client/useSelectionQuote.ts";
+	COMPOSER_CARD_SELECTOR,
+	CONVERSATION_SELECTOR,
+} from "@lukstei/dsh-util/hack/chat-dom";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { alternateSlots } from "./colors.ts";
 import { advance, isHotkey } from "./keys.ts";
 import { labeledTargets } from "./labels.ts";
 import {
 	type Box,
-	CARD,
-	CONVERSATION,
 	collectTargets,
 	type Granularity,
 	type HintTarget,
@@ -58,10 +57,11 @@ function focusComposer(card: Element): void {
 /** The focused composer, else the only composer that currently has layout (single view, maximized pane). */
 function resolveComposer(): Composer | null {
 	const active = document.activeElement;
-	const focused = active === null ? null : active.closest(CARD);
+	const focused =
+		active === null ? null : active.closest(COMPOSER_CARD_SELECTOR);
 	if (focused !== null) return composerOf(focused);
 	const shown = [...document.querySelectorAll(`[${MARKER}]`)]
-		.map((marker) => marker.closest(CARD))
+		.map((marker) => marker.closest(COMPOSER_CARD_SELECTOR))
 		.filter((card): card is Element => card !== null)
 		.filter((card) => card.getClientRects().length > 0);
 	return shown.length === 1 ? composerOf(shown[0]) : null;
@@ -93,7 +93,7 @@ function ComposerCapture({
 			get current() {
 				return ref.current === null
 					? null
-					: ref.current.closest<HTMLElement>(CONVERSATION);
+					: ref.current.closest<HTMLElement>(CONVERSATION_SELECTOR);
 			},
 		}),
 		[],
@@ -121,7 +121,9 @@ function ComposerCapture({
 						);
 						clearFloatingQuote();
 						const card =
-							ref.current === null ? null : ref.current.closest(CARD);
+							ref.current === null
+								? null
+								: ref.current.closest(COMPOSER_CARD_SELECTOR);
 						if (card !== null) focusComposer(card);
 					}}
 				/>

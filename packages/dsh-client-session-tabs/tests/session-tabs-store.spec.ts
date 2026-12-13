@@ -473,6 +473,91 @@ describe("SessionTabsStore", () => {
 	describe("persistence", () => {
 		beforeEach(() => {
 			vi.stubGlobal("localStorage", createMockLocalStorage());
+			vi.stubGlobal("sessionStorage", createMockLocalStorage());
+		});
+
+		it("restores every window stack and file scroll position after a reload", () => {
+			setList({
+				ids: [sid("s1"), sid("s2"), sid("sub")],
+				byId: { s1: {}, s2: {}, sub: {} },
+			});
+			sessionTabsStore.select(sid("s2"));
+			sessionTabsStore.open(sid("s2"), {
+				kind: "slot",
+				slotName: "sessionTabs.test",
+				title: "Review",
+				props: { a: 1 },
+			});
+			sessionTabsStore.select(sid("s1"));
+			sessionTabsStore.open(sid("s1"), {
+				kind: "file",
+				address: "dsh-resource://file/session/s1/a.ts",
+				ownerSessionId: sid("s1"),
+				path: "a.ts",
+			});
+			sessionTabsStore.saveFileScroll(
+				sid("s1"),
+				"dsh-resource://file/session/s1/a.ts",
+				420,
+			);
+			sessionTabsStore.updateFileOverlayContents(
+				sid("s1"),
+				"dsh-resource://file/session/s1/a.ts",
+				"file text",
+			);
+			sessionTabsStore.open(sid("s1"), { kind: "session", target: sid("sub") });
+
+			sessionTabsStore.dispose();
+			retained.clear();
+			sessionTabsStore.hydrate(sessions, new Set());
+
+			const stacks = sessionTabsStore.getSnapshot().overlayStacks;
+			expect(stacks.get(sid("s1"))).toMatchObject([
+				{ kind: "file", path: "a.ts", title: "a.ts", scrollTop: 420 },
+				{ kind: "session", target: "sub" },
+			]);
+			// file text is read again rather than stored
+			expect(stacks.get(sid("s1"))?.[0]).not.toHaveProperty("contents");
+			expect(stacks.get(sid("s2"))).toMatchObject([
+				{ kind: "slot", title: "Review", props: { a: 1 } },
+			]);
+			expect(retained.has(sid("sub"))).toBe(true);
+		});
+
+		it("does not bring back a closed window", () => {
+			setList({ ids: [sid("s1")], byId: { s1: {} } });
+			sessionTabsStore.select(sid("s1"));
+			sessionTabsStore.open(sid("s1"), {
+				kind: "slot",
+				slotName: "sessionTabs.test",
+				title: "Review",
+				props: {},
+			});
+			sessionTabsStore.closeOverlay(sid("s1"));
+			sessionTabsStore.dispose();
+			sessionTabsStore.hydrate(sessions, new Set());
+			expect(sessionTabsStore.getSnapshot().overlayStacks.size).toBe(0);
+		});
+
+		it("skips a saved session window that can no longer be retained", () => {
+			setList({ ids: [sid("s1")], byId: { s1: {} } });
+			sessionTabsStore.select(sid("s1"));
+			sessionTabsStore.open(sid("s1"), {
+				kind: "slot",
+				slotName: "sessionTabs.test",
+				title: "Review",
+				props: {},
+			});
+			sessionTabsStore.open(sid("s1"), { kind: "session", target: sid("sub") });
+			sessionTabsStore.dispose();
+			vi.mocked(sessions.retain).mockImplementationOnce(() => {
+				throw new Error("unknown session");
+			});
+			sessionTabsStore.hydrate(sessions, new Set());
+			expect(
+				sessionTabsStore.getSnapshot().overlayStacks.get(sid("s1")),
+			).toMatchObject([{ kind: "slot" }]);
+			expect(sessionTabsStore.getSnapshot().selectedId).toBe(sid("s1"));
 		});
 
 		it("writes the shown session and native flag", () => {

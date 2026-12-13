@@ -135,7 +135,8 @@ See the [README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-s
 ## Good to know
 
 - The brief summarizes the session log (original goal, every user message, recent replies, the commits you presented) and lists top-level files from each source session's scratch directory. Tool output and reasoning are not included.
-- The commit cards the old session showed (from the Git review plugin) appear again in the new session, so you see which commits already happened.
+- The commit cards the old session showed (from the Git review plugin) appear again in the new session, so you see which commits already happened; the [Sidecar card](/guide/dsh-sidecar) keeps each of those commits at the turn it was presented on.
+- With the [Sidecar card](/guide/dsh-sidecar) plugin installed, the new session starts with the old session's card; the turn that reads the brief does not count as work there.
 - Unsent text, `@` references, and quotes in the source composer move to the new session automatically when you hand off the session you are looking at; a session that is not on screen keeps its draft. File and image attachments cannot be carried over; if your draft had attachments, the new session notes that they were left behind.
 - After 5 idle minutes the bars drop to 70k and 100k, and they are also capped at 60% and 80% of the model's context window.
 - Handoff works from a session with at least one turn; a session without turns returns an error.

@@ -2,6 +2,7 @@ import type { Context } from "@deepseek-ai/cordis";
 import type { ISessions } from "@deepseek-ai/dsh-api-session-controller/client";
 import type {} from "@deepseek-ai/dsh-client-ui-session/client";
 import type {} from "@deepseek-ai/dsh-client-ui-session-status/client";
+import { clientSessionService } from "@lukstei/dsh-util/hack/client-sessions";
 import type {} from "./contract.ts";
 import { renderFaviconBadgeUri } from "./favicon.ts";
 
@@ -12,8 +13,7 @@ export const inject = [
 ] as const;
 
 export function apply(ctx: Context): void {
-	// edge case: shared Context merges host and client session services.
-	const sessions = ctx.sessions as unknown as ISessions;
+	const sessions = clientSessionService<ISessions>(ctx.sessions, ["list"]);
 	const originals = [
 		...document.querySelectorAll<HTMLLinkElement>("link[rel~='icon']"),
 	].map((link) => ({

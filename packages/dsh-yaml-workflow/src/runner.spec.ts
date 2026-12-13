@@ -28,18 +28,21 @@ import {
 	workflowStateDefinition,
 } from "./client/store.ts";
 import { WorkflowTestRunner } from "./e2e/test-runner.ts";
-import { DshWorkflowEffectContext } from "./effects.ts";
+import { DshWorkflowEffectContext, SubagentStepError } from "./effects.ts";
 import {
 	apply,
 	discardWorkflow,
 	executeValidatedWorkflow,
 	executeWorkflow,
+	foldWorkflowState,
 	formatStepPrompt,
 	inject,
 	interpolateTemplate,
+	isWorkflowExecuting,
 	listWorkflows,
 	name,
 	parseInvocationInput,
+	pauseInterruptedRun,
 	resolveWorkflowArgs,
 	resumeWorkflow,
 	validateWorkflowInvocation,
@@ -48,6 +51,7 @@ import {
 	WorkflowArgSchema,
 	type WorkflowPayload,
 	type WorkflowRun,
+	type WorkflowState,
 } from "./index.ts";
 import type {
 	SubagentDispatchResult,
@@ -69,6 +73,54 @@ function parseCmdPayload(event: {
 	} catch {
 		return null;
 	}
+}
+
+/** Two prompt steps, so a resumed run can prove which step it re-entered. */
+const restartDoc: WorkflowDocument = {
+	name: "Restart Flow",
+	args: {},
+	steps: [
+		{ kind: "prompt", name: "First", prompt: "First step" },
+		{ kind: "prompt", name: "Second", prompt: "Second step" },
+	],
+};
+
+/**
+ * Seeds the event log of a run whose driver died with a previous process: valid init plus
+ * a `running` state, with nothing executing in this process.
+ */
+function seedRunningRun(
+	runner: WorkflowTestRunner,
+	doc: WorkflowDocument,
+	state: Partial<WorkflowState> & { readonly stepIndex: number },
+): string {
+	const runId = "restart-run";
+	runner.emit({
+		action: "init",
+		workflow: doc,
+		invocation: { targetPath: "restart.yaml", resolvedArgs: {}, runId },
+		runId,
+	});
+	runner.emit({ action: "state", ...state, status: "running", runId });
+	return runId;
+}
+
+function countStateEvents(
+	events: readonly { readonly type: string; readonly data?: unknown }[],
+): number {
+	return events.filter((event) => parseCmdPayload(event)?.action === "state")
+		.length;
+}
+
+/** Appends one wf-event command/run without the effect context's session stamping. */
+function pushWfEvent(
+	runner: WorkflowTestRunner,
+	payload: Record<string, unknown>,
+): void {
+	runner.events.push({
+		type: "command/run",
+		data: { name: WORKFLOW_EVENT_NAME, args: JSON.stringify(payload) },
+	});
 }
 
 test("resume and discard preserve diagnostics from arbitrary idle failures", async () => {
@@ -219,7 +271,10 @@ test("dsh-workflow-runner metadata and registration", async () => {
 	const registeredTools = new Map<string, unknown>();
 	const mockCtx = createMockRunnerContext({ registered, registeredTools });
 
-	await apply(mockCtx as unknown as Context, { modelShortcuts: {} }); // cast: partial mock Context for unit test
+	await apply(mockCtx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	}); // cast: partial mock Context for unit test
 	const wfCmd = registered.get("wf");
 	assert.ok(wfCmd, "wf command should be registered");
 	assert.equal(wfCmd.name, "wf");
@@ -244,7 +299,10 @@ test("/wf returns error when invoked with invalid workflow path", async () => {
 	const loggedWarns: string[] = [];
 	const mockCtx = createMockRunnerContext({ registered, loggedWarns });
 
-	await apply(mockCtx as unknown as Context, { modelShortcuts: {} });
+	await apply(mockCtx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 	const wfCmd = registered.get("wf");
 	assert.ok(wfCmd);
 
@@ -1574,6 +1632,7 @@ test("DshWorkflowEffectContext runtime integration and service delegation", asyn
 		ctx: mockCtx as unknown as Context,
 		agent: mockAgent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	assert.equal(effects.sessionId, "dsh-sess-42");
@@ -1743,6 +1802,7 @@ test("DshWorkflowEffectContext resolves workflow files from filesystem locations
 			} as unknown as Context,
 			agent: mockAgent as unknown as Agent,
 			modelShortcuts: {},
+			subagentWith: ["agents-md", "skills"],
 		});
 
 		// Direct resolution
@@ -1833,7 +1893,10 @@ test("/wf command clears prompt immediately on valid invocation and executes in 
 	const registered = new Map<string, CommandDefinition>();
 	const mockCtx = createMockRunnerContext({ registered });
 
-	await apply(mockCtx as unknown as Context, { modelShortcuts: {} });
+	await apply(mockCtx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 	const wfCmd = registered.get("wf");
 	assert.ok(wfCmd);
 
@@ -2024,26 +2087,194 @@ steps:
 		/Workflow is not active or has already ended/,
 	);
 
-	// 5. Discard actively running workflow returns error
+	// 5. Discard a run whose driver ended with a previous process
 	runner.emit({
 		action: "state",
 		status: "running",
 		stepIndex: 0,
 		runId: "test-run",
 	});
-	const runningDiscard = await discardWorkflow({ effects: runner });
-	assert.equal(runningDiscard.kind, "error");
+	const interruptedDiscard = await discardWorkflow({ effects: runner });
+	assert.equal(interruptedDiscard.kind, "success");
 	assert.match(
-		runningDiscard.text,
-		/Cannot discard an actively running workflow/,
+		interruptedDiscard.text ?? "",
+		/Workflow discarded at step 1\/2/,
 	);
+	assert.equal(runner.getLatestRun()?.state.status, "aborted");
+});
+
+test("pauseInterruptedRun pauses a run whose driver ended with a previous process", () => {
+	const runner = new WorkflowTestRunner({ sessionId: "restart-pause-sess" });
+	const runId = seedRunningRun(runner, restartDoc, {
+		stepIndex: 1,
+		outputs: { scope: "kept" },
+		waveProgress: { "1": { done: { _: { outputText: "kept review" } } } },
+	});
+
+	assert.ok(pauseInterruptedRun(runner));
+
+	const run = runner.getLatestRun();
+	assert.ok(run);
+	assert.equal(run.invocation.runId, runId);
+	assert.equal(run.state.status, "paused");
+	assert.equal(run.state.pauseReason, "interrupted");
+	assert.equal(run.state.stepIndex, 1);
+	assert.deepEqual(run.state.outputs, { scope: "kept" });
+	assert.equal(
+		run.state.waveProgress?.["1"]?.done?._?.outputText,
+		"kept review",
+	);
+
+	// The pause is already recorded, so a second attach must not append another one.
+	const stateEvents = countStateEvents(runner.events);
+	assert.equal(pauseInterruptedRun(runner), undefined);
+	assert.equal(countStateEvents(runner.events), stateEvents);
+});
+
+test("pauseInterruptedRun leaves an absent or finished run untouched", () => {
+	const empty = new WorkflowTestRunner({ sessionId: "restart-empty-sess" });
+	assert.equal(pauseInterruptedRun(empty), undefined);
+
+	const runner = new WorkflowTestRunner({ sessionId: "restart-done-sess" });
+	const runId = seedRunningRun(runner, restartDoc, { stepIndex: 0 });
+	runner.emit({ action: "state", stepIndex: 2, status: "completed", runId });
+
+	assert.equal(pauseInterruptedRun(runner), undefined);
+	assert.equal(runner.getLatestRun()?.state.status, "completed");
+});
+
+test("pauseInterruptedRun ignores a run recorded by another session", () => {
+	const runner = new WorkflowTestRunner({ sessionId: "restart-fork-child" });
+	const runId = "parent-run";
+	// A seeded child replays its parent's wf-events verbatim, including the parent session id.
+	pushWfEvent(runner, {
+		action: "init",
+		workflow: restartDoc,
+		invocation: { targetPath: "restart.yaml", resolvedArgs: {}, runId },
+		runId,
+		sessionId: "restart-parent",
+	});
+	pushWfEvent(runner, {
+		action: "state",
+		stepIndex: 1,
+		status: "running",
+		runId,
+		sessionId: "restart-parent",
+	});
+
+	const before = runner.events.length;
+	assert.equal(pauseInterruptedRun(runner), undefined);
+	assert.equal(runner.events.length, before);
+
+	// The unfiltered fold still sees the inherited run, as the child's card does today.
+	assert.equal(foldWorkflowState(runner.events)?.state.status, "running");
+	assert.equal(
+		foldWorkflowState(runner.events, undefined, "restart-parent")?.state.status,
+		"running",
+	);
+	assert.equal(
+		foldWorkflowState(runner.events, undefined, "restart-fork-child"),
+		null,
+	);
+});
+
+test("pauseInterruptedRun repairs a run recorded before the payload carried a session id", () => {
+	const runner = new WorkflowTestRunner({ sessionId: "restart-legacy-sess" });
+	const runId = "legacy-run";
+	pushWfEvent(runner, {
+		action: "init",
+		workflow: restartDoc,
+		invocation: { targetPath: "restart.yaml", resolvedArgs: {}, runId },
+		runId,
+	});
+	pushWfEvent(runner, {
+		action: "state",
+		stepIndex: 1,
+		status: "running",
+		runId,
+	});
+
+	assert.ok(pauseInterruptedRun(runner));
+	assert.equal(runner.getLatestRun()?.state.pauseReason, "interrupted");
+});
+
+test("resumeWorkflow retries the current step of a run recorded by another session", async () => {
+	const runner = new WorkflowTestRunner({ sessionId: "restart-fork-resume" });
+	const runId = "parent-run";
+	pushWfEvent(runner, {
+		action: "init",
+		workflow: restartDoc,
+		invocation: { targetPath: "restart.yaml", resolvedArgs: {}, runId },
+		runId,
+		sessionId: "restart-parent",
+	});
+	pushWfEvent(runner, {
+		action: "state",
+		stepIndex: 1,
+		status: "running",
+		runId,
+		sessionId: "restart-parent",
+	});
+
+	const result = await resumeWorkflow({ effects: runner });
+
+	assert.equal(result.kind, "success");
+	assert.equal(result.text, "Completed workflow (2 steps)");
+	// No repair is attributed to this session, but the in-flight step is still retried.
+	assert.equal(
+		runner.events.some((event) => {
+			const payload = parseCmdPayload(event);
+			return (
+				payload?.action === "state" && payload.pauseReason === "interrupted"
+			);
+		}),
+		false,
+	);
+	assert.equal(runner.dispatchedPrompts.length, 1);
+	assert.match(runner.dispatchedPrompts[0].promptText, /Second step/);
+});
+
+test("resumeWorkflow retries the interrupted step of a run whose driver ended", async () => {
+	const runner = new WorkflowTestRunner({ sessionId: "restart-resume-sess" });
+	seedRunningRun(runner, restartDoc, {
+		stepIndex: 1,
+		outputs: { scope: "kept" },
+	});
+
+	const result = await resumeWorkflow({ effects: runner });
+
+	assert.equal(result.kind, "success");
+	assert.equal(result.text, "Completed workflow (2 steps)");
+	// The interrupted step is retried. Resuming past it dispatched nothing at all.
+	assert.equal(runner.dispatchedPrompts.length, 1);
+	const promptText = runner.dispatchedPrompts[0].promptText;
+	assert.match(promptText, /Second step/);
+	assert.match(promptText, /<workflow-resume>/);
+	assert.equal(runner.getLatestRun()?.state.status, "completed");
+	assert.equal(runner.getLatestRun()?.state.outputs?.scope, "kept");
+});
+
+test("isWorkflowExecuting reports the live driver, not the folded run state", async () => {
+	const runner = new WorkflowTestRunner({
+		sessionId: "restart-executing-sess",
+		behavior: { agent: { initiallyBusy: true, resolveBusyAfterMs: 20 } },
+	});
+
+	const pending = resumeWorkflow({ effects: runner });
+	assert.equal(isWorkflowExecuting("restart-executing-sess"), true);
+
+	await pending;
+	assert.equal(isWorkflowExecuting("restart-executing-sess"), false);
 });
 
 test("/wf-abort command executes discardWorkflow through registered handler", async () => {
 	const registered = new Map<string, CommandDefinition>();
 	const mockCtx = createMockRunnerContext({ registered });
 
-	await apply(mockCtx as unknown as Context, { modelShortcuts: {} });
+	await apply(mockCtx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 	const abortCmd = registered.get("wf-abort");
 	assert.ok(abortCmd);
 
@@ -2227,6 +2458,7 @@ test("DshWorkflowEffectContext watchAbort aborts controller with kind 'pause' on
 		ctx: mockCtx as unknown as Context,
 		agent: mockAgent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	const abortCtrl = new AbortController();
@@ -2594,7 +2826,10 @@ test("/wf slash command handler validates missing files while a workflow is runn
 	const registered = new Map<string, CommandDefinition>();
 	const mockCtx = createMockRunnerContext({ registered });
 
-	await apply(mockCtx as unknown as Context, { modelShortcuts: {} });
+	await apply(mockCtx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 	const wfCmd = registered.get("wf");
 	assert.ok(wfCmd);
 
@@ -2748,6 +2983,7 @@ test("DshWorkflowEffectContext listWorkflowFiles reads from local and common dir
 			} as unknown as Context,
 			agent: mockAgent as unknown as Agent,
 			modelShortcuts: {},
+			subagentWith: ["agents-md", "skills"],
 		});
 
 		const localFiles = await effects.listWorkflowFiles("local");
@@ -2763,7 +2999,10 @@ test("/wf-list command returns list of workflows through registered handler", as
 	const registered = new Map<string, CommandDefinition>();
 	const mockCtx = createMockRunnerContext({ registered });
 
-	await apply(mockCtx as unknown as Context, { modelShortcuts: {} });
+	await apply(mockCtx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 	const listCmd = registered.get("wf-list");
 	assert.ok(listCmd);
 	assert.equal(listCmd.name, "wf-list");
@@ -4084,6 +4323,58 @@ test("a subagent that cannot be continued falls back to a fresh dispatch", async
 	const finalRun = runner.getLatestRun();
 	assert.ok(finalRun);
 	assert.equal(finalRun.state.status, "completed");
+});
+
+test("a failed subagent records its derived preset and the retry restores it", async () => {
+	class DerivedPresetRunner extends WorkflowTestRunner {
+		override async dispatchSubagent(
+			effect: Extract<WorkflowEffect, { type: "subagent" }>,
+			signal?: AbortSignal,
+		): Promise<SubagentDispatchResult> {
+			if (effect.resumeChildId === undefined) {
+				throw new SubagentStepError({
+					stopReason: "error",
+					diagnostic: "boom",
+					childId: "child-7",
+					presetId: "base~derived-1",
+					presetBase: "base",
+					presetDropped: ["skills"],
+				});
+			}
+			return super.dispatchSubagent(effect, signal);
+		}
+	}
+
+	const runner = new DerivedPresetRunner({
+		sessionId: "wave-derived-preset",
+	});
+	runner.registerWorkflow(
+		"derived-preset.yaml",
+		`steps:
+  - name: Sub
+    prompt: Do work
+    subagent: true
+    output: result
+  - print: "Result: {{outputs.result}}"`,
+	);
+
+	const first = await executeWorkflow({
+		effects: runner,
+		targetPath: "derived-preset.yaml",
+	});
+	assert.equal(first.kind, "error");
+
+	const resume = await resumeWorkflow({ effects: runner });
+	assert.equal(resume.kind, "success");
+
+	const continuation = runner.dispatchedSubagents.find(
+		(entry) => entry.effect.resumeChildId !== undefined,
+	);
+	assert.ok(continuation);
+	assert.equal(continuation.effect.resumeChildId, "child-7");
+	assert.equal(continuation.effect.resumePresetId, "base~derived-1");
+	assert.equal(continuation.effect.resumePresetBase, "base");
+	assert.deepEqual(continuation.effect.resumePresetDropped, ["skills"]);
 });
 
 test("a continuation failure that is not a resume problem is reported, not retried fresh", async () => {

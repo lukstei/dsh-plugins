@@ -23,7 +23,7 @@ features:
     details: One session at full width, with files, reviews and related sessions stacked on top.
     link: /guide/dsh-client-session-tabs
   - title: Git review
-    details: Review git changes without leaving the session and quote lines back to the agent.
+    details: Review a presented commit without leaving the session and quote lines back to the agent.
     link: /guide/dsh-client-review-git
   - title: Tab icon and notifications
     details: Read agent status from a pinned tab and get alerts when an agent stops or asks.
@@ -31,6 +31,9 @@ features:
   - title: Session handoff
     details: Continue a long session in a fresh one with a brief.
     link: /guide/dsh-session-handoff
+  - title: Sidecar card
+    details: See each session's goal, current request and problems at a glance.
+    link: /guide/dsh-sidecar
   - title: YAML workflows
     details: Rerun a multi-step routine from a YAML file.
     link: /guide/dsh-yaml-workflow

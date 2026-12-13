@@ -11,6 +11,8 @@ import {
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type { ScheduleCatalogEntry } from "@deepseek-ai/dsh-schedule/client";
 import type { SessionProjectionMap } from "@deepseek-ai/dsh-session-projection";
+import { workspaceTitleOf } from "@deepseek-ai/dsh-util-workspace-path";
+import { formatAge } from "@lukstei/dsh-util/time";
 import {
 	type CSSProperties,
 	type RefObject,
@@ -243,19 +245,6 @@ export function formatDuration(durationMs?: number): string {
 	return `${(durationMs / 1000).toFixed(1)}s`;
 }
 
-export function formatRelativeTime(timestamp?: number): string {
-	if (!timestamp) return "Pending first run";
-	const elapsedSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
-	if (elapsedSec < 5) return "just now";
-	if (elapsedSec < 60) return `${elapsedSec}s ago`;
-	const elapsedMin = Math.floor(elapsedSec / 60);
-	if (elapsedMin < 60) return `${elapsedMin}m ago`;
-	const elapsedHours = Math.floor(elapsedMin / 60);
-	if (elapsedHours < 24) return `${elapsedHours}h ago`;
-	const elapsedDays = Math.floor(elapsedHours / 24);
-	return `${elapsedDays}d ago`;
-}
-
 export function formatClockTime(timestamp: number): string {
 	const d = new Date(timestamp);
 	return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -286,7 +275,7 @@ export function ScheduleScriptPopoverCard({
 	const isCompleted = statusKey === "active";
 
 	const scriptName = summary.scriptPath
-		? (summary.scriptPath.split("/").pop() ?? "script.ts")
+		? workspaceTitleOf(summary.scriptPath) || "script.ts"
 		: "Background Script";
 
 	return (
@@ -334,12 +323,14 @@ export function ScheduleScriptPopoverCard({
 					<span
 						className="dsh-schedule-detail-value"
 						title={
-							summary.lastRunAt
+							summary.lastRunAt !== undefined
 								? new Date(summary.lastRunAt).toLocaleString()
 								: undefined
 						}
 					>
-						{formatRelativeTime(summary.lastRunAt)}
+						{summary.lastRunAt !== undefined
+							? formatAge(summary.lastRunAt)
+							: "Pending first run"}
 					</span>
 				</div>
 				{isWarning && summary.lastError?.message && (
@@ -458,7 +449,7 @@ export function ScheduleScriptPromptButton(props: ScheduleScriptPromptProps) {
 	const statusText = effective.badgeText;
 
 	const scriptName = summary.scriptPath
-		? (summary.scriptPath.split("/").pop() ?? "script.ts")
+		? workspaceTitleOf(summary.scriptPath) || "script.ts"
 		: "Background Script";
 
 	const fullTooltip = `Schedule: ${scriptName} (${statusText} · ${summary.totalRuns} runs)`;

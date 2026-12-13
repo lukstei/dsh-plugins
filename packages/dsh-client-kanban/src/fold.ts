@@ -3,6 +3,7 @@ import type {
 	SessionEventMap,
 	SessionHeader,
 } from "@deepseek-ai/dsh-session/types";
+import { parseJson } from "@lukstei/dsh-util/json";
 import {
 	type KanbanRecord,
 	type KanbanState,
@@ -52,13 +53,8 @@ export function foldKanbanEvent(
 				initialized: true,
 			};
 		}
-		let input: unknown;
-		try {
-			input = JSON.parse(data.args);
-		} catch (error) {
-			if (!(error instanceof SyntaxError)) throw error;
-			return state;
-		}
+		const input = parseJson(data.args);
+		if (input === undefined) return state;
 		const parsed = kanbanPayloadSchema.safeParse(input);
 		if (!parsed.success) return state;
 		const payload = parsed.data;

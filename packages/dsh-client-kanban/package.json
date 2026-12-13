@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-client-kanban",
-	"version": "0.2.3-alpha.4.1",
+	"version": "0.2.3-alpha.4.2",
 	"description": "Multi-session vertical Kanban board plugin for DeepSeek Harness with native host persistence",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -11,7 +11,10 @@
 			"default": "./dist/index.js"
 		},
 		"./client": "./dist/client.js",
-		"./package.json": "./package.json"
+		"./package.json": "./package.json",
+		"./client-contract": {
+			"types": "./src/client/contract.ts"
+		}
 	},
 	"files": [
 		"src",
@@ -111,7 +114,7 @@
 		"vitest": "catalog:"
 	},
 	"dependencies": {
-		"@lukstei/util-review-ui": "workspace:*",
+		"@lukstei/dsh-util": "workspace:*",
 		"zod": "catalog:"
 	},
 	"peerDependencies": {

@@ -37,6 +37,60 @@ describe("registerSessionTabsStyles", () => {
 		);
 	});
 
+	it("tints the short session id as secondary text", () => {
+		const id = ruleBody("\\.dsh-tabs-session-id");
+		expect(id).toContain("color: var(--dsw-alias-label-caption)");
+		// digits keep the toolbar from shifting when the id changes
+		expect(id).toContain("font-variant-numeric: tabular-nums");
+		expect(id).toContain("flex: none");
+		// out of the layout until the title is hovered, so the idle title keeps its room
+		expect(id).toContain("display: none");
+		// a smaller size lifts the id's baseline above the title's, so it inherits the title's type
+		expect(id).not.toContain("font-size");
+		expect(SESSION_TABS_CSS).toContain(
+			".dsh-tabs-crumb-seg:last-child:hover .dsh-tabs-session-id",
+		);
+		expect(SESSION_TABS_CSS).toContain(
+			".dsh-tabs-crumb-seg:last-child:focus-within .dsh-tabs-session-id",
+		);
+		expect(SESSION_TABS_CSS).toContain("display: inline-flex");
+
+		// the copy glyph is laid out from the start, so revealing it never resizes the title
+		expect(ruleBody("\\.dsh-tabs-copy-icon")).toContain("opacity: 0");
+		expect(ruleBody("\\.dsh-tabs-copy-text")).toContain(
+			"text-overflow: ellipsis",
+		);
+		expect(SESSION_TABS_CSS).toContain(
+			".dsh-tabs-copy:hover .dsh-tabs-copy-icon",
+		);
+		expect(SESSION_TABS_CSS).toContain(
+			'.dsh-tabs-copy[data-copied="true"] .dsh-tabs-copy-icon',
+		);
+	});
+
+	it("paints the review card's hover surface behind a copy control", () => {
+		const copy = ruleBody("\\.dsh-tabs-copy");
+		// the idle control stays flat; only the hovered or focused one gets a surface
+		expect(copy).toContain("background: none");
+		expect(copy).toContain("border-radius: var(--dsw-radius-xs, 4px)");
+		expect(copy).toContain("transition: background-color 100ms ease");
+		// the padding is cancelled by the margin, so the surface grows around the text instead of
+		// moving it (and the change cannot be caught by a layout assertion elsewhere)
+		expect(copy).toContain("padding: 1px 4px");
+		expect(copy).toContain("margin-inline: -4px");
+
+		expect(ruleBody("\\.dsh-tabs-copy:hover")).toContain(
+			"background: var(--dsw-alias-interactive-bg-hover)",
+		);
+		// keyboard focus gets the same surface; the title has no other focus indication
+		expect(ruleBody("\\.dsh-tabs-copy:focus-visible")).toContain(
+			"background: var(--dsw-alias-interactive-bg-hover)",
+		);
+
+		// the id rides inside the title's row and must not inherit the title's negative margin
+		expect(ruleBody("\\.dsh-tabs-session-id")).toContain("margin-inline: 0");
+	});
+
 	it("highlights the title bar of every window that holds another session", () => {
 		const overlayTab = ruleBody("\\.dsh-tabs-overlay-tab");
 		expect(overlayTab).toContain("position: relative");
@@ -189,6 +243,39 @@ describe("registerSessionTabsStyles", () => {
 		for (const body of ruleBodiesWhere("dsh-tabs-crumb-seg")) {
 			expect(body).not.toMatch(/margin-inline(?:-start|-end)?:\s*-/);
 		}
+
+		// the pull-back sits on the button's own box instead: the segment keeps 8px before its
+		// first child and 4px after it, which read uneven around a narrow glyph
+		expect(
+			ruleBody("\\.dsh-tabs-crumbs \\.dsh-tabs-icon-btn\\.dsh-pin"),
+		).toContain("margin-inline-start: -4px");
+	});
+
+	it("centres the breadcrumb separator's ink on the crumb line", () => {
+		// A '/' paints from ascender to descender, so its ink sits below the line box's centre
+		// even though the box is flex-centred; the lift is the one documented offset in the row.
+		const sep = ruleBody("\\.dsh-tabs-crumb-sep");
+		expect(sep).toContain("transform: translateY(-0.075em)");
+		// em, not px: the separator inherits the content font size, so the ink offset scales
+		expect(sep).not.toMatch(/translateY\(-\d+px\)/);
+		expect(sep).not.toMatch(/(?:^|[;\s])top:/);
+	});
+
+	it("puts both header rows' last control on one right edge", () => {
+		// The toolbar's actions are 28px host buttons (14px glyph, 19px inside the row). The
+		// window rows used 8px padding and 24px controls, so their ✕ hung 4px further right.
+		expect(ruleBody("\\.dsh-tabs-toolbar-row")).toContain(
+			"padding-inline: 12px",
+		);
+		expect(ruleBody("\\.dsh-tabs-overlay-tab")).toContain("padding: 0 12px");
+
+		const controls = ruleBody(
+			"\\.dsh-tabs-overlay-close,\\s*\\.dsh-tabs-overlay-icon-btn",
+		);
+		expect(controls).toContain("width: 28px");
+		expect(controls).toContain("height: 28px");
+		const mode = ruleBody("\\.dsh-tabs-overlay-mode");
+		expect(mode).toContain("height: 28px");
 	});
 
 	it("pins the session pills against the host Button's own declarations", () => {

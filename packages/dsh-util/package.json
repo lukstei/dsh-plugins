@@ -1,0 +1,112 @@
+{
+	"name": "@lukstei/dsh-util",
+	"version": "0.2.3-alpha.4.2",
+	"type": "module",
+	"exports": {
+		".": "./src/types.ts",
+		"./types": "./src/types.ts",
+		"./review": "./src/review.ts",
+		"./session-link": "./src/session-link.ts",
+		"./json": "./src/json.ts",
+		"./scratch": "./src/scratch.ts",
+		"./folds": "./src/folds.ts",
+		"./hack/*": "./src/hack/*.ts",
+		"./model-route": "./src/model-route.ts",
+		"./time": "./src/time.ts",
+		"./client/*": "./src/client/*",
+		"./paths": "./src/paths.ts",
+		"./shell": "./src/shell.ts",
+		"./sidecar/*": "./src/sidecar/*"
+	},
+	"scripts": {
+		"check": "biome check --reporter=concise .",
+		"hacks": "node scripts/upstream-hacks.ts",
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run --reporter=minimal",
+		"test:coverage": "vitest run --coverage --reporter=minimal",
+		"verify": "pnpm --silent run check && pnpm --silent run typecheck && pnpm --silent run test:coverage"
+	},
+	"dependencies": {
+		"@deepseek-ai/dsh-typert-protocol": "catalog:",
+		"lightningcss": "catalog:",
+		"zod": "catalog:"
+	},
+	"devDependencies": {
+		"@deepseek-ai/dsh-agent": "catalog:",
+		"@deepseek-ai/dsh-client-ui-conversation": "catalog:",
+		"@deepseek-ai/dsh-client-ui-primitives": "catalog:",
+		"@deepseek-ai/dsh-commands": "catalog:",
+		"@deepseek-ai/dsh-llm": "catalog:",
+		"@deepseek-ai/dsh-session": "catalog:",
+		"@deepseek-ai/dsh-session-projection": "catalog:",
+		"@deepseek-ai/dsh-session-query": "catalog:",
+		"@deepseek-ai/dsh-util-workspace-path": "catalog:",
+		"@types/node": "catalog:",
+		"@types/react": "catalog:",
+		"@types/react-dom": "catalog:",
+		"@vitest/coverage-v8": "catalog:",
+		"happy-dom": "catalog:",
+		"react": "catalog:",
+		"react-dom": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
+	},
+	"peerDependencies": {
+		"@deepseek-ai/dsh-agent": "*",
+		"@deepseek-ai/dsh-client-ui-conversation": "*",
+		"@deepseek-ai/dsh-client-ui-primitives": "*",
+		"@deepseek-ai/dsh-commands": "*",
+		"@deepseek-ai/dsh-llm": "*",
+		"@deepseek-ai/dsh-session": "*",
+		"@deepseek-ai/dsh-session-projection": "*",
+		"@deepseek-ai/dsh-session-query": "*",
+		"@deepseek-ai/dsh-util-workspace-path": "*",
+		"react": "*",
+		"react-dom": "*"
+	},
+	"peerDependenciesMeta": {
+		"@deepseek-ai/dsh-agent": {
+			"optional": true
+		},
+		"@deepseek-ai/dsh-client-ui-conversation": {
+			"optional": true
+		},
+		"@deepseek-ai/dsh-client-ui-primitives": {
+			"optional": true
+		},
+		"@deepseek-ai/dsh-util-workspace-path": {
+			"optional": true
+		},
+		"react": {
+			"optional": true
+		},
+		"react-dom": {
+			"optional": true
+		}
+	},
+	"description": "Shared pure contracts and review UI components for DSH plugins",
+	"files": [
+		"src",
+		"scripts",
+		"README.md",
+		"!src/**/*.spec.*",
+		"!scripts/**/*.spec.*",
+		"!src/**/*.test.*",
+		"!src/**/*.stories.*",
+		"!src/**/stories",
+		"!src/**/*.e2e.*",
+		"!src/**/__snapshots__",
+		"!src/**/fixtures",
+		"!src/hack/non-source.hacks.txt",
+		"!scripts/upstream-hacks.ts"
+	],
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/lukstei/dsh-plugins.git",
+		"directory": "packages/dsh-util"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}

@@ -1,6 +1,7 @@
 /**
  * Purpose: Toolbar entry listing the shown session's child subagents: a count
- * pill whose menu opens one of them beside the session.
+ * pill whose menu opens one of them beside the session. A subagent waiting for
+ * the user, itself or through a nested one, turns its row and the pill red.
  * Contract:
  * - Inputs: the shown session, the standard Session hooks, and the subagent
  *   status slot.
@@ -19,6 +20,11 @@ import type {
 	PropsRuntime,
 } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import { sessionAlertOf } from "@lukstei/dsh-util/client/session-activity.ts";
+import {
+	isSubagent,
+	subagentChain,
+} from "@lukstei/dsh-util/hack/subagent-hierarchy";
 import { useState } from "react";
 import { sessionTabsStore } from "./session-tabs-store.ts";
 
@@ -26,9 +32,7 @@ const isChildSubagent = (
 	item: SessionSummary | undefined,
 	parentId: SessionId,
 ): item is SessionSummary =>
-	item !== undefined &&
-	item.origin === "subagent" &&
-	item.parentId === parentId;
+	item !== undefined && isSubagent(item) && item.parentId === parentId;
 
 /** Live status overrides the summary's `running` flag. */
 const isSubagentRunning = (
@@ -40,6 +44,23 @@ const isSubagentRunning = (
 		? status.running
 		: item.running;
 };
+
+/** The direct children of `parentId` that lead to one of the `askingIds`. */
+const childrenLeadingTo = (
+	byId: Readonly<Record<SessionId, SessionSummary>>,
+	parentId: SessionId,
+	askingIds: readonly SessionId[],
+): SessionId[] =>
+	askingIds.flatMap((id) => {
+		const direct = subagentChain(byId, id).find(
+			(childId) =>
+				isSubagent(byId[childId]) && byId[childId]?.parentId === parentId,
+		);
+		return direct === undefined ? [] : [direct];
+	});
+
+const isIdsEqual = (a: readonly SessionId[], b: readonly SessionId[]) =>
+	a.length === b.length && a.every((id, i) => id === b[i]);
 
 const isSubagentsEqual = (
 	a: readonly SessionSummary[],
@@ -70,6 +91,16 @@ export function SessionSubagentPill({
 				isChildSubagent(item, sessionId),
 			),
 		isSubagentsEqual,
+	);
+	// the shared alert rule keeps this dot in step with the session's own status dot
+	const askingIds = [...statuses]
+		.filter(([, status]) => sessionAlertOf(status) !== undefined)
+		.map(([id]) => id);
+	const alerting = new Set(
+		useSessions(
+			(s) => childrenLeadingTo(s.byId, sessionId, askingIds),
+			isIdsEqual,
+		),
 	);
 	const runningSubagents = subagents.filter((item) =>
 		isSubagentRunning(item, statuses),
@@ -119,7 +150,11 @@ export function SessionSubagentPill({
 				return {
 					id: item.id,
 					icon: renderSlot("sessionTabs.subagent.status", {
-						state: running ? "active" : "review",
+						state: alerting.has(item.id)
+							? "alert"
+							: running
+								? "active"
+								: "review",
 					}),
 					label: (
 						<span className="dsh-tabs-subagent-menu-item">
@@ -130,7 +165,11 @@ export function SessionSubagentPill({
 								{item.displayTitle || "Untitled Subagent"}
 							</span>
 							<span className="dsh-tabs-subagent-menu-status">
-								{running ? "Running" : "Finished"}
+								{alerting.has(item.id)
+									? "Needs you"
+									: running
+										? "Running"
+										: "Finished"}
 							</span>
 						</span>
 					),
@@ -150,7 +189,12 @@ export function SessionSubagentPill({
 					}}
 				>
 					{renderSlot("sessionTabs.subagent.status", {
-						state: hasRunningSubagents ? "active" : "review",
+						state:
+							alerting.size > 0
+								? "alert"
+								: hasRunningSubagents
+									? "active"
+									: "review",
 					})}
 					<span className="dsh-tabs-subagent-text">{pillLabel}</span>
 					<IconChevronDownOutlineRegular size={12} />

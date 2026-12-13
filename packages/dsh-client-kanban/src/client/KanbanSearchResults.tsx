@@ -1,15 +1,12 @@
 import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
+import { formatAge } from "@lukstei/dsh-util/time";
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { findPhrase } from "../phrase.ts";
 import type { KanbanLane } from "../types.ts";
 import { KanbanLoading } from "./KanbanLoading.tsx";
-import { KanbanStatusDot } from "./KanbanStatusDot.tsx";
-import {
-	formatRelativeTime,
-	getKanbanSessionTitle,
-	getSessionTurnStart,
-} from "./store.ts";
+import { getKanbanSessionTitle, getSessionTurnStart } from "./store.ts";
 
 export interface KanbanSearchHit {
 	readonly session: SessionSummary;
@@ -41,7 +38,7 @@ const LANE_LABELS: Record<KanbanLane, string> = {
 };
 
 const MATCH_ROLE_LABELS: Record<KanbanSearchEventMatch["type"], string> = {
-	"user/message": "You",
+	"user/message": "User",
 	"assistant/message": "Assistant",
 };
 
@@ -208,7 +205,7 @@ export function KanbanSearchResults({
 											{MATCH_ROLE_LABELS[match.type]}
 										</span>
 										<span className="dsh-kanban-preview-match-time">
-											{formatRelativeTime(match.time)}
+											{formatAge(match.time)}
 										</span>
 									</span>
 									<span className="dsh-kanban-preview-match-snippet">
@@ -267,9 +264,9 @@ export function KanbanSearchResults({
 										{getKanbanSessionTitle(session)}
 									</span>
 									<span className="dsh-kanban-result-meta">
-										<KanbanStatusDot state={lane} />
+										<SessionActivityDot state={lane} />
 										{LANE_LABELS[lane]} ·{" "}
-										{formatRelativeTime(getSessionTurnStart(session))}
+										{formatAge(getSessionTurnStart(session))}
 									</span>
 								</span>
 								{!(session.id === focusedId && showsMatches) && (
@@ -291,12 +288,10 @@ export function KanbanSearchResults({
 								{getKanbanSessionTitle(focused.session)}
 							</span>
 							<span className="dsh-kanban-preview-meta">
-								<KanbanStatusDot state={focused.lane} />
+								<SessionActivityDot state={focused.lane} />
 								<span>{LANE_LABELS[focused.lane]}</span>
 								<span aria-hidden="true">·</span>
-								<span>
-									{formatRelativeTime(getSessionTurnStart(focused.session))}
-								</span>
+								<span>{formatAge(getSessionTurnStart(focused.session))}</span>
 							</span>
 						</div>
 						<button

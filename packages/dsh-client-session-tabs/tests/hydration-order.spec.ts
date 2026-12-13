@@ -109,6 +109,9 @@ function createHarness(options?: {
 	const ctx = new Context();
 
 	ctx.provide("slots", {
+		entriesOfSlot: () => [],
+		getVersion: () => 0,
+		subscribe: () => () => {},
 		registerFactory: () => () => {},
 		inject: (_key: string, callback: () => void) => {
 			callback();

@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-session-handoff",
-	"version": "0.2.3-alpha.4.1",
+	"version": "0.2.3-alpha.4.2",
 	"description": "Session handoff brief command for DSH",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -54,7 +54,7 @@
 	},
 	"dependencies": {
 		"@lukstei/dsh-scratch-dir": "workspace:*",
-		"@lukstei/util-review-ui": "workspace:*"
+		"@lukstei/dsh-util": "workspace:*"
 	},
 	"peerDependencies": {
 		"@deepseek-ai/cordis": "*",

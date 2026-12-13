@@ -6,10 +6,12 @@ import { Context } from "@deepseek-ai/cordis";
 import { type Agent, agentEvents } from "@deepseek-ai/dsh-agent";
 import type { Session, SessionEvent } from "@deepseek-ai/dsh-session";
 import type { ProjectionHandle } from "@deepseek-ai/dsh-session-projection";
+import type { ShellExecSpec } from "@deepseek-ai/dsh-shell";
 import ToolsService, { type ToolRunContext } from "@deepseek-ai/dsh-tools";
 import { NativeToolRegistry, ToolStep } from "@deepseek-ai/dsh-tools/pipeline";
 import { test } from "vitest";
 import { z } from "zod";
+import { bashShell, provideShell } from "../test/mocks/shell.ts";
 import { formatDuration, shouldRenderPill } from "./client.tsx";
 import {
 	apply,
@@ -79,9 +81,11 @@ async function setupMockServices(
 		}>;
 		onScheduleEdit?: (req: ScheduleEditRequest) => unknown;
 		workingDirectoryGet?: (session: Session) => string;
+		shellSpecs?: ShellExecSpec[];
 	},
 ): Promise<Map<string, Agent>> {
 	ctx.skills = { register: () => () => {} };
+	provideShell(ctx, overrides?.shellSpecs);
 	ctx.provide("workingDirectory", {
 		get: (session: Session) =>
 			overrides?.workingDirectoryGet
@@ -220,6 +224,28 @@ test.for([true, false])(
 	},
 );
 
+test("foldScheduleScriptEvent records the skill tool call by its event arguments", () => {
+	const initial = initialScheduleScriptSummary();
+	const skillCall = (name: string) =>
+		({
+			type: "tool/call",
+			data: {
+				callId: "c1",
+				name: "skill",
+				arguments: JSON.stringify({ name }),
+			},
+		}) as unknown as SessionEvent;
+
+	assert.equal(
+		foldScheduleScriptEvent(initial, skillCall("schedule-script")).skillInvoked,
+		true,
+	);
+	assert.equal(
+		foldScheduleScriptEvent(initial, skillCall("other")).skillInvoked,
+		false,
+	);
+});
+
 test("executeScript executes a TypeScript script in a subprocess and passes state", async ({
 	onTestFinished,
 }) => {
@@ -244,6 +270,8 @@ export async function main(ctx) {
 	);
 
 	const res1 = await executeScript(
+		bashShell(),
+		undefined,
 		scriptPath,
 		{
 			state: null,
@@ -259,6 +287,8 @@ export async function main(ctx) {
 
 	// Second iteration passing state from res1
 	const res2 = await executeScript(
+		bashShell(),
+		undefined,
 		scriptPath,
 		{
 			state: res1.state,
@@ -269,6 +299,71 @@ export async function main(ctx) {
 	);
 
 	assert.deepEqual(res2.state, { count: 2 });
+});
+
+test("executeScript runs the runner through the shell with the sandbox policy", async ({
+	onTestFinished,
+}) => {
+	// edge case: spaces and quotes in the path must survive the shell.
+	const dir = await mkdtemp(path.join(tmpdir(), "schedule script's-"));
+	onTestFinished(async () => {
+		await rm(dir, { recursive: true, force: true });
+	});
+	const scriptPath = path.join(dir, "it's $HOME.ts");
+	await writeFile(
+		scriptPath,
+		"export const main = () => ({ state: { ok: true } });",
+		"utf8",
+	);
+	const specs: ShellExecSpec[] = [];
+	const policy = { mode: "read-only", workspaceRoot: dir } as const;
+
+	const result = await executeScript(
+		bashShell(specs),
+		policy,
+		scriptPath,
+		{ state: null, sessionId: "test-sess" },
+		5000,
+		dir,
+	);
+
+	assert.deepEqual(result.state, { ok: true });
+	assert.equal(specs.length, 1);
+	assert.deepEqual(specs[0].sandboxPolicy, policy);
+	assert.equal(specs[0].workdir, dir);
+	assert.equal(specs[0].timeoutMs, 5000);
+});
+
+test("executeScript reports stderr when the runner writes no result", async ({
+	onTestFinished,
+}) => {
+	const dir = await mkdtemp(path.join(tmpdir(), "schedule-script-denied-"));
+	onTestFinished(async () => {
+		await rm(dir, { recursive: true, force: true });
+	});
+	const scriptPath = path.join(dir, "exits.ts");
+	await writeFile(
+		scriptPath,
+		`
+export function main() {
+  console.error("Operation not permitted");
+  process.exit(7);
+}
+`,
+		"utf8",
+	);
+
+	await assert.rejects(
+		executeScript(
+			bashShell(),
+			undefined,
+			scriptPath,
+			{ state: null, sessionId: "test-sess" },
+			5000,
+			dir,
+		),
+		/exit code 7.*Operation not permitted/s,
+	);
 });
 
 test("executeScript catches errors thrown inside user script", async ({
@@ -293,6 +388,8 @@ export function main() {
 	await assert.rejects(
 		async () => {
 			await executeScript(
+				bashShell(),
+				undefined,
 				scriptPath,
 				{
 					state: null,
@@ -329,6 +426,8 @@ export async function main() {
 
 	await assert.rejects(async () => {
 		await executeScript(
+			bashShell(),
+			undefined,
 			scriptPath,
 			{
 				state: null,
@@ -480,7 +579,9 @@ export function main() {
 		session: mockSession,
 	} as unknown as Agent;
 
+	const shellSpecs: ShellExecSpec[] = [];
 	await setupMockServices(ctx, {
+		shellSpecs,
 		scheduleList: [
 			{
 				id: "sch-test",
@@ -520,6 +621,10 @@ export function main() {
 	assert.equal(nextCalled, true);
 	assert.deepEqual(result, { kind: "enter", messages: [] });
 	assert.match(messages[0].content[0].text, /Detected 3 pending notifications/);
+	assert.deepEqual(shellSpecs[0].sandboxPolicy, {
+		mode: "workspace-write",
+		workspaceRoot: dir,
+	});
 });
 
 test("agent/pre-step stops on critical unhandled errors without LLM prompt", async ({
@@ -632,6 +737,7 @@ export function main(ctx) {
 
 	const ctx = new Context();
 	await mountTools(ctx);
+	provideShell(ctx);
 
 	ctx.provide("skills", { register: () => () => {} });
 	ctx.provide("workingDirectory", {
@@ -1466,6 +1572,8 @@ export function main() {
 	);
 
 	const res = await executeScript(
+		bashShell(),
+		undefined,
 		scriptPath,
 		{ state: null, sessionId: "test-omitted" },
 		5000,
@@ -1637,6 +1745,7 @@ test.for(["same", "different"])(
 			edit: async () => {},
 		};
 		ctx.skills = { register: () => () => {} };
+		provideShell(ctx);
 		ctx.provide("workingDirectory", {
 			get: (session: Session) => session.header.cwd,
 		});
@@ -1785,6 +1894,8 @@ export async function main() {
 	await assert.rejects(
 		async () => {
 			await executeScript(
+				bashShell(),
+				undefined,
 				scriptPath,
 				{ state: null, sessionId: "test-abort" },
 				5000,
@@ -1849,6 +1960,8 @@ export function main() {
 	await assert.rejects(
 		async () => {
 			await executeScript(
+				bashShell(),
+				undefined,
 				scriptPath,
 				{ state: null, sessionId: "test-stack" },
 				5000,
@@ -2022,6 +2135,7 @@ export function main(ctx) {
 		edit: async () => {},
 	};
 	ctx.skills = { register: () => () => {} };
+	provideShell(ctx);
 	ctx.provide("workingDirectory", {
 		get: (session: Session) => session.header.cwd,
 	});
@@ -2340,7 +2454,14 @@ test.for([
 	const script = path.join(dir.path, "result.ts");
 	await writeFile(script, `export function main() { return ${expression}; }`);
 	await assert.rejects(
-		executeScript(script, { state: {}, sessionId: "result" }, 5000, dir.path),
+		executeScript(
+			bashShell(),
+			undefined,
+			script,
+			{ state: {}, sessionId: "result" },
+			5000,
+			dir.path,
+		),
 		/Invalid script result/i,
 	);
 });
@@ -2360,6 +2481,8 @@ test("runner preserves reserved state keys and explicit null state", async () =>
 	]) {
 		assert.deepEqual(
 			await executeScript(
+				bashShell(),
+				undefined,
 				script,
 				{ state, sessionId: "result" },
 				5000,

@@ -9,6 +9,7 @@ import type {} from "@deepseek-ai/dsh-client-ui-model-selection/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type {} from "@lukstei/dsh-client-session-tabs/client-contract";
+import { clientSessionService } from "@lukstei/dsh-util/hack/client-sessions";
 import type {} from "@zaimokuza/dsh-acp-adapter/remote";
 import { launchedSessionId } from "../launch.ts";
 import { CONFIG_GLOBAL, type LimitsConfig } from "../limits.ts";
@@ -60,9 +61,11 @@ function extractCarryoverDraft(state: InputState): CarryoverDraft | undefined {
  * the session of the pane underneath.
  */
 export function apply(ctx: Context): void {
-	// Shared Context merges the Host SessionStore with the Client ISessions, so the
-	// client object layer is named explicitly.
-	const sessions = ctx.sessions as unknown as ISessions;
+	const sessions = clientSessionService<ISessions>(ctx.sessions, [
+		"using",
+		"retain",
+		"list",
+	]);
 	const off = new Map<SessionId, () => void>();
 	/** One reference per running `/handoff`, by command id, so switching sessions cannot drop its result. */
 	const running = new Map<string, SessionReference>();

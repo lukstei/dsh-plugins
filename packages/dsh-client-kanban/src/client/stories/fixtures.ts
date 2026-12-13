@@ -5,8 +5,8 @@ import type {
 } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type { ObservableSnapshot } from "@deepseek-ai/dsh-client-store";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import type { SessionAlert } from "@lukstei/dsh-util/client/session-activity.ts";
 import type { KanbanLane, KanbanRecord } from "../../types.ts";
-import type { KanbanSessionAlert } from "../store.ts";
 
 export function createMockObservable<T>(value: T): ObservableSnapshot<T> {
 	return {
@@ -53,7 +53,7 @@ export function createMockSession(
 	};
 }
 
-export function createMockAlert(kind: KanbanSessionAlert): KanbanSessionAlert {
+export function createMockAlert(kind: SessionAlert): SessionAlert {
 	return kind;
 }
 

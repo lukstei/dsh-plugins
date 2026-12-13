@@ -1,13 +1,11 @@
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import type { ShellExecRequest, ShellExecutor } from "@deepseek-ai/dsh-shell";
+import { quoteShellScript } from "@lukstei/dsh-util/shell";
 import type { ScriptContext, ScriptResult } from "./types.ts";
-
-const execFileAsync = promisify(execFile);
 
 function resolveRunnerCliPath(): string {
 	const direct = fileURLToPath(new URL("./runner-cli.ts", import.meta.url));
@@ -44,13 +42,20 @@ async function readRunnerOutput(
 	}
 }
 
+/**
+ * Runs the script through `ctx.shell`, the executor behind the agent's bash tool, so a
+ * scheduled script gets the same sandbox as a command the agent types.
+ */
 export async function executeScript(
+	shell: ShellExecutor,
+	sandboxPolicy: ShellExecRequest["sandboxPolicy"],
 	scriptPath: string,
 	ctx: ScriptContext,
-	timeoutMs = 30000,
-	cwd = process.cwd(),
+	timeoutMs: number,
+	cwd: string,
 	signal?: AbortSignal,
 ): Promise<ScriptResult> {
+	// The temp dir is writable under every confined mode except `read-only`.
 	await using tmp = await mkdtempDisposable(
 		path.join(os.tmpdir(), "dsh-script-"),
 	);
@@ -59,43 +64,43 @@ export async function executeScript(
 
 	await writeFile(inputPath, JSON.stringify(ctx), "utf8");
 
-	try {
-		await execFileAsync(
-			process.execPath,
-			[RUNNER_CLI_PATH, scriptPath, inputPath, outputPath],
-			{
-				signal,
-				timeout: timeoutMs,
-				cwd,
-				env: { ...process.env },
-			},
+	// The result travels through a file: a sandbox wrapper may redact or shorten stdout.
+	const command = [
+		process.execPath,
+		RUNNER_CLI_PATH,
+		scriptPath,
+		inputPath,
+		outputPath,
+	]
+		.map(quoteShellScript)
+		.join(" ");
+	const execution = await shell.execute(
+		shell.resolve({
+			command,
+			workdir: cwd,
+			timeoutMs,
+			signal,
+			sandboxPolicy,
+		}),
+	);
+	const run = await execution.result();
+	signal?.throwIfAborted();
+	if (run.timedOut) {
+		throw new Error(
+			`Script execution timed out after ${run.timeoutMs}ms: ${scriptPath}`,
 		);
-
-		const data = await readRunnerOutput(outputPath);
-		if (!data || !data.success) {
-			throw new Error(data?.error ?? "Runner failed to produce output");
-		}
-
-		return data.result;
-	} catch (error: unknown) {
-		const fallbackOutput = await readRunnerOutput(outputPath).catch(() => null);
-		if (fallbackOutput && !fallbackOutput.success && fallbackOutput.error) {
-			const err = new Error(fallbackOutput.error, { cause: error });
-			if (fallbackOutput.stack) {
-				err.stack = fallbackOutput.stack;
-			}
-			throw err;
-		}
-
-		if (error instanceof Error) {
-			if ("killed" in error && (error as { killed?: boolean }).killed) {
-				throw new Error(
-					`Script execution timed out after ${timeoutMs}ms: ${scriptPath}`,
-					{ cause: error },
-				);
-			}
-			throw error;
-		}
-		throw new Error(String(error), { cause: error });
 	}
+
+	const output = await readRunnerOutput(outputPath);
+	if (output === null) {
+		throw new Error(
+			`Runner produced no output (exit code ${run.exitCode}): ${run.stderr.text.trim()}`,
+		);
+	}
+	if (!output.success) {
+		const error = new Error(output.error);
+		if (output.stack) error.stack = output.stack;
+		throw error;
+	}
+	return output.result;
 }

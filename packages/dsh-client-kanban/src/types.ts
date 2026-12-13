@@ -1,6 +1,7 @@
 /** Domain contracts and type declarations for DSH Kanban. */
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
-import { sessionLinkId } from "@lukstei/util-review-ui/session-link";
+import type { SessionLane } from "@lukstei/dsh-util/client/session-activity.ts";
+import { sessionLinkId } from "@lukstei/dsh-util/session-link";
 import { z } from "zod";
 
 export const kanbanLinkSchema = z.object({
@@ -17,7 +18,8 @@ export const kanbanLinkSchema = z.object({
 	priority: z.number().default(0),
 });
 
-export type KanbanLane = "todo" | "active" | "review" | "done";
+/** A board lane; the shared session lane, named for this board. */
+export type KanbanLane = SessionLane;
 
 export interface KanbanRecord {
 	readonly sessionId: SessionId;

@@ -16,10 +16,10 @@ import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/cli
 import type { WorkspaceSnapshot } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { SessionTabsState } from "@lukstei/dsh-client-session-tabs/client-contract";
+import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
 import type { ComponentProps, MouseEvent } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InFlightSidebar } from "../src/client/InFlightSidebar.tsx";
-import { KanbanStatusDot } from "../src/client/KanbanStatusDot.tsx";
 import { KanbanSearchViewStore } from "../src/client/search-state.ts";
 import { deriveKanbanBoard } from "../src/client/store.ts";
 import { useKanban } from "../src/client/use-kanban.ts";
@@ -163,8 +163,8 @@ describe("InFlightSidebar transition buttons", () => {
 			expect(
 				ui.jsx.mock.calls.some(
 					([type, props]) =>
-						type === KanbanStatusDot &&
-						(props as ComponentProps<typeof KanbanStatusDot>).state ===
+						type === SessionActivityDot &&
+						(props as ComponentProps<typeof SessionActivityDot>).state ===
 							"review",
 				),
 			).toBe(true);

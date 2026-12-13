@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ToolRunContext } from "@deepseek-ai/dsh-tools";
-import type { PresentedReviewScope } from "@lukstei/util-review-ui/types";
+import type { PresentedReviewScope } from "@lukstei/dsh-util/types";
 import { test, vi } from "vitest";
 import { createGitReviewTool } from "./review-tool.ts";
 
@@ -55,13 +55,14 @@ test("only offers a repository and a commit", () => {
 test("publishes the resolved anchored scope and projects it", async () => {
 	const resolveTarget = resolves();
 	const tool = createGitReviewTool({ resolveTarget });
-	const exec = execution(agentFixture());
+	const agent = agentFixture();
+	const exec = execution(agent);
 	const value = await tool.execute(
 		{ repository: "/repo", commit: "a123456" },
 		exec,
 	);
 	assert.deepEqual(resolveTarget.mock.calls, [
-		["session-1", { repository: "/repo", commit: "a123456" }, exec.signal],
+		[agent, { repository: "/repo", commit: "a123456" }, exec.signal],
 	]);
 	assert.deepEqual(value, anchored);
 	const project = tool.output.presentationMeta;

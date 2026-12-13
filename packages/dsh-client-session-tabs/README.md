@@ -2,7 +2,7 @@
 
 ## Summary
 
-Shows one session at full width with a toolbar row above it, and can stack a file, a plugin view or a related session over it as windows. The Kanban sidebar is the list of sessions; a session you open by hand keeps a row with a close button. The Kanban, Git review and session handoff plugins use it through the `sessionTabs` service.
+Shows one session at full width with a toolbar row above it, and can stack a file, a plugin view or a related session over it as windows. A side panel draws the sections other plugins register, so a card such as the Sidecar status stays beside the transcript on a wide window. The Kanban sidebar is the list of sessions; a session you open by hand keeps a row with a close button. The Kanban, Git review and session handoff plugins use it through the `sessionTabs` service.
 
 ## Table of Contents
 
@@ -17,7 +17,7 @@ Shows one session at full width with a toolbar row above it, and can stack a fil
 <a id="end-user-guide"></a>
 ## End user guide
 
-One session, full width, with the workspace and title above it and files, images, related sessions or reviews as windows on top. [Full guide with demo and controls](https://lukstei.github.io/dsh-plugins/guide/dsh-client-session-tabs).
+One session, full width, with the workspace and title above it, plugin cards in a side panel, and files, images, related sessions or reviews as windows on top. [Full guide with demo and controls](https://lukstei.github.io/dsh-plugins/guide/dsh-client-session-tabs).
 
 Install: `dsh plugin --profile <web|desktop> add @lukstei/dsh-client-session-tabs`
 
@@ -65,7 +65,7 @@ The entry itself also requires `sessions`, `uiWorkspace`, `layout` and `workspac
 | `conversation` (routing) | Optional per capability | @deepseek-ai/dsh-client-ui-conversation | Routing stays pending: navigation is not redirected into the workspace. |
 | `jobs` | Optional | @deepseek-ai/dsh-api-job-controller | The background-jobs pill stays away; the pane and its other toolbar actions are unchanged. |
 
-Code import (no mount): [`@lukstei/util-review-ui`](../util-review-ui/README.md) (`QuoteSource`, `session-link`).
+Code import (no mount): [`@lukstei/dsh-util`](../dsh-util/README.md) (`QuoteSource`, `session-link`, `client-sessions`, `subagent-hierarchy`, `chat-dom`, `method-override`, `conversation-pane-phase`, `session-activity`, `styles`).
 
 Provides the client service `sessionTabs`.
 
@@ -74,21 +74,24 @@ Used by: [`dsh-client-kanban`](../dsh-client-kanban/README.md) (optional), [`dsh
 ### Behavior
 
 - One selected session; the pane shows it at full width. There is no tab strip, no split view and no minimize.
-- The toolbar row is always visible: the session title and `sessionTabs.toolbar.actions`, one ordered list. Session-tabs' own chrome is entries in it too — the subagent menu (`order: -5`, owner of the `sessionTabs.subagent.status` slot its rows and trigger render) and the native-view button (`order: 100`, last); plugins contribute the actions between them.
-- With the job controller loaded, the toolbar carries a background-jobs pill as the leading action (`order: -10`, ahead of the subagent menu at `-5`): the layers icon and `1 job` / `2/3 jobs`, the same grammar as the subagent label. Being first in the list, a pill appearing or disappearing never moves the subagent menu or the action buttons. Its menu lists live jobs first, then settled ones, each with a state dot, the command, the producing kind, the elapsed time, and the live progress or terminal reason. Choosing a row opens the session's native view, where the Background jobs panel expands the output and stops a job. The pill hides while the session has no jobs. The roster is the native one: the session's own jobs plus every unowned job, process-local, so a reload starts empty.
+- The toolbar row is always visible: the session title and `sessionTabs.toolbar.actions`, one ordered list. Session-tabs' own chrome is entries in it too — the subagent menu (`order: -5`, owner of the `sessionTabs.subagent.status` slot its rows and trigger render), the side-panel toggle (`order: 90`, drawn only while a section is registered and the pane's width is measured) and the native-view button (`order: 100`, last); plugins contribute the actions between them.
+- The side panel draws `sessionTabs.panel.section`: one block per registration with the registration's `label` as its title and the section component as its body. From 1100px of pane width the card docks in a column of its own, so the transcript and the composer make room and nothing is covered; below that the same card is a pop-up over the session. The pop-up is portaled to the page body, past the pane's overflow clip, and placed by CSS anchor positioning against the toolbar toggle (`anchor-name: --dsh-tabs-panel`, `position-anchor`, `anchor(bottom)`), the way DSH's dropdowns are; `MenuSurface` supplies the menu material, and the card adds only its size, viewport caps and scrollport. It takes no room from the workspace and closes on `Esc`, a press outside it, or focus leaving it for anywhere but its toggle. The toolbar toggle is one pressed icon button in both presentations (`aria-pressed`, `is-pressed`): docked, that press is the remembered choice (`localStorage`, `dsh-client-session-tabs:panel:v1`, default shown); floating, it lasts while the pop-up is open, which starts hidden and is not stored. A section that renders nothing takes no room, the card disappears when no section has content, and an open window hides the card. A section component receives the owner props `presentation` (`docked` or `overlay`) and `dismissOverlay()`; the two panels pass the same values, and rows that use the native markup (`data-session-panel-row`, `data-row-part`) are laid out by both panels.
+- With the job controller loaded, the toolbar carries a background-jobs pill as the leading action (`order: -10`, ahead of the subagent menu at `-5`): the layers icon and `1 job` / `2/3 jobs`, the same grammar as the subagent label. The label counts a job as ongoing only after it has run for half a second and keeps it counted for a second after it settles, so commands that finish in a few hundred milliseconds never flip it; the menu itself is always immediate. Being first in the list, a pill appearing or disappearing never moves the subagent menu or the action buttons. Its menu lists live jobs first, then settled ones, each with a state dot, the command, the producing kind, the elapsed time, and the live progress or terminal reason. Choosing a row opens the session's native view, where the Background jobs panel expands the output and stops a job. The pill hides while the session has no jobs. The roster is the native one: the session's own jobs plus every unowned job, process-local, so a reload starts empty.
 - The session title (status, `workspace / parent / title` breadcrumb, title slots) is one Component Factory, `sessionTabs.title`, rendered by the toolbar and by every session window header, so its buttons never move. A title button closes the windows above its own title, then opens its target: from the toolbar this replaces the stack, from the top window it stacks.
+- The current title is a copy control: clicking it copies the session name (the plain `displayTitle`, without the `Subagent:` decoration). The toolbar also shows the id of the session it displays in short form — a leading `session-` stripped, then the first 8 characters, so the rest of the UUID never appears on screen — in caption gray directly after the title. It stays out of the layout until the title strip is hovered or keyboard-focused, so an idle toolbar shows only the title and the title keeps its full width; clicking it copies the full id without the prefix. Both controls take the review card's commit-message hover surface (`--dsw-alias-interactive-bg-hover` at `1px 4px` padding over a `-4px` inline margin, so the text does not move), reveal a copy glyph on hover or keyboard focus and hold a check for a second after a successful write; window title bars keep the name copy and omit the id.
 - The Kanban sidebar lists live sessions plus the sessions you opened that are not live. Those rows, and the toolbar, show a close button in place of the status dot.
 - `close(id)` is the one way a session leaves the view (close button, Done or Hold, delete, archive). The `setNextView` resolver decides what follows; a close never switches away from the board or settings.
 - Windows are kept per session: switching away and back restores the stack you had open there. Submitting a prompt closes file and slot windows. `Esc` closes the top window and consumes the key press, so it does not count towards the host's `Esc Esc` stop; it is ignored behind a dialog, during IME composition and on key repeat. A keyboard close moves focus to the next window's close button, else the composer. Archived and deleted sessions lose their windows.
 - A `session` window is drawn in the same orange as a `subagent` window, because both mean the next prompt goes to a session other than the pane's own: the title bar is tinted and hairlined, the badge is a warm amber chip with a deep amber label, a 2px rail runs down the window body, and the send button turns orange. The title itself stays in the normal label color, because amber text on the cream bar is only 2:1. The rail appears only while a window is open; a subagent shown as the main view keeps just the orange send button. On a pane showing a regular session, file and review windows keep the normal blue send button, since they submit to the session underneath.
 - Handoff: `replace(old, new)` moves the selection to the new session when the old one was selected, and brings the workspace forward only if it or the native view was on screen; otherwise it only drops the old session's windows.
 - ⌘ (macOS) or Ctrl + ↑/↓ cycles sessions in the *Kanban* sidebar, which owns that list, while the workspace is on screen.
-- Tabs data is not stored: `localStorage` keeps `selectedId` and the native flag under `dsh-client-session-tabs:state:v1` and restores them once the session and workspace lists are `ready`. The saved view is only shown when no global panel is selected, so a panel the user opened first keeps the main view. Windows are not stored.
-- `uiWorkspace.openSession` inside the pane opens the target as a `session` window; from anywhere else it selects the session. While the pane is on screen, `uiWorkspace.startSession` takes the native route without leaving it: `connectWorkspace` returns the blank session of the requested workspace (else the shown session's, else the most recently used one), which is selected, and a `prompt` option goes to `conversation.input.requestDraftInitialization`. Without any workspace the original runs. The overrides are restored on dispose; `startSession` only while the override is still the current one, and a disposed override passes calls through.
+- `localStorage` keeps `selectedId` and the native flag under `dsh-client-session-tabs:state:v1` and restores them once the session and workspace lists are `ready`. The saved view is only shown when no global panel is selected, so a panel the user opened first keeps the main view.
+- Each session's window stack, with the scroll position of its file windows, is kept in `sessionStorage` (`dsh-client-session-tabs:windows:v1`), so it survives a plugin hot reload and a page refresh but not closing the browser tab. File text is read again. A session window whose session can no longer be retained is dropped. A long file restores only within its first loaded page.
+- `uiWorkspace.openSession` inside the pane opens the target as a `session` window; from anywhere else it selects the session. While the pane is on screen, `uiWorkspace.startSession` takes the native route without leaving it: `connectWorkspace` returns the blank session of the requested workspace (else the shown session's, else the most recently used one), which is selected, and a `prompt` option goes to `conversation.input.requestDraftInitialization`. Without any workspace the original runs. The overrides are restored on dispose only while each is still the current one, and a disposed override passes calls through instead of rerouting; `@lukstei/dsh-util/hack/method-override` owns that capture/restore and the link click filter below.
 - The right Sidebar mounts only for the Session in the native view. While the workspace is on screen, `sidebarRight.openResource` opens file addresses as a `file` window. Every other resource, `openTab` and `openContent` switch to the native view and replay the call once `sidebarRight.mounted` names the session (retried for up to 60 frames, then `window.alert`). **Back to sessions** (`conversation.session.header.utilities`, id `session-tabs-restore`) returns.
 - A Workspace picked in the empty-state picker of the pane or a `session` window goes to `uiWorkspace.openWorkspace`.
 - A left click on a `dsh://sessions/{id}` anchor calls `uiWorkspace.openSession`; a `file://` anchor opens as a file window in the workspace view, otherwise via `sidebarRight.openResource`.
-- File windows preview Markdown (with **Source** / **Rendered**), images or plain text, resolving relative links and scrolling to `#L...` or `:line` targets. A failed **Load more** shows the error and keeps the button. Every file window's title row leads its path with a copy icon that copies the path the row shows (`fullPath` when resolved, else `path`); the front window adds the copy-contents icon at the end of the row (absent for images, disabled until every page has loaded). In the source/code body the host code banner's own copy action is hidden (`.dsh-tabs-file-code [data-code-block-banner] button:has(svg[data-icon="dsw-icon-copy-outline-regular"])`), so the title row is the only copy control there; its language label and wrap toggle stay. The `File` badge is the blue classification chip (`info` tone), the same one a review's custom badge uses.
+- File windows preview Markdown (with **Source** / **Rendered**), images or plain text, resolving relative links and scrolling to `#L...` or `:line` targets. A failed **Load more** shows the error and keeps the button. Every file window's title row shows the file's path (`fullPath` when resolved, else `path`), relative to the owning session's working directory when the file is inside it. A copy icon before it copies the unshortened path; the front window adds the copy-contents icon at the end of the row (absent for images, disabled until every page has loaded). In the source/code body the host code banner's own copy action is hidden (`.dsh-tabs-file-code [data-code-block-banner] button:has(svg[data-icon="dsw-icon-copy-outline-regular"])`), so the title row is the only copy control there; its language label and wrap toggle stay. The `File` badge is the blue classification chip (`info` tone), the same one a review's custom badge uses.
 
 ### Service: `sessionTabs`
 
@@ -118,6 +121,8 @@ Used by: [`dsh-client-kanban`](../dsh-client-kanban/README.md) (optional), [`dsh
 | `sessionTabs.subagent.status` | single, session | Subagent indicator (owner state `active` or `review`) |
 | `sessionTabs.toolbar.actions` | list, session | Every toolbar action in ascending `order`: the plugin actions plus session-tabs' own subagent menu (`-5`) and native-view button (`100`); register through `ctx.slots.inject` |
 | `sessionTabs.title.prefix`, `sessionTabs.title.suffix` | list, session | Before and after every session title, scoped to that title's session. Owner `openSession(id)` |
+| `sessionTabs.panel.section` | list, session | Sections of the sidebar-less side panel, shaped like the native `conversation.session.panel.section` (`presentation`, `dismissOverlay`); the registration's `label` is the section title, and a section with nothing to show renders `null` |
+| `sessionTabs.panel.section.actions` | keyed, session | Trailing content in a section's title row, keyed by the section's registration `id` and shaped like the native `conversation.session.panel.section.actions`; the title keeps its full width until something registers under that `id`, so a title row holds live content rather than controls only where a plugin puts one |
 
 #### Toolbar actions from another plugin
 
@@ -160,6 +165,8 @@ CSS classes use `dsh-tabs-*`; the pane root carries `data-session-pane`.
 | [src/client/contract.ts](src/client/contract.ts) | Public types and Cordis/slot augmentations |
 | [src/client/session-tabs-store.ts](src/client/session-tabs-store.ts) | `SessionTabsStore`: selection, windows, persistence |
 | [src/client/SessionTabs.tsx](src/client/SessionTabs.tsx) | Toolbar row, pane and window occupants |
+| [src/client/SidePanel.tsx](src/client/SidePanel.tsx) | Side panel card and its toolbar control (switch while docked, button while floating) |
+| [src/client/panel-store.ts](src/client/panel-store.ts) | Panel open preference and section roster |
 | [src/client/JobsPill.tsx](src/client/JobsPill.tsx) | Toolbar background-jobs pill and its menu |
 | [src/client/jobs-view.ts](src/client/jobs-view.ts) | Pill ordering, dot semantics, duration and copy |
 | [src/client/file-preview.ts](src/client/file-preview.ts) | Path to preview kind (`markdown`, `image`, `text`) |
@@ -167,7 +174,7 @@ CSS classes use `dsh-tabs-*`; the pane root carries `data-session-pane`.
 
 The shown session holds one `SessionReference` (source `sessionTabs`); switching releases it and windows hold their own references. The main view registers with key `session-tabs`; that registration runs before hydration because a re-applied fiber can restore a ready list synchronously and selecting an unregistered panel throws.
 
-Tests: [tests/](tests/) (store, view, windows, hydration, styles).
+Tests: [tests/](tests/) (store, view, panel, windows, hydration, styles).
 
 </details>
 
@@ -178,7 +185,9 @@ Tests: [tests/](tests/) (store, view, windows, hydration, styles).
 
 - Upstream: [DSH module graph](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/module-graph.md).
 - [`@lukstei/dsh-client-kanban`](../dsh-client-kanban/README.md): the session list, the status dot or close button, and the choice of what follows a closed session.
-- [`@lukstei/dsh-client-review-git`](../dsh-client-review-git/README.md): adds a toolbar action and window.
+- [`@lukstei/dsh-client-review-git`](../dsh-client-review-git/README.md): opens a review window from a commit card in chat.
+- [`@lukstei/dsh-sidecar`](../dsh-sidecar/README.md): renders its **Timeline** card in `sessionTabs.panel.section` and uses `sessionTabs.panel.section.actions` for its options menu.
+- [`@lukstei/dsh-session-handoff`](../dsh-session-handoff/README.md): adds the session handoff ring button and opens the new session in place via `sessionTabs.replace`.
 
 <a id="model-experience"></a>
 ## Model Experience
@@ -200,6 +209,6 @@ No tools. One static system prompt section, `lukstei-dsh-plugins:session-links` 
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-`pnpm run verify` runs Biome, build, typecheck and tests.
+`pnpm run verify` runs Biome, build, typecheck and tests. `pnpm run ladle` serves the toolbar and window stories in `src/client/stories/` against static session fixtures; the `.ladle` provider supplies the native theme and icon sprite.
 
 </details>

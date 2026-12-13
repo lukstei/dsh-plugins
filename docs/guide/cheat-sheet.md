@@ -14,7 +14,7 @@ The most used controls. The full tables are in each plugin's "Controls & gesture
 | Kanban sidebar row or toolbar (not live) | `×` in the dot's place | Close the opened session | [session workspace](/guide/dsh-client-session-tabs) |
 | Kanban sidebar row | `⌘`/`Ctrl` + up/down arrow | Show the next/previous row while a session is on screen | [kanban](/guide/dsh-client-kanban) |
 | Session link in a window | click | Stack the linked session over the current one | [session workspace](/guide/dsh-client-session-tabs) |
-| Focused prompt field, or the only visible one | `F3` | Label the visible sentences, then type a label to quote it | [quote hints](/guide/dsh-client-hint-quote) |
+| Focused prompt field, or the only visible one | `F4` | Label the visible sentences, then type a label to quote it | [quote hints](/guide/dsh-client-hint-quote) |
 | Window | `Esc` | Close the top window | [session workspace](/guide/dsh-client-session-tabs) |
 | Handoff gauge beside send | click | Run `/handoff` on the same model | [handoff](/guide/dsh-session-handoff) |
 | Composer | `/wf <file>` | Run a YAML workflow | [workflow](/guide/dsh-yaml-workflow) |

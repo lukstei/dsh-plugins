@@ -11,10 +11,9 @@ import {
 	formatSubagentPrompt,
 	interpolateSubagentConfig,
 	interpolateTemplate,
-	normalizeSubagentConfig,
-	parseSubagentShorthand,
 	resolveGate,
 	resolveModelShortcut,
+	resolveRawSubagent,
 } from "./parser.ts";
 import type {
 	ModelShortcutMap,
@@ -226,8 +225,7 @@ export function computeStepTransition({
 						resolvedArgs,
 						effectiveOutputs,
 					);
-					const parsed = parseSubagentShorthand(interpolatedShorthand);
-					return normalizeSubagentConfig(parsed);
+					return resolveRawSubagent(interpolatedShorthand, step.config);
 				}
 				return step.config;
 			})();

@@ -2,10 +2,14 @@ import { isDeepStrictEqual } from "node:util";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { CommandId } from "@deepseek-ai/dsh-commands";
+import type {} from "@deepseek-ai/dsh-sandbox-policy";
 import type { Session } from "@deepseek-ai/dsh-session";
+import type {} from "@deepseek-ai/dsh-shell";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import { AgentToolRegistry } from "@deepseek-ai/dsh-tools/pipeline";
 import type {} from "@deepseek-ai/dsh-working-directory";
+import { skillInvoked } from "@lukstei/dsh-util/folds";
+import { appendPluginRecord } from "@lukstei/dsh-util/hack/plugin-record";
 import { executeScript } from "./executor.ts";
 import {
 	foldScheduleScriptEvent,
@@ -104,6 +108,8 @@ export const inject = [
 	"schedule",
 	"agents",
 	"workingDirectory",
+	"shell",
+	"sandboxPolicy",
 ] as const;
 
 export async function apply(ctx: Context): Promise<void> {
@@ -135,19 +141,16 @@ export async function apply(ctx: Context): Promise<void> {
 		payload: ScheduleScriptEventPayload,
 		idSuffix: string,
 	): void {
-		const commandId = `schedule-script-${idSuffix}` as CommandId;
-		session.append("command/run", {
-			commandId,
+		appendPluginRecord(session, {
 			name: SCHEDULE_SCRIPT_EVENT_NAME,
 			args: JSON.stringify(payload),
-			source: { kind: "user" },
-		});
-		session.append("command/done", {
-			commandId,
-			kind:
-				payload.action === "error" && payload.fatal !== false
-					? "error"
-					: "success",
+			commandId: `schedule-script-${idSuffix}` as CommandId,
+			done: {
+				kind:
+					payload.action === "error" && payload.fatal !== false
+						? "error"
+						: "success",
+			},
 		});
 	}
 
@@ -164,25 +167,20 @@ export async function apply(ctx: Context): Promise<void> {
 
 	ctx.on("tools/post-execute", async (exec, result, next) => {
 		const decision = await next();
-		if (exec.name === "skill" && exec.agent?.session && !result.isError) {
-			try {
-				const args =
-					typeof exec.arguments === "string"
-						? JSON.parse(exec.arguments)
-						: exec.arguments;
-				if (args?.name === SCHEDULE_SCRIPT_SKILL_NAME) {
-					appendScriptEvent(
-						exec.agent.session,
-						{
-							action: "skill",
-							timestamp: Date.now(),
-						},
-						`skill-${Date.now()}`,
-					);
-				}
-			} catch {
-				// ignore malformed arguments
-			}
+		if (
+			exec.name === "skill" &&
+			exec.agent?.session &&
+			!result.isError &&
+			skillInvoked(exec.arguments, SCHEDULE_SCRIPT_SKILL_NAME)
+		) {
+			appendScriptEvent(
+				exec.agent.session,
+				{
+					action: "skill",
+					timestamp: Date.now(),
+				},
+				`skill-${Date.now()}`,
+			);
 		}
 		return decision;
 	});
@@ -249,6 +247,24 @@ export async function apply(ctx: Context): Promise<void> {
 		);
 	}
 
+	function runScript(
+		session: Session,
+		scriptPath: string,
+		state: unknown,
+		timeoutMs: number,
+		signal: AbortSignal,
+	) {
+		return executeScript(
+			ctx.shell,
+			ctx.sandboxPolicy.resolve({ session }),
+			scriptPath,
+			{ state, sessionId: session.id },
+			timeoutMs,
+			ctx.workingDirectory.get(session),
+			signal,
+		);
+	}
+
 	async function runVerifiedJob(
 		session: Session,
 		scheduleId: string,
@@ -272,17 +288,13 @@ export async function apply(ctx: Context): Promise<void> {
 		let prompt: string | undefined;
 		let stopReason: string | undefined;
 		try {
-			const result = await executeScript(
+			const result = await runScript(
+				session,
 				payload.scriptPath,
-				{
-					state:
-						ownsState && summary.state !== undefined
-							? summary.state
-							: payload.state,
-					sessionId: session.id,
-				},
+				ownsState && summary.state !== undefined
+					? summary.state
+					: payload.state,
 				payload.timeoutMs === undefined ? 30000 : payload.timeoutMs,
-				ctx.workingDirectory.get(session),
 				signal,
 			);
 			appendScriptEvent(
@@ -395,7 +407,7 @@ export async function apply(ctx: Context): Promise<void> {
 		defineTool({
 			name: "test_schedule_script",
 			description:
-				"Test-run a background script once in an isolated subprocess exactly as the scheduler would invoke it. ALWAYS test your script with this tool before calling schedule_script.",
+				"Test-run a background script once exactly as the scheduler would invoke it, under the same sandbox as your shell commands. ALWAYS test your script with this tool before calling schedule_script.",
 			parameters: {
 				script_path: {
 					type: "string",
@@ -444,14 +456,12 @@ export async function apply(ctx: Context): Promise<void> {
 				const startTime = Date.now();
 
 				try {
-					const result = await executeScript(
+					const result = await runScript(
+						agent.session,
 						args.script_path,
-						{
-							state: testState,
-							sessionId: agent.session.id,
-						},
+						testState,
 						timeoutMs,
-						ctx.workingDirectory.get(agent.session),
+						exec.signal,
 					);
 
 					const durationMs = Date.now() - startTime;
@@ -515,7 +525,7 @@ export async function apply(ctx: Context): Promise<void> {
 		defineTool({
 			name: "schedule_script",
 			description:
-				"Schedule a TypeScript script to run periodically in the background. It executes in an isolated Node subprocess and consumes 0 LLM tokens on silent iterations.",
+				"Schedule a TypeScript script to run periodically in the background. It executes in a Node subprocess under the same sandbox as your shell commands and consumes 0 LLM tokens on silent iterations.",
 			parameters: {
 				script_path: {
 					type: "string",

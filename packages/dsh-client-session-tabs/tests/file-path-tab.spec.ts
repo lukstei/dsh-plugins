@@ -194,6 +194,35 @@ describe("SplitPane file overlay tab PathLabel", () => {
 		);
 	});
 
+	it.each([
+		["/Users/dev/workspace/docs/plan.md", "docs/plan.md"],
+		[
+			"/Users/dev/workspace-other/plan.md",
+			"/Users/dev/workspace-other/plan.md",
+		],
+	])("shows %s as %s and copies it in full", (fullPath, shown) => {
+		ui.sessionsState.byId[sessionId] = {
+			...ui.sessionsState.byId[sessionId],
+			cwd: "/Users/dev/workspace",
+		} as SessionSummary;
+		ui.overlayState.set(sessionId, {
+			kind: "file",
+			address: "file://session/plan.md",
+			ownerSessionId: sessionId,
+			path: fullPath,
+			title: "plan.md",
+			fullPath,
+		});
+
+		renderPane();
+
+		const pathLabelCall = ui.jsxCalls.find(([type]) => type === "PathLabel");
+		expect(pathLabelCall?.[1]).toMatchObject({ path: shown });
+		expect(callsOf<{ path: string }>("CopyPathButton")[0].props.path).toBe(
+			fullPath,
+		);
+	});
+
 	it("renders no path label or copy controls for a session overlay", () => {
 		ui.overlayState.set(sessionId, {
 			kind: "session",

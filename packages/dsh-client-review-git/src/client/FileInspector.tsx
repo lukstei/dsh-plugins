@@ -5,22 +5,21 @@ import {
 	Tooltip,
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { TypertRemoteNamespace } from "@deepseek-ai/dsh-typert-protocol";
-import { CodeFileView } from "@lukstei/util-review-ui/client/CodeFileView.tsx";
-import { createUnifiedDiff } from "@lukstei/util-review-ui/client/diff.ts";
-import { FileList } from "@lukstei/util-review-ui/client/FileList.tsx";
-import { FileReview } from "@lukstei/util-review-ui/client/FileReview.tsx";
-import styles from "@lukstei/util-review-ui/client/GitDiffPane.module.css";
+import styles from "@lukstei/dsh-util/client/GitDiffPane.module.css";
 import {
 	displayQuotePath,
 	quoteToComposer,
-} from "@lukstei/util-review-ui/client/quote.ts";
-import { useLazyFile } from "@lukstei/util-review-ui/client/useLazyFile.ts";
-import type { GitDiffView, GitFileDiff } from "@lukstei/util-review-ui/types";
+} from "@lukstei/dsh-util/client/quote.ts";
+import type { GitDiffView, GitFileDiff } from "@lukstei/dsh-util/types";
 import { type ReactNode, useCallback, useMemo } from "react";
+import { createUnifiedDiff } from "../diff.ts";
+import { CodeFileView } from "./CodeFileView.tsx";
+import { FileList } from "./FileList.tsx";
+import { FileReview } from "./FileReview.tsx";
+import { useLazyFile } from "./useLazyFile.ts";
 
 export function FileInspector(props: {
 	view: GitDiffView;
-	revision: number;
 	api: TypertRemoteNamespace<"workspaceReview">;
 	sessionId: string;
 	inputActions?: Pick<
@@ -67,7 +66,6 @@ export function FileInspector(props: {
 
 function GitFile({
 	view,
-	revision,
 	api,
 	sessionId,
 	file,
@@ -87,11 +85,9 @@ function GitFile({
 	toggleWrap: () => void;
 }) {
 	const load = useCallback(
-		(signal: AbortSignal) => {
-			void revision;
-			return api.file(sessionId, view.snapshot, file.path, signal);
-		},
-		[api, sessionId, view.snapshot, file.path, revision],
+		(signal: AbortSignal) =>
+			api.file(sessionId, view.snapshot, file.path, signal),
+		[api, sessionId, view.snapshot, file.path],
 	);
 	const { result, retry } = useLazyFile(load, expanded);
 	const contents = result.value;

@@ -7,8 +7,13 @@
 import type { SessionEventMap } from "@deepseek-ai/dsh-session";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { SubagentError } from "@deepseek-ai/dsh-subagent";
+import { SCRATCH_ROOT } from "@lukstei/dsh-util/scratch";
 import { parseModelShortcuts } from "../config.ts";
-import { SubagentStepError, WorkflowEffectContext } from "../effects.ts";
+import {
+	SubagentStepError,
+	WorkflowEffectContext,
+	type WorkflowRecordWrite,
+} from "../effects.ts";
 import { foldWorkflowState } from "../fold.ts";
 import type {
 	FileOutputBase,
@@ -218,7 +223,7 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 		if (base === "workspace") {
 			return filePath;
 		}
-		return `.agents/scratch/${this.sessionId}/${filePath}`;
+		return `${SCRATCH_ROOT}/${this.sessionId}/${filePath}`;
 	}
 
 	async checkFileWritten(resolvedPath: string): Promise<boolean> {
@@ -230,13 +235,13 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 	}
 
 	async ensureScratchDirectory(): Promise<string> {
-		const baseScratchDir = ".agents/scratch";
-		const gitignorePath = ".agents/scratch/.gitignore";
+		const baseScratchDir = SCRATCH_ROOT;
+		const gitignorePath = `${SCRATCH_ROOT}/.gitignore`;
 		if (!this.directories.has(baseScratchDir)) {
 			this.directories.add(baseScratchDir);
 			this.files.set(gitignorePath, "*\n");
 		}
-		const sessionScratchDir = `.agents/scratch/${this.sessionId}`;
+		const sessionScratchDir = `${SCRATCH_ROOT}/${this.sessionId}`;
 		this.directories.add(sessionScratchDir);
 		return sessionScratchDir;
 	}
@@ -541,8 +546,25 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 	}
 
 	logInfo(_message: string): void {}
+	logWarn(_message: string): void {}
 
 	private seenCommandIds = new Set<string>();
+
+	appendRecord(write: WorkflowRecordWrite): void {
+		this.appendSessionEvent("command/run", {
+			commandId: write.commandId,
+			name: write.name,
+			args: write.args,
+			source: { kind: "user" },
+		});
+		const { kind, text } = write.done;
+		this.appendSessionEvent(
+			"command/done",
+			text === undefined
+				? { commandId: write.commandId, kind }
+				: { commandId: write.commandId, kind, text },
+		);
+	}
 
 	appendSessionEvent(
 		type: "command/run" | "command/done" | "session/title",

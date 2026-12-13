@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import type { SessionHeader, SessionId } from "@deepseek-ai/dsh-session/types";
+import { classifySessionLane } from "@lukstei/dsh-util/client/session-activity.ts";
 import { describe, expect, it } from "vitest";
-import {
-	classifyKanbanSession,
-	isSessionVisibleInKanban,
-} from "../src/client/store.ts";
+import { isSessionVisibleInKanban } from "../src/client/store.ts";
 import {
 	foldKanbanEvent,
 	foldKanbanState,
@@ -398,7 +396,7 @@ describe("Kanban Event Folding", () => {
 			assert.equal(done.doneAt, 5000);
 			assert(record);
 			assert.equal(
-				classifyKanbanSession({ running: false, blank: false }, record),
+				classifySessionLane({ running: false, blank: false }, record),
 				"todo",
 			);
 			assert.equal(
@@ -481,7 +479,7 @@ describe("Kanban Event Folding", () => {
 				const record = toKanbanRecord(foldKanbanState(header, events));
 				assert(record);
 				expect({
-					lane: classifyKanbanSession({ running: false, blank }, record),
+					lane: classifySessionLane({ running: false, blank }, record),
 					visible: isSessionVisibleInKanban(record, { blank }, 9000),
 					links: record.links,
 					pinnedAt: record.pinnedAt,
@@ -525,7 +523,7 @@ describe("Kanban Event Folding", () => {
 		const record = toKanbanRecord(review);
 		assert(record);
 		expect({
-			lane: classifyKanbanSession({ running: false, blank: true }, record),
+			lane: classifySessionLane({ running: false, blank: true }, record),
 			visible: isSessionVisibleInKanban(record, { blank: true }, 3000),
 		}).toEqual({ lane: "review", visible: true });
 		expect(

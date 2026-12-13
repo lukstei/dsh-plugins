@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-client-session-tabs",
-	"version": "0.2.3-alpha.4.1",
+	"version": "0.2.3-alpha.4.2",
 	"description": "One-session workspace with overlay windows for DeepSeek Harness",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -37,6 +37,8 @@
 		"test": "vitest run --reporter=minimal",
 		"test:watch": "vitest",
 		"test:update": "vitest run -u",
+		"ladle": "ladle serve",
+		"ladle:build": "mkdir -p build && ladle build",
 		"verify": "pnpm --silent run check && pnpm --silent run build && pnpm --silent run typecheck && pnpm --silent run test",
 		"prepack": "pnpm run build"
 	},
@@ -87,10 +89,12 @@
 		"@deepseek-ai/dsh-system-prompt": "catalog:",
 		"@deepseek-ai/dsh-typert-protocol": "catalog:",
 		"@deepseek-ai/dsh-util-workspace-path": "catalog:",
+		"@ladle/react": "catalog:",
 		"@types/node": "catalog:",
 		"@types/react": "catalog:",
 		"@types/react-dom": "catalog:",
 		"react": "catalog:",
+		"react-dom": "catalog:",
 		"tsdown": "catalog:",
 		"typescript": "catalog:",
 		"vitest": "catalog:",
@@ -114,7 +118,7 @@
 		"react": "*"
 	},
 	"dependencies": {
-		"@lukstei/util-review-ui": "workspace:*"
+		"@lukstei/dsh-util": "workspace:*"
 	},
 	"license": "MIT",
 	"repository": {

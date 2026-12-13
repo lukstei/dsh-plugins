@@ -6,7 +6,8 @@ export const SCHEDULE_SCRIPT_SKILL_CONTENT = `
 # Schedule Script Skill
 
 Run TypeScript scripts periodically in the background using DSH Automation Tasks.
-Iterations execute in isolated Node 26 subprocesses and consume 0 LLM tokens during silent monitoring.
+Iterations execute in Node 26 subprocesses and consume 0 LLM tokens during silent monitoring.
+Scripts run under the same sandbox as your shell commands: a write your shell would be denied is denied to the script too. Environment variables with KEY, PASSWORD, SECRET or TOKEN in their name are not available.
 
 ## Script Contract
 

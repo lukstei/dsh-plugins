@@ -1,14 +1,19 @@
 import type { ConversationNodeDefinition } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type {} from "@deepseek-ai/dsh-session/types";
 import { workspaceTitleOf } from "@deepseek-ai/dsh-util-workspace-path";
+import { GIT_REVIEW_RECORD } from "@lukstei/dsh-util/hack/git-review-record";
+import { isRecord, parseJson } from "@lukstei/dsh-util/json";
 import {
 	branchLabel,
 	GIT_REVIEW_TOOL,
 	presentedReviewScopeSchema,
 	reviewCommit,
 	shortSha,
-} from "@lukstei/util-review-ui/review";
-import type { PresentedReviewScope } from "@lukstei/util-review-ui/types";
+} from "@lukstei/dsh-util/review";
+import type {
+	PresentedReviewScope,
+	ReviewLocation,
+} from "@lukstei/dsh-util/types";
 import type {} from "../review-tool.ts";
 
 /** One successfully presented commit review. */
@@ -41,14 +46,14 @@ function parseScope(value: unknown): PresentedReviewScope | null {
 }
 
 /**
- * Branch a presented review is anchored to.
+ * Where a presented review lives: its branch label, or the repository name for a commit without a branch anchor.
  * @param scope - anchored or bare commit review.
- * @returns the branch label, or undefined for a commit with no branch anchor.
+ * @returns the location of the commit, marked as a branch or a repository.
  */
-export function scopeBranchName(
-	scope: PresentedReviewScope,
-): string | undefined {
-	return scope.kind === "branch" ? branchLabel(scope.ref) : undefined;
+export function scopeLocation(scope: PresentedReviewScope): ReviewLocation {
+	return scope.kind === "branch"
+		? { kind: "branch", name: branchLabel(scope.ref) }
+		: { kind: "repository", name: workspaceTitleOf(scope.repository) };
 }
 
 /**
@@ -57,11 +62,7 @@ export function scopeBranchName(
  * @returns the short SHA followed by the branch or repository name.
  */
 export function scopeDescription(scope: PresentedReviewScope): string {
-	const commit = reviewCommit(scope);
-	const branch = scopeBranchName(scope);
-	const where =
-		branch === undefined ? workspaceTitleOf(scope.repository) : branch;
-	return `${shortSha(commit.sha)} · ${where}`;
+	return `${shortSha(reviewCommit(scope).sha)} · ${scopeLocation(scope).name}`;
 }
 
 /**
@@ -74,18 +75,11 @@ export const gitReviewDefinition: ConversationNodeDefinition<State> = {
 	match: (event) => {
 		if (event.type === "turn/start")
 			return { id: String(event.data.turn), role: "start" };
-		if (event.type === "command/run" && event.data.name === "git-review") {
-			try {
-				const data = JSON.parse(event.data.args ?? "{}");
-				return typeof data === "object" &&
-					data !== null &&
-					"turn" in data &&
-					typeof data.turn === "number"
-					? { id: String(data.turn), role: "update" }
-					: null;
-			} catch {
-				return null;
-			}
+		if (event.type === "command/run" && event.data.name === GIT_REVIEW_RECORD) {
+			const data = parseJson(event.data.args ?? "");
+			return isRecord(data) && typeof data.turn === "number"
+				? { id: String(data.turn), role: "update" }
+				: null;
 		}
 		if (event.type === "tool/call")
 			return event.data.name === GIT_REVIEW_TOOL
@@ -102,12 +96,9 @@ export const gitReviewDefinition: ConversationNodeDefinition<State> = {
 	},
 	update: (context, match) => {
 		const event = match.event;
-		if (event.type === "command/run" && event.data.name === "git-review") {
-			try {
-				const data = JSON.parse(event.data.args ?? "{}") as {
-					callId?: string;
-					scope?: unknown;
-				};
+		if (event.type === "command/run" && event.data.name === GIT_REVIEW_RECORD) {
+			const data = parseJson(event.data.args ?? "");
+			if (isRecord(data)) {
 				const scope = parseScope(data.scope);
 				if (scope !== null) {
 					const id = data.callId ? String(data.callId) : `review-${event.seq}`;
@@ -119,8 +110,6 @@ export const gitReviewDefinition: ConversationNodeDefinition<State> = {
 						reviews: [...context.state.reviews, { id, scope }],
 					};
 				}
-			} catch (error) {
-				if (!(error instanceof SyntaxError)) throw error;
 			}
 			return context.state;
 		}

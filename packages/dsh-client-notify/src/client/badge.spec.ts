@@ -33,7 +33,9 @@ test("app badge sums pending interactions and recent review, then clears on disp
 	const fiber = ctx.plugin(plugin);
 	await fiber.await();
 
-	expect(clearAppBadge).not.toHaveBeenCalled();
+	// edge case: the icon can still carry a number from the previous run
+	expect(clearAppBadge).toHaveBeenCalledOnce();
+	clearAppBadge.mockClear();
 	ctx.appBadge.setRecentReviewCount(2);
 	expect(setAppBadge).toHaveBeenLastCalledWith(2);
 

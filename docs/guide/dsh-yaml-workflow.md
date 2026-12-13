@@ -20,7 +20,7 @@ description: Rerun a multi-step routine from a YAML file.
 - Supports conditionals, `print` steps that cost no tokens, and subagent steps that fan out over a list.
 - Pauses at review gates until you resume, with optional feedback for the next step.
 - Stops at a failed step instead of skipping ahead, and retries that step without redoing finished work.
-- Keeps run state in the session, so a paused, interrupted or failed run can be resumed after a restart.
+- Keeps run state in the session, and recovers a run that a restart interrupted as paused at that step, so it can be resumed.
 
 ## How to use
 
@@ -104,7 +104,7 @@ Run states shown on the workflow card:
 
 ## Settings you might change
 
-`modelShortcuts` maps short names to full subagent model routes. It is empty by default.
+`modelShortcuts` maps short names to full subagent model routes. It is empty by default. `subagentWith` lists the capabilities (`agents-md`, `skills`) that subagents keep; it is empty by default.
 
 ```yaml
 config:
@@ -113,12 +113,26 @@ config:
     smart: acp-codex-acp/gpt-6.1-sol:high
 ```
 
-A subagent step can then write `subagent: "@reviewer/fast"` or `subagent: "fast"`; the shortcut supplies the LLM provider, model and optional reasoning effort, while the step's own `llmProvider`, `thinking` and `preset` are kept. Values need a provider (`<llmProvider>/<model>[:thinking]`) and cannot set a preset or `inherit`; an invalid entry stops the plugin from loading. The full workflow schema (arguments, outputs, subagent shorthand, `foreach`) is in the [package README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-yaml-workflow#readme).
+A subagent step can then write `subagent: "@reviewer/fast"` or `subagent: "fast"`; the shortcut supplies the LLM provider, model and optional reasoning effort, while the step's own `model` shorthand can still add a preset (`@preset/…`) or an explicit `:thinking`, and `provider` and `with` stay on the object form. Values need a provider (`<llmProvider>/<model>[:thinking]`) and cannot set a preset or `inherit`; an invalid entry stops the plugin from loading. The full workflow schema (arguments, outputs, subagent shorthand, `foreach`) is in the [package README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-yaml-workflow#readme).
 
 ## Works with
 
 - Requires the standard DSH commands, subagent, tools and skills services; without them the plugin does not load.
-- Steps that set `preset`, `llmProvider`, `model` or `thinking` need the agent preset registry or LLM service, and fail validation if it is missing.
+- Steps whose `model` names a preset or LLM provider need the agent preset registry or LLM service, and fail validation if it is missing.
+
+## Subagent context
+
+Subagents start without your global `AGENTS.md` and without skills. A workflow prompt already carries the instructions for its step, so the extra context mostly adds noise. To keep them for one step, list them in `with`:
+
+```yaml
+steps:
+  - prompt: "Review the diff"
+    subagent:
+      model: "@lukas/deepseek-chat"
+      with: [agents-md, skills]
+```
+
+`with` replaces the default, so `with: [skills]` keeps skills and drops `AGENTS.md`. To keep them everywhere, set `subagentWith: [agents-md, skills]` in the plugin config. The base is the preset the `model` names (`@lukas/…`), otherwise the session's current preset; the preset itself is not edited. A retry after a failed step continues the same subagent on the preset it started with: the failure records that preset's base and dropped capabilities, so the retry restores the same composition, and starts a new subagent on a fresh derivation of those capabilities when the base can no longer be read. `fork` subagents are unaffected because they inherit the parent session, and agent-specific loaders outside DSH (some ACP subagents) are not controlled by this.
 
 ## Good to know
 
@@ -129,6 +143,7 @@ A subagent step can then write `subagent: "@reviewer/fast"` or `subagent: "fast"
   - A subagent that ends with `error`, `max-tokens` or `refusal` fails the step, even when the step declares no outputs.
   - Missing declared outputs fail the step after the built-in retries.
 - **Retry keeps progress.** The failed step runs again; earlier steps and their outputs are reused. In a parallel subagent wave, every item that finished keeps its result, so only failed items are dispatched again. A failed subagent continues in its own session when its provider allows it, so it does not start from scratch.
+- **Restart recovery** pauses a run the Host process left mid-step and resumes it at that step, never past it. A subagent wave interrupted by the restart is dispatched again on resume; its earlier subagent sessions are not reused. A session you only read keeps showing Running... until you resume, stop, or send a message.
 - **Discard clears the failure.** `/wf-abort` or **Discard** drops the failure and the stored progress, so the **Retry** button disappears. `/wf-resume` can still resume a discarded run at its current step; the toolbar just stops offering it.
 - Arguments are validated before a run is accepted. An unresolved `{{args.*}}` fails validation before any step runs.
 - Model Experience: each prompt step is one message with step instructions and rules; print steps and gates cost no tokens. A skill catalog entry and two tools (`wf_validate`, `save_output`) are added while relevant.

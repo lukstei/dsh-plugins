@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { randomUUID } from "node:crypto";
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
@@ -20,7 +21,18 @@ import type {} from "@deepseek-ai/dsh-working-directory";
 import type { Workspace } from "@deepseek-ai/dsh-workspace";
 import Schema from "@deepseek-ai/schemastery";
 import { scratchDirectory } from "@lukstei/dsh-scratch-dir";
-import { reviewCommit, shortSha } from "@lukstei/util-review-ui/review";
+import { commandRuns } from "@lukstei/dsh-util/folds";
+import {
+	GIT_REVIEW_RECORD,
+	gitReviewArgs,
+	gitReviewCommandId,
+	gitReviewDoneText,
+} from "@lukstei/dsh-util/hack/git-review-record";
+import { appendPluginRecord } from "@lukstei/dsh-util/hack/plugin-record";
+import { isRecord } from "@lukstei/dsh-util/json";
+import { splitProviderModel } from "@lukstei/dsh-util/model-route";
+import { buildHandoffArgs } from "@lukstei/dsh-util/sidecar/seed.ts";
+import { SIDECAR_HANDOFF_COMMAND } from "@lukstei/dsh-util/sidecar/types.ts";
 import { z } from "zod";
 import {
 	foldParent,
@@ -140,10 +152,7 @@ export async function apply(
  * @internal exported for the unit test only.
  */
 export function parseModelArg(raw: string): ModelSelection | undefined {
-	const text = raw.trim();
-	const slash = text.indexOf("/");
-	if (slash <= 0 || slash === text.length - 1) return undefined;
-	return { provider: text.slice(0, slash), model: text.slice(slash + 1) };
+	return splitProviderModel(raw.trim());
 }
 
 /**
@@ -363,28 +372,15 @@ function workspaceOf(
 
 function kanbanLinkArgs(snapshot: SessionLogSnapshot): string[] {
 	const all: string[] = [];
-	for (const event of snapshot.events) {
-		if (event.type !== "command/run" || event.data.name !== "kanban") continue;
-		const args = event.data.args;
-		if (args === undefined) continue;
-		try {
-			const parsed: unknown = JSON.parse(args);
-			if (
-				typeof parsed === "object" &&
-				parsed !== null &&
-				"action" in parsed &&
-				parsed.action === "add-link" &&
-				// edge case: older logs hold parent links, which the Parent button replaced
-				!(
-					"label" in parsed &&
-					typeof parsed.label === "string" &&
-					parsed.label.startsWith("Resumed from session ")
-				)
-			)
-				all.push(args);
-		} catch {
-			// edge case: non-JSON kanban args carry no link
-		}
+	for (const run of commandRuns(snapshot.events, "kanban")) {
+		if (!isRecord(run.payload) || run.payload.action !== "add-link") continue;
+		// edge case: older logs hold parent links, which the Parent button replaced
+		if (
+			typeof run.payload.label === "string" &&
+			run.payload.label.startsWith("Resumed from session ")
+		)
+			continue;
+		all.push(run.args);
 	}
 	return all;
 }
@@ -534,27 +530,54 @@ async function prepare(
 	// edge case: the client's conversation node rejects a card whose turn has not
 	// started, so the runs are appended at the first pre-step, after `turn/start`.
 	const reviews = gitReviewRuns(snapshot);
-	if (reviews.length > 0) {
-		const stop = ctx.on("agent/pre-step", async (input, next) => {
-			if (input.agent !== agent) return next();
-			stop();
-			for (const { callId, scope } of reviews) {
-				const commandId = `git-review-${callId}` as CommandId;
-				agent.session.append("command/run", {
-					commandId,
-					name: "git-review",
-					args: JSON.stringify({ turn: input.turn, callId, scope }),
-					source: { kind: "user" },
-				});
-				agent.session.append("command/done", {
-					commandId,
-					kind: "success",
-					text: `Git review presented: ${shortSha(reviewCommit(scope).sha)} — ${reviewCommit(scope).subject}`,
-				});
-			}
-			return next();
-		});
-	}
+	const sourceId = String(snapshot.session.id);
+	let stopReplay: (() => Promise<void>) | undefined;
+	try {
+		if (reviews.length > 0) {
+			// The listener belongs to the plugin fiber, so an abandoned handoff that never
+			// reaches a step releases it on unload instead of retaining the agent and snapshot.
+			stopReplay = ctx.effect(() =>
+				ctx.on("agent/pre-step", async (input, next) => {
+					if (input.agent !== agent) return next();
+					if (stopReplay !== undefined) await stopReplay();
+					for (const { callId, scope, turn, origin } of reviews) {
+						appendPluginRecord(agent.session, {
+							name: GIT_REVIEW_RECORD,
+							// The card belongs to the new session's turn, so it draws where the
+							// transcript starts; its source stays as metadata for the Sidecar,
+							// which places its row at the turn the commit was presented on.
+							args: gitReviewArgs(
+								input.turn,
+								callId,
+								scope,
+								origin ?? { session: sourceId, turn },
+							),
+							commandId: gitReviewCommandId(callId),
+							done: {
+								kind: "success",
+								text: gitReviewDoneText(scope),
+							},
+						});
+					}
+					return next();
+				}),
+			);
+		}
 
-	await deliver(ctx, agent, targetId, markdown);
+		// The sidecar card follows the session; the seed also marks this first turn as the brief
+		// turn, which the sidecar never summarizes. Without the sidecar plugin the record is inert.
+		appendPluginRecord(agent.session, {
+			name: SIDECAR_HANDOFF_COMMAND,
+			// edge case: the builder always yields JSON text; the fallback keeps the
+			// empty-card seed an explicit "null" instead of an omitted `args`.
+			args: buildHandoffArgs(snapshot) ?? "null",
+			commandId: `sidecar-handoff-${randomUUID()}` as CommandId,
+			done: { kind: "success", text: "Sidecar card carried over" },
+		});
+
+		await deliver(ctx, agent, targetId, markdown);
+	} catch (error) {
+		if (stopReplay !== undefined) await stopReplay();
+		throw error;
+	}
 }

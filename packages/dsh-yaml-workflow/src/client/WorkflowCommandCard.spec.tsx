@@ -250,3 +250,28 @@ describe("failed workflow card", () => {
 		assert.match(html, /data-state="failed"/);
 	});
 });
+
+describe("aborted workflow card", () => {
+	it("names the boundary when a run ended after its last step", () => {
+		const run: WorkflowRun = {
+			workflow: {
+				args: {},
+				steps: [{ kind: "prompt", name: "Plan", prompt: "plan" }],
+			},
+			invocation: {
+				targetPath: "test.yaml",
+				runId: "r1",
+				resolvedArgs: {},
+			},
+			state: {
+				stepIndex: 1,
+				status: "aborted",
+			},
+		};
+
+		const html = renderToStaticMarkup(
+			<WorkflowCommandCard node={createNode(run)} />,
+		);
+		assert.match(html, /Workflow discarded after the last step/);
+	});
+});

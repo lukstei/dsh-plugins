@@ -11,6 +11,8 @@ import {
 	SubagentError,
 	type SubagentErrorCode,
 } from "@deepseek-ai/dsh-subagent";
+import { isInactiveContextError } from "@lukstei/dsh-util/hack/cordis-inactive-context";
+import { isRecord } from "@lukstei/dsh-util/json";
 import { SubagentStepError, type WorkflowEffectContext } from "./effects.ts";
 import {
 	formatOutputRetryPrompt,
@@ -19,15 +21,14 @@ import {
 	formatWorkflowList,
 	interpolateSubagentConfig,
 	interpolateTemplate,
-	normalizeSubagentConfig,
 	type OutputRetryMissingItem,
 	parseInvocationInput,
 	parseListOutput,
-	parseSubagentShorthand,
 	parseWorkflowDocument,
 	parseWorkflowSummary,
 	resolveGate,
 	resolveModelShortcut,
+	resolveRawSubagent,
 	resolveWorkflowArgs,
 } from "./parser.ts";
 import { nextWorkflowRequest } from "./requests.ts";
@@ -179,6 +180,60 @@ export function startPendingWorkflows(effects: WorkflowEffectContext): void {
 	});
 }
 
+/**
+ * Purpose: Reports whether this process is driving the session's workflow run.
+ * Contract:
+ * - Inputs: session id.
+ * - Outputs: true while a drain or a resume owns the run; false once the process that
+ *   started it is gone, even when the folded state still says `running`.
+ * - Throws: None.
+ */
+export function isWorkflowExecuting(sessionId: string): boolean {
+	return executingSessions.has(sessionId);
+}
+
+/**
+ * Purpose: Pauses a run whose driver ended with a previous process.
+ * Contract:
+ * - Inputs: effects for a session whose own run is being inspected.
+ * - Outputs: the paused state when a `running` run was recorded, otherwise undefined. The
+ *   emitted state keeps outputs and wave progress, so a resume re-enters the interrupted
+ *   step. A run recorded by another session (a seeded child) is never paused.
+ * - Liveness: deliberately not checked here. `agent/created` checks `isWorkflowExecuting`
+ *   first, while resume calls this after claiming the session through
+ *   `withWorkflowExecution`, so an in-function check would silently disable that repair.
+ * - Throws / Errors: event-write failures propagate.
+ */
+export function pauseInterruptedRun(
+	effects: WorkflowEffectContext,
+): WorkflowState | undefined {
+	const run = foldWorkflowState(
+		effects.snapshotEvents(),
+		undefined,
+		effects.sessionId,
+	);
+	if (run === null || run.state.status !== "running") return undefined;
+
+	const { steps } = run.workflow;
+	const step = steps[run.state.stepIndex];
+	// edge case: a wave that finished the last step emits `running` at stepIndex === length.
+	const stepLabel =
+		step === undefined
+			? "after the last step"
+			: `step ${run.state.stepIndex + 1} of ${steps.length}: ${step.name}`;
+	const pausedState = applyStepPause(run.state, stepLabel).nextState;
+
+	effects.emit({
+		action: "state",
+		...pausedState,
+		runId: run.invocation.runId,
+	});
+	effects.logInfo(
+		`Workflow was interrupted by a harness restart; paused at ${stepLabel}. Resume with /wf-resume`,
+	);
+	return pausedState;
+}
+
 async function withWorkflowExecution(
 	effects: WorkflowEffectContext,
 	execute: () => Promise<CommandResult>,
@@ -194,6 +249,11 @@ async function withWorkflowExecution(
 		return await execute();
 	} finally {
 		executingSessions.delete(effects.sessionId);
+		await effects.releaseRunResources().catch((error: unknown) => {
+			effects.logWarn(
+				`Releasing run resources failed: ${extractErrorMessage(error)}`,
+			);
+		});
 		startPendingWorkflows(effects);
 	}
 }
@@ -330,24 +390,6 @@ function handleExecutionFailure(
 		kind: "error",
 		text: `Workflow ${action} failed at step ${displayStep}/${totalSteps}: ${message}. Fix the cause, then press Retry or run /wf-resume`,
 	};
-}
-
-/**
- * Type predicate ensuring an unknown value is a non-null, non-array object.
- */
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * Detects whether an error indicates Cordis context inactivation during fiber unload.
- */
-function isInactiveContextError(err: unknown): boolean {
-	if (isRecord(err) && err.code === "INACTIVE_EFFECT") {
-		return true;
-	}
-	// edge case: Cordis throws a generic Error containing "inactive context" when session or fiber unloads mid-turn
-	return extractErrorMessage(err).includes("inactive context");
 }
 
 /**
@@ -842,6 +884,15 @@ async function runWorkflowSteps({
 									message: previous.message,
 								}),
 								resumeChildId: previous.childId,
+								...(previous.presetId !== undefined
+									? { resumePresetId: previous.presetId }
+									: {}),
+								...(previous.presetBase !== undefined
+									? { resumePresetBase: previous.presetBase }
+									: {}),
+								...(previous.presetDropped !== undefined
+									? { resumePresetDropped: previous.presetDropped }
+									: {}),
 							},
 							signal,
 						);
@@ -909,6 +960,17 @@ async function runWorkflowSteps({
 						recordWaveFailed(waveProgress, item, {
 							...(err instanceof SubagentStepError
 								? { childId: err.childId }
+								: {}),
+							...(err instanceof SubagentStepError && err.presetId !== undefined
+								? { presetId: err.presetId }
+								: {}),
+							...(err instanceof SubagentStepError &&
+							err.presetBase !== undefined
+								? { presetBase: err.presetBase }
+								: {}),
+							...(err instanceof SubagentStepError &&
+							err.presetDropped !== undefined
+								? { presetDropped: [...err.presetDropped] }
 								: {}),
 							stopReason:
 								err instanceof SubagentStepError ? err.stopReason : "error",
@@ -1613,8 +1675,7 @@ async function validateWorkflowSubagents(
 					effectiveArgs,
 				);
 				if (interpolated.includes("{{")) continue;
-				const parsed = parseSubagentShorthand(interpolated);
-				configToValidate = normalizeSubagentConfig(parsed);
+				configToValidate = resolveRawSubagent(interpolated, step.config);
 			} else {
 				const interpolatedConfig = interpolateSubagentConfig(
 					step.config,
@@ -1901,6 +1962,13 @@ async function executeValidatedWorkflowDirect(
 	} finally {
 		cleanupAbort();
 		effects.setStatus("idle");
+		// contract: every execution releases what it derived, including the queued drain path that
+		// never enters withWorkflowExecution. That wrapper calls release again to retry failures.
+		await effects.releaseRunResources().catch((error: unknown) => {
+			effects.logWarn(
+				`Releasing run resources failed: ${extractErrorMessage(error)}`,
+			);
+		});
 	}
 }
 
@@ -1996,6 +2064,8 @@ async function prepareWorkflowResume(
 		return sessionError;
 	}
 
+	// No state repair here: admission is not yet claimed, and a concurrent admission can
+	// start executing across the `whenIdle` await. The repair runs in `executeWorkflowResume`.
 	const run = foldWorkflowState(effects.snapshotEvents());
 	if (!run) {
 		return {
@@ -2034,10 +2104,14 @@ async function executeWorkflowResume({
 	instructions?: string;
 	run: WorkflowRun;
 }): Promise<CommandResult> {
-	const { workflow: doc, invocation, state } = run;
-	const nextStepIndex = isResumeStep(state)
-		? state.stepIndex
-		: state.stepIndex + 1;
+	const { workflow: doc, invocation } = run;
+	// The caller holds the execution claim, so a run still folded `running` lost its driver
+	// with a previous process. Its current step never finished: retry it, never skip it.
+	const state = pauseInterruptedRun(effects) ?? run.state;
+	const nextStepIndex =
+		state.status === "running" || isResumeStep(state)
+			? state.stepIndex
+			: state.stepIndex + 1;
 
 	const workflowAbortController = new AbortController();
 	const combinedSignal = signal
@@ -2116,7 +2190,9 @@ async function executeWorkflowResume({
  * Purpose: Discards an active, paused, or interrupted workflow, marking it aborted.
  * Contract:
  * - Inputs: effects context for the target session.
- * - Outputs: Promise resolving to CommandResult (success or error).
+ * - Outputs: Promise resolving to CommandResult (success or error). A run left `running`
+ *   by a previous process is aborted directly by `applyAbort`; only a live execution
+ *   blocks a discard, and `withWorkflowExecution` rejects that first.
  * - Throws: None.
  */
 export function discardWorkflow(options: {
@@ -2144,12 +2220,6 @@ async function discardWorkflowDirect({
 			text: "No active workflow to discard",
 		};
 	}
-	if (run.state.status === "running") {
-		return {
-			kind: "error",
-			text: "Cannot discard an actively running workflow; stop execution first",
-		};
-	}
 	if (
 		run.state.status === "completed" ||
 		// edge case: a pre-upgrade failure was recorded as aborted with an error; discard clears it.
@@ -2163,7 +2233,12 @@ async function discardWorkflowDirect({
 
 	const { workflow: doc, state, invocation } = run;
 	const runId = invocation.runId;
-	const stepName = `: ${doc.steps[state.stepIndex].name}`;
+	const step = doc.steps[state.stepIndex];
+	// edge case: a run interrupted right after its last wave reports stepIndex === steps.length.
+	const position =
+		step === undefined
+			? "after the last step"
+			: `at step ${state.stepIndex + 1} of ${doc.steps.length}: ${step.name}`;
 	const transition = applyAbort(state, doc.steps.length, false);
 	effects.emit({
 		action: "state",
@@ -2174,17 +2249,17 @@ async function discardWorkflowDirect({
 		action: "step",
 		id: `wf-step-${runId}-${state.stepIndex}-discarded`,
 		stepIndex: state.stepIndex,
-		label: `Workflow discarded at step ${state.stepIndex + 1} of ${doc.steps.length}${stepName}`,
+		label: `Workflow discarded ${position}`,
 		kind: "error",
 		runId,
 	});
 	effects.logInfo(
-		`Workflow '${doc.name ?? run.invocation.targetPath}' discarded by user at step ${state.stepIndex + 1}/${doc.steps.length}`,
+		`Workflow '${doc.name ?? run.invocation.targetPath}' discarded by user ${position}`,
 	);
 
 	return {
 		kind: "success",
-		text: `Workflow discarded at step ${state.stepIndex + 1}/${doc.steps.length}`,
+		text: `Workflow discarded ${step === undefined ? "after the last step" : `at step ${state.stepIndex + 1}/${doc.steps.length}`}`,
 	};
 }
 

@@ -1,48 +1,25 @@
 import type { TypertRemoteNamespace } from "@deepseek-ai/dsh-typert-protocol";
 import type {
 	GitDiffView,
-	GitRepository,
 	GitReviewComment,
-	ReviewCatalog,
-} from "@lukstei/util-review-ui/types";
+	PresentedReviewScope,
+} from "@lukstei/dsh-util/types";
 
-export function createMockRepository(
-	cwd = "/repo/project-alpha",
-	branches = [
-		{
-			ref: "refs/heads/feature/oauth",
-			label: "feature/oauth",
-			modifiedAt: Date.now() - 3600_000,
-			base: "refs/remotes/origin/main",
-			kind: "git" as const,
+export const presentScope: PresentedReviewScope = {
+	kind: "branch",
+	repository: "/repo/project-alpha",
+	ref: "refs/heads/feature/oauth",
+	base: { kind: "manual", ref: "refs/remotes/origin/main" },
+	revision: {
+		kind: "commit",
+		commit: {
+			sha: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+			subject: "feat: Implement PKCE code challenge verification",
+			author: "Jane Doe",
+			date: "2026-11-03T10:00:00Z",
 		},
-		{
-			ref: "refs/heads/fix/memory-leak",
-			label: "fix/memory-leak",
-			modifiedAt: Date.now() - 86400_000,
-			base: "refs/remotes/origin/main",
-			kind: "git" as const,
-		},
-	],
-): GitRepository {
-	return {
-		cwd,
-		target: "refs/remotes/origin/main",
-		baselines: [{ ref: "refs/remotes/origin/main", label: "origin/main" }],
-		gitbutlerError: null,
-		branches,
-	};
-}
-
-export function createMockCatalog(
-	repo = createMockRepository(),
-): Extract<ReviewCatalog, { kind: "git" }> {
-	return {
-		kind: "git",
-		repository: repo,
-		repositories: [repo],
-	};
-}
+	},
+};
 
 export function createMockComment(
 	id: string,
@@ -100,46 +77,12 @@ export function createMockDiffView(path = "src/auth.ts"): GitDiffView {
 }
 
 export function createMockApi(): TypertRemoteNamespace<"workspaceReview"> {
-	const catalog = createMockCatalog();
 	const diffView = createMockDiffView();
 
 	return {
-		catalog: async () => ({ ok: true, value: catalog }),
-		commits: async () => ({
-			ok: true,
-			value: {
-				commits: [
-					{
-						sha: "a1b2c3d4",
-						subject: "feat: Implement PKCE code challenge verification",
-						author: "Jane Doe",
-						date: "2026-11-03",
-					},
-				],
-				hasMore: false,
-			},
-		}),
 		view: async () => ({
 			ok: true,
 			value: { kind: "diff", view: diffView },
-		}),
-		resolve: async (_sessionId, target) => ({
-			ok: true,
-			value: {
-				kind: "branch",
-				repository: "/repo/project-alpha",
-				ref: "refs/heads/feature/oauth",
-				base: { kind: "manual", ref: "refs/remotes/origin/main" },
-				revision: {
-					kind: "commit",
-					commit: {
-						sha: target.commit,
-						subject: "feat: Implement PKCE code challenge verification",
-						author: "Jane Doe",
-						date: "2026-11-03T10:00:00Z",
-					},
-				},
-			},
 		}),
 		file: async () => ({
 			ok: true,

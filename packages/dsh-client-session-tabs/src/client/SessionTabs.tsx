@@ -49,9 +49,11 @@ import type {
 import {
 	isAbsoluteWorkspacePath,
 	pathPartsOf,
+	relativizeToCwd,
 	resolveWorkspacePath,
 	sessionFileAddress,
 } from "@deepseek-ai/dsh-util-workspace-path";
+import { conversationPanePhase } from "@lukstei/dsh-util/hack/conversation-pane-phase";
 import {
 	createContext,
 	useContext,
@@ -63,8 +65,14 @@ import {
 } from "react";
 import { imageMimeTypeOf, previewKindOf } from "./file-preview.ts";
 import "./contract.ts";
-import { QuoteSource } from "@lukstei/util-review-ui/client/QuoteSource.tsx";
+import { QuoteSource } from "@lukstei/dsh-util/client/QuoteSource.tsx";
+import {
+	CODE_LINE_SELECTOR,
+	COMPOSER_INPUT_SELECTOR,
+} from "@lukstei/dsh-util/hack/chat-dom";
+import { sessionPanelStore } from "./panel-store.ts";
 import { ToolbarStatus } from "./SessionTitle.tsx";
+import { SessionSidePanel } from "./SidePanel.tsx";
 import { sessionTabsStore, type TabOverlay } from "./session-tabs-store.ts";
 
 /** Resolve a Markdown file link against the active overlay document's directory. */
@@ -152,25 +160,16 @@ function usePanePhase(
 ): { phase: "settling" | "hero" | "active"; hero: boolean } {
 	const session = useSession((value) => value);
 	const conversation = useConversation((value) => value);
-	// smell: conversation phase duplicated because client bundle cannot require non-platform plugin @deepseek-ai/dsh-client-ui-conversation; upgrade when harness exports conversationPhase in platform runtime
-	const active =
-		conversation.activeTargets.size > 0 ||
-		(!session.blank && !session.awaitingFirstTurn) ||
-		session.running;
-	const shellPhase = active
-		? "active"
-		: session.promptAttempted
-			? "engaging"
-			: "blank";
 	const summaryBlank = useSessions((state) => state.byId[sessionId]?.blank);
-	const settling =
-		shellPhase === "blank" &&
-		session.openState === "loading" &&
-		summaryBlank !== true;
-	const hero =
-		shellPhase === "blank" &&
-		(session.openState === "open" || summaryBlank === true);
-	return { phase: settling ? "settling" : hero ? "hero" : "active", hero };
+	return conversationPanePhase({
+		activeTargets: conversation.activeTargets.size,
+		blank: session.blank,
+		awaitingFirstTurn: session.awaitingFirstTurn,
+		running: session.running,
+		promptAttempted: session.promptAttempted,
+		openState: session.openState,
+		summaryBlank,
+	});
 }
 
 type FilePageState =
@@ -270,7 +269,7 @@ export function syncLinkedLineHighlight(
 	endLine?: number,
 ): Element | undefined {
 	if (container === null || container === undefined) return undefined;
-	const rows = container.querySelectorAll("pre .line");
+	const rows = container.querySelectorAll(`pre ${CODE_LINE_SELECTOR}`);
 	const hasTarget =
 		line !== undefined && Number.isSafeInteger(line) && line >= 1;
 	const start = hasTarget ? line - 1 : -1;
@@ -327,6 +326,7 @@ function FileOverlay({
 	);
 	const codeContentRef = useRef<HTMLDivElement>(null);
 	const scrolledTargetRef = useRef<string | undefined>(undefined);
+	const scrollRestoredRef = useRef(false);
 	const loadMoreRef = useRef<() => Promise<void>>(async () => {});
 	const fullText =
 		(state.status === "markdown" || state.status === "text") &&
@@ -601,7 +601,26 @@ function FileOverlay({
 	}
 	const truncated = state.nextOffset !== undefined;
 	return (
-		<div className="dsh-tabs-file">
+		<div
+			className="dsh-tabs-file"
+			ref={(element) => {
+				if (element === null || scrollRestoredRef.current) return;
+				scrollRestoredRef.current = true;
+				// read from the store: scrolling saves without publishing, so `overlay` can be stale
+				const saved = sessionTabsStore.getOverlay(hostSessionId);
+				if (saved?.kind !== "file" || saved.scrollTop === undefined) return;
+				element.scrollTop = saved.scrollTop;
+				// the saved position outranks the jump to a linked line
+				scrolledTargetRef.current = targetKey;
+			}}
+			onScroll={(event) => {
+				sessionTabsStore.saveFileScroll(
+					hostSessionId,
+					overlay.address,
+					event.currentTarget.scrollTop,
+				);
+			}}
+		>
 			{state.status === "markdown" && rendered ? (
 				<QuoteSource
 					className="dsh-tabs-file-markdown"
@@ -842,10 +861,7 @@ function resolveOverlayChrome(
 
 const NO_WINDOWS: readonly TabOverlay[] = [];
 
-function isSummariesEqual(
-	a: readonly (SessionSummary | undefined)[],
-	b: readonly (SessionSummary | undefined)[],
-): boolean {
+function isSameItems<T>(a: readonly T[], b: readonly T[]): boolean {
 	return a.length === b.length && a.every((item, index) => item === b[index]);
 }
 
@@ -918,7 +934,15 @@ export function SessionPaneContent({
 						]
 					: undefined,
 			),
-		isSummariesEqual,
+		isSameItems,
+	);
+	// the working directory of each file window's session, to shorten its header path
+	const windowCwds = useSessions(
+		(s) =>
+			stack.map((entry) =>
+				entry.kind === "file" ? s.byId[entry.ownerSessionId]?.cwd : undefined,
+			),
+		isSameItems,
 	);
 	const windows = stack.map((entry, index) => ({
 		entry,
@@ -965,7 +989,7 @@ export function SessionPaneContent({
 		const next =
 			[...pane.querySelectorAll<HTMLElement>(".dsh-tabs-overlay-close")].at(
 				-1,
-			) ?? pane.querySelector<HTMLElement>("[data-composer-input]");
+			) ?? pane.querySelector<HTMLElement>(COMPOSER_INPUT_SELECTOR);
 		next?.focus();
 	}, [stack]);
 
@@ -995,7 +1019,10 @@ export function SessionPaneContent({
 						)}
 						{entry.kind === "file" ? (
 							<PathLabel
-								path={entry.fullPath ?? entry.path}
+								path={relativizeToCwd(
+									entry.fullPath ?? entry.path,
+									windowCwds[index],
+								)}
 								className="dsh-tabs-overlay-tab-path dsh-pin"
 							/>
 						) : entry.kind === "session" ? (
@@ -1121,14 +1148,27 @@ export function SessionTabsView({
 	renderFactorySlot,
 }: PropsRuntime<"main", "session-tabs"> &
 	PropsRenderFactories &
-	PropsRenderSlots<"sessionTabs.pane" | "sessionTabs.toolbar.actions">) {
-	const { selectedId, native } = useSyncExternalStore(
+	PropsRenderSlots<
+		| "sessionTabs.pane"
+		| "sessionTabs.toolbar.actions"
+		| "sessionTabs.panel.section"
+		| "sessionTabs.panel.section.actions"
+	>) {
+	const { selectedId, native, overlays } = useSyncExternalStore(
 		sessionTabsStore.subscribe,
 		sessionTabsStore.getSnapshot,
 	);
+	// The workspace's direction and the card read one measured presentation.
+	const { docked } = useSyncExternalStore(
+		sessionPanelStore.subscribe,
+		sessionPanelStore.getSnapshot,
+	);
+	// The panel belongs to the one shown session and steps aside for a window.
+	const workspaceRef = useRef<HTMLDivElement>(null);
 	if (selectedId === undefined || native) return null;
 	const ref = sessionTabsStore.getReference(selectedId);
 	if (ref === undefined) return null;
+	const windowOpen = overlays.get(selectedId) !== undefined;
 	return (
 		<div className="dsh-tabs-root">
 			<SessionProvider session={ref}>
@@ -1137,8 +1177,20 @@ export function SessionTabsView({
 					renderSlot={renderSlot}
 					renderFactorySlot={renderFactorySlot}
 				/>
-				<div className="dsh-tabs-pane" data-session-pane={selectedId}>
-					{renderSlot("sessionTabs.pane", {})}
+				<div
+					className="dsh-tabs-workspace"
+					data-presentation={docked ? "docked" : "overlay"}
+					ref={workspaceRef}
+				>
+					<div className="dsh-tabs-pane" data-session-pane={selectedId}>
+						{renderSlot("sessionTabs.pane", {})}
+					</div>
+					{!windowOpen && (
+						<SessionSidePanel
+							container={workspaceRef}
+							renderSlot={renderSlot}
+						/>
+					)}
 				</div>
 			</SessionProvider>
 		</div>

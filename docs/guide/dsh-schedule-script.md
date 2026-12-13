@@ -23,7 +23,7 @@ description: Poll something in the background without spending tokens.
 
 1. Ask the agent for a recurring check, for example: `Check main CI every 5 minutes. Wake me only if it fails.`
 2. The agent writes a script (usually in `.agents/scripts/`) and replies with the proposed schedule: script path, title, interval and initial state.
-3. Read the script. It will run with your user permissions. Reply to confirm, or ask for changes.
+3. Read the script. Reply to confirm, or ask for changes.
 4. After you confirm, the agent test-runs the script once and, if that works, schedules it.
 5. Watch the timer button in the prompt toolbar. When the script returns a prompt, it appears as `[Scheduled Task: <script path>]` followed by the text, and the agent responds.
 
@@ -65,12 +65,14 @@ None needed; defaults work. The minimum interval is 60 seconds and a script run 
 ## Works with
 
 - Requires the DSH schedule service; without it the plugin does not load and there is nothing to schedule.
-- Needs a Node version that runs `.ts` files natively.
+- Needs a Node version that runs `.ts` files natively, and a bash shell (macOS or Linux).
 - Related: [YAML workflows](/guide/dsh-yaml-workflow) run multi-step routines you start yourself, this plugin runs checks on a timer.
 
 ## Good to know
 
-- **Trust:** scripts run as a normal child process with your user permissions, your environment and the session working directory. There is no sandbox. Read every script before you confirm it.
+- **Sandbox:** scripts run through the same shell as the agent's commands, in the session working directory, with the same sandbox. In a full-access session they are unrestricted, like the agent. Approval prompts do not look inside a script, so read it before you confirm.
+- Environment variables with `KEY`, `PASSWORD`, `SECRET` or `TOKEN` in their name are not passed to scripts.
+- Scripts need a writable temp directory, so they fail in a read-only session. With the `sb` wrapper, allow `$TMPDIR` under `write` in `sandbox.yml`.
 - One script schedule per session. A script that throws, has an invalid result or times out is stopped and its schedule deleted.
 - The confirmation is a chat reply, not a dialog. The agent is told to propose the parameters and wait; the scheduling tools appear on the step after the skill loads.
 - Model Experience: a skill catalog entry is always present and two tools appear once the skill loads. Quiet runs cost no tokens; a wake-up costs the prompt text.

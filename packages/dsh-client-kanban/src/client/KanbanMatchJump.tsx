@@ -5,6 +5,10 @@ import type {
 	UseChat,
 } from "@deepseek-ai/dsh-client-ui-chat/client";
 import { SessionSeq } from "@deepseek-ai/dsh-session/types";
+import {
+	revealHiddenAncestors,
+	scrollIntoTranscript,
+} from "@lukstei/dsh-util/hack/chat-dom";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { phraseRanges } from "./search-match.ts";
 
@@ -32,46 +36,6 @@ function findMessageNode(chat: ChatSnapshot, seq: number) {
 				return false;
 		}
 	});
-}
-
-/** Open collapsed ancestors the way browser find does; true once nothing hides the element. */
-function reveal(element: Element): boolean {
-	let visible = true;
-	for (
-		let current: Element | null = element;
-		current !== null;
-		current = current.parentElement
-	) {
-		if (!current.hasAttribute("hidden")) continue;
-		visible = false;
-		// smell: relies on DSH Chat's browser-find listener; replace with a reveal API once one exists
-		current.dispatchEvent(new Event("beforematch", { bubbles: true }));
-	}
-	return visible;
-}
-
-/** Scroll only the preview's own scrollports; `scrollIntoView` would also move the board. */
-function scrollPreviewTo(row: HTMLElement, range: Range | undefined): void {
-	let current =
-		range === undefined
-			? row.parentElement
-			: range.startContainer.parentElement;
-	while (current !== null) {
-		const outer = current.hasAttribute("data-conversation-scroll");
-		if (
-			outer ||
-			(current.scrollHeight > current.clientHeight &&
-				/auto|scroll/.test(getComputedStyle(current).overflowY))
-		) {
-			const target = (range ?? row).getBoundingClientRect();
-			current.scrollTop +=
-				target.top -
-				current.getBoundingClientRect().top -
-				Math.max(0, (current.clientHeight - target.height) / 2);
-		}
-		if (outer) return;
-		current = current.parentElement;
-	}
 }
 
 /**
@@ -130,7 +94,10 @@ export function KanbanMatchJump({
 				),
 			];
 			// edge case: reveal every part before checking, so one tick opens them all
-			if (rows.length === 0 || rows.map(reveal).includes(false)) {
+			if (
+				rows.length === 0 ||
+				rows.map(revealHiddenAncestors).includes(false)
+			) {
 				later();
 				return;
 			}
@@ -142,7 +109,7 @@ export function KanbanMatchJump({
 			marked = target.row;
 			marked.setAttribute("data-kanban-match", "");
 			CSS.highlights.set(HIGHLIGHT, new Highlight(...target.ranges));
-			scrollPreviewTo(target.row, target.ranges[0]);
+			scrollIntoTranscript(target.ranges[0] ?? target.row);
 		};
 		// edge case: the first tick lets Chat place its own opening scroll position
 		later();

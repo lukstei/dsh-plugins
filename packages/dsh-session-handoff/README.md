@@ -42,7 +42,7 @@ dsh plugin --profile <profile> add @lukstei/dsh-session-handoff
 
 The shipped [`cordis.patch.yml`](cordis.patch.yml) mounts `id: session-handoff` with default thresholds (see [Configuration](#configuration) to override them in your profile `cordis.patch.yml`).
 
-Required Host services (`inject`): `commands`, `llm`, `sessionQuery`, `workingDirectory`, `sessionController`, `sessionTitle`, `workspaceRegistry`, `sessionProjections`. Workspace dependencies: [`@lukstei/dsh-scratch-dir`](../dsh-scratch-dir/README.md) (`scratchDirectory()`), `@lukstei/util-review-ui` (review scope parsing for the Git cards).
+Required Host services (`inject`): `commands`, `llm`, `sessionQuery`, `workingDirectory`, `sessionController`, `sessionTitle`, `workspaceRegistry`, `sessionProjections`. Workspace dependencies: [`@lukstei/dsh-scratch-dir`](../dsh-scratch-dir/README.md) (`scratchDirectory()`), [`@lukstei/dsh-util`](../dsh-util/README.md) (`buildHandoffArgs` for the carried Sidecar card, review scope parsing for the Git cards).
 
 The client half needs `@deepseek-ai/dsh-api-session-controller` and [`@lukstei/dsh-client-session-tabs`](../dsh-client-session-tabs/README.md). Build it with `pnpm build` (emits `dist/client.js`); rebuild and restart after changing `src/client/`. The client bundle is marked `immediately` because no route lazily pulls it in; without stage-one prefetch its watcher would never register.
 
@@ -85,7 +85,7 @@ Server-side and client-side entries.
 
 A small gauge button beside the send button marks a session worth handing off: yellow at 100k prompt tokens, red at 150k. After 5 idle minutes the prompt cache is cold and the bars drop to 70k and 100k. Both bars are also capped at 60% and 80% of the model's context window. For ACP agent sessions, which never report usage to DSH, it reads the agent's context usage from `@zaimokuza/dsh-acp-adapter` once per finished turn. The adapter is an optional peer dependency: without it the ring only covers regular DSH sessions. Clicking the button runs `/handoff` directly; it is disabled while a turn is running or a handoff is in flight. Thresholds live in `src/client/level.ts`.
 
-Code imports (no mount): [`@lukstei/dsh-scratch-dir`](../dsh-scratch-dir/README.md) (`scratchDirectory`), `@lukstei/util-review-ui/review` (`presentedReviewScopeSchema`, `reviewCommit`).
+Code imports (no mount): [`@lukstei/dsh-scratch-dir`](../dsh-scratch-dir/README.md) (`scratchDirectory`), [`@lukstei/dsh-util`](../dsh-util/README.md) (`buildHandoffArgs`; `presentedReviewScopeSchema`, `reviewCommit` from `review`).
 
 Used by: nothing.
 
@@ -106,9 +106,10 @@ Any other argument is an error naming the expected form. A session with no turns
 4. Titles it the way a fork numbers its child: the source title, or the next number when it already ends in one (`Fix search` → `Fix search (1)`, `Fix search (1)` → `Fix search (2)`; full-width `（2）` increments in full-width). At the byte cap the title text gives up the number's bytes, so the number survives the title service's end truncation. An untitled source yields `Handoff <source id>`. The source keeps its title, and a user title pins the new session against auto-generated titles.
 5. Runs `/kanban {"action":"init","createdAt":…}` against the new agent so it appears on the Kanban board. No `prompt` is sent, since that would seed the composer draft with the follow-up text.
 6. Copies the source session's kanban links by replaying its `add-link` commands against the new agent, except `Resumed from session` links that earlier versions added.
-7. Copies the source session's Git review cards: its successful `git-review` command runs are appended to the new session (`command/run` + `command/done`, original `callId` and `scope`) at the first `agent/pre-step`, after `turn/start`, with that turn's number. The conversation node of the review plugin rejects a card whose turn has not started, hence the hook. Without the review plugin the events are inert.
-8. Writes `HANDOFF.md` into the new session's scratch directory and queues the read-the-brief follow-up.
-9. Returns `Handoff launched: <id>`.
+7. Copies the source session's Git review cards: its successful `git-review` command runs are appended to the new session (`command/run` + `command/done`, original `callId`, `scope` and origin) at the first `agent/pre-step`, after `turn/start`, with that turn's number. A run that has no origin yet records the source session and its own turn, so a chained handoff still names the session the commit was presented in. The conversation node of the review plugin rejects a card whose turn has not started, hence the hook. Without the review plugin the events are inert.
+8. Seeds the new session's Sidecar card: one `sidecar-handoff` command run carrying the source session's timeline, problems and language, written before the first turn. The live request/outcome block and the source card's failure notice are not carried. The record also tells the Sidecar plugin that this first turn only reads the brief, so it never summarizes it. Without the Sidecar plugin the events are inert.
+9. Writes `HANDOFF.md` into the new session's scratch directory and queues the read-the-brief follow-up.
+10. Returns `Handoff launched: <id>`.
 
 When the source session is the shown one, the client puts the new session in its place, moves any unsent composer text (including `@` mentions and quotes) into the new composer, and shows an info notice when the source draft held file or image attachments (which stay behind). A source that is not shown keeps its draft. Without the client bundle the session is created but not opened.
 

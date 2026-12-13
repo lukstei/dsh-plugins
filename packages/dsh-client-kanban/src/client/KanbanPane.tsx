@@ -8,9 +8,10 @@ import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session-s
 import type { InjectFace } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { TypertRemoteNamespaceMap } from "@deepseek-ai/dsh-typert-protocol";
+import { workspaceTitleOf } from "@deepseek-ai/dsh-util-workspace-path";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { searchRequestSchema } from "../search.ts";
+import { type KanbanSearchRole, searchRequestSchema } from "../search.ts";
 import { DONE_LANE_VISIBLE_LIMIT, type KanbanLane } from "../types.ts";
 import { KanbanIcon } from "./KanbanIcon.tsx";
 import type { KanbanJump } from "./KanbanMatchJump.tsx";
@@ -42,6 +43,15 @@ const EMPTY_SEARCH_STORE: ObservableSnapshot<KanbanSearchApi | undefined> = {
 	getSnapshot: () => undefined,
 	subscribe: () => () => {},
 };
+
+const SEARCH_ROLE_OPTIONS: readonly {
+	readonly label: string;
+	readonly role?: KanbanSearchRole;
+}[] = [
+	{ label: "All" },
+	{ label: "User", role: "user" },
+	{ label: "Assistant", role: "assistant" },
+];
 
 export interface KanbanPaneInjected {
 	readonly sessionsList: ObservableSnapshot<SessionListState>;
@@ -124,11 +134,15 @@ export function KanbanPane({
 		() => searchViewStore.getSnapshot().query,
 	);
 	const query = searchQuery.trim();
+	const [searchRole, setSearchRole] = useState<KanbanSearchRole | undefined>(
+		() => searchViewStore.getSnapshot().role,
+	);
 	const [searchState, setSearchState] = useState<
 		| { status: "pending" }
 		| {
 				status: "settled";
 				query: string;
+				role: KanbanSearchRole | undefined;
 				scope: string;
 				workspaceId: WorkspaceId | "ungrouped" | undefined;
 				result: Awaited<ReturnType<KanbanSearchApi["searchSessions"]>>;
@@ -136,6 +150,7 @@ export function KanbanPane({
 	>({ status: "pending" });
 	const [eventSearch, setEventSearch] = useState<{
 		readonly query: string;
+		readonly role: KanbanSearchRole | undefined;
 		readonly sessionId: SessionId;
 		readonly items: readonly KanbanSearchEventMatch[];
 		readonly nextCursor?: number;
@@ -143,6 +158,7 @@ export function KanbanPane({
 	} | null>(null);
 	const [loadMoreRequest, setLoadMoreRequest] = useState<{
 		readonly query: string;
+		readonly role: KanbanSearchRole | undefined;
 		readonly sessionId: SessionId;
 		readonly cursor: number;
 		readonly baseItems: readonly KanbanSearchEventMatch[];
@@ -296,30 +312,33 @@ export function KanbanPane({
 			const sessionIds = searchRequestSchema.shape.sessionIds.parse(
 				JSON.parse(searchScope),
 			);
-			void searchSessions({ query, sessionIds }, controller.signal).then(
-				(result) => {
-					if (result.ok) succeededSearches.add(searchSessions);
-					if (!controller.signal.aborted) {
-						setSearchState({
-							status: "settled",
-							query,
-							scope: searchScope,
-							workspaceId: effectiveWorkspaceId,
-							result,
-						});
-					}
-				},
-			);
+			void searchSessions(
+				{ query, sessionIds, role: searchRole },
+				controller.signal,
+			).then((result) => {
+				if (result.ok) succeededSearches.add(searchSessions);
+				if (!controller.signal.aborted) {
+					setSearchState({
+						status: "settled",
+						query,
+						role: searchRole,
+						scope: searchScope,
+						workspaceId: effectiveWorkspaceId,
+						result,
+					});
+				}
+			});
 		}, 250);
 		return () => {
 			clearTimeout(timer);
 			controller.abort();
 		};
-	}, [query, searchSessions, searchScope, effectiveWorkspaceId]);
+	}, [query, searchRole, searchSessions, searchScope, effectiveWorkspaceId]);
 
 	const searchResult =
 		searchState.status === "settled" &&
 		searchState.query === query &&
+		searchState.role === searchRole &&
 		searchState.workspaceId === effectiveWorkspaceId &&
 		searchState.scope === searchScope
 			? searchState.result
@@ -352,8 +371,15 @@ export function KanbanPane({
 			query: searchQuery,
 			focusedId: focusedHitId,
 			workspaceId: effectiveWorkspaceId,
+			role: searchRole,
 		});
-	}, [searchQuery, focusedHitId, effectiveWorkspaceId, searchViewStore]);
+	}, [
+		searchQuery,
+		focusedHitId,
+		effectiveWorkspaceId,
+		searchRole,
+		searchViewStore,
+	]);
 	// edge case: arrowing through results must not open every session, so the preview trails focus
 	const [previewId, setPreviewId] = useState<SessionId | undefined>();
 	useEffect(() => {
@@ -363,8 +389,8 @@ export function KanbanPane({
 
 	const [jump, setJump] = useState<KanbanJump | undefined>();
 	// edge case: selecting a session alone must open it at its own reading position
-	// biome-ignore lint/correctness/useExhaustiveDependencies: both are reset triggers
-	useEffect(() => setJump(undefined), [focusedHitId, query]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: all three are reset triggers
+	useEffect(() => setJump(undefined), [focusedHitId, query, searchRole]);
 
 	useEffect(() => {
 		setLoadMoreRequest(null);
@@ -380,13 +406,14 @@ export function KanbanPane({
 		}
 		const controller = new AbortController();
 		void searchSessionEvents(
-			{ query, sessionId: previewId },
+			{ query, role: searchRole, sessionId: previewId },
 			controller.signal,
 		).then((result) => {
 			if (controller.signal.aborted) return;
 			if (result.ok) {
 				setEventSearch({
 					query,
+					role: searchRole,
 					sessionId: previewId,
 					items: result.value.items,
 					nextCursor: result.value.nextCursor,
@@ -394,6 +421,7 @@ export function KanbanPane({
 			} else {
 				setEventSearch({
 					query,
+					role: searchRole,
 					sessionId: previewId,
 					items: [],
 					error: result.error.message,
@@ -403,13 +431,21 @@ export function KanbanPane({
 		return () => {
 			controller.abort();
 		};
-	}, [query, previewId, focusedHitId, searchResult, searchSessionEvents]);
+	}, [
+		query,
+		searchRole,
+		previewId,
+		focusedHitId,
+		searchResult,
+		searchSessionEvents,
+	]);
 
 	useEffect(() => {
 		if (
 			loadMoreRequest === null ||
 			searchSessionEvents === undefined ||
 			loadMoreRequest.query !== query ||
+			loadMoreRequest.role !== searchRole ||
 			previewId === undefined ||
 			loadMoreRequest.sessionId !== previewId ||
 			previewId !== focusedHitId
@@ -419,7 +455,7 @@ export function KanbanPane({
 		const { cursor, baseItems } = loadMoreRequest;
 		const controller = new AbortController();
 		void searchSessionEvents(
-			{ query, sessionId: previewId, cursor },
+			{ query, role: searchRole, sessionId: previewId, cursor },
 			controller.signal,
 		).then((result) => {
 			if (controller.signal.aborted) return;
@@ -431,6 +467,7 @@ export function KanbanPane({
 				);
 				setEventSearch({
 					query,
+					role: searchRole,
 					sessionId: previewId,
 					items: [...baseItems, ...appended],
 					nextCursor: result.value.nextCursor,
@@ -438,6 +475,7 @@ export function KanbanPane({
 			} else {
 				setEventSearch({
 					query,
+					role: searchRole,
 					sessionId: previewId,
 					items: baseItems,
 					nextCursor: cursor,
@@ -448,11 +486,19 @@ export function KanbanPane({
 		return () => {
 			controller.abort();
 		};
-	}, [loadMoreRequest, query, previewId, focusedHitId, searchSessionEvents]);
+	}, [
+		loadMoreRequest,
+		query,
+		searchRole,
+		previewId,
+		focusedHitId,
+		searchSessionEvents,
+	]);
 
 	const activeEventSearch =
 		eventSearch !== null &&
 		eventSearch.query === query &&
+		eventSearch.role === searchRole &&
 		eventSearch.sessionId === focusedHitId
 			? eventSearch
 			: undefined;
@@ -465,6 +511,7 @@ export function KanbanPane({
 					loadingMore:
 						loadMoreRequest !== null &&
 						loadMoreRequest.query === query &&
+						loadMoreRequest.role === searchRole &&
 						loadMoreRequest.sessionId === focusedHitId,
 					items: activeEventSearch?.items ?? [],
 					hasMore: activeEventSearch?.nextCursor !== undefined,
@@ -479,6 +526,7 @@ export function KanbanPane({
 						}
 						setLoadMoreRequest({
 							query,
+							role: searchRole,
 							sessionId: activeEventSearch.sessionId,
 							cursor: activeEventSearch.nextCursor,
 							baseItems: activeEventSearch.items,
@@ -486,10 +534,15 @@ export function KanbanPane({
 					},
 				};
 
+	const clearSearch = () => {
+		setSearchQuery("");
+		setSearchRole(undefined);
+	};
+
 	const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
 		if (query === "") return;
 		if (event.key === "Escape") {
-			setSearchQuery("");
+			clearSearch();
 			return;
 		}
 		if (event.key === "Enter" && focusedHitId !== undefined) {
@@ -575,9 +628,7 @@ export function KanbanPane({
 						<div className="dsh-kanban-workspace-scroll">
 							{workspaces.map((ws) => {
 								const label =
-									ws.title ||
-									ws.path.split("/").filter(Boolean).pop() ||
-									ws.workspaceId;
+									ws.title || workspaceTitleOf(ws.path) || ws.workspaceId;
 								const counts = workspaceCounts.get(ws.workspaceId);
 								const running = counts ? counts.running : 0;
 								const inReview = counts ? counts.inReview : 0;
@@ -681,11 +732,38 @@ export function KanbanPane({
 							className="dsh-kanban-search-input"
 							placeholder="Search sessions..."
 							value={searchQuery}
-							onChange={(e) => setSearchQuery(e.target.value)}
+							onChange={(e) => {
+								setSearchQuery(e.target.value);
+								// edge case: an emptied query hides the role control, so it must not stay limited
+								if (e.target.value.trim() === "") setSearchRole(undefined);
+							}}
 							onKeyDown={handleSearchKeyDown}
 							aria-label="Search sessions"
 						/>
 					</div>
+				)}
+				{isSearching && (
+					<fieldset
+						className="dsh-kanban-search-roles"
+						aria-label="Message role filter"
+					>
+						{SEARCH_ROLE_OPTIONS.map(({ label, role }) => (
+							<button
+								key={label}
+								type="button"
+								className={`dsh-kanban-search-role ${searchRole === role ? "is-active" : ""}`}
+								aria-pressed={searchRole === role}
+								title={
+									role === undefined
+										? "Search prompts and replies"
+										: `Search only ${label.toLowerCase()} messages`
+								}
+								onClick={() => setSearchRole(role)}
+							>
+								{label}
+							</button>
+						))}
+					</fieldset>
 				)}
 			</div>
 
@@ -727,7 +805,7 @@ export function KanbanPane({
 						hasError={searchResult !== undefined && !searchResult.ok}
 						onFocus={setFocusedId}
 						onOpen={selectSession}
-						onClear={() => setSearchQuery("")}
+						onClear={clearSearch}
 					/>
 				) : (
 					<div className="dsh-kanban-board">

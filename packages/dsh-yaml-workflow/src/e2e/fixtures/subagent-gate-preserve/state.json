@@ -32,8 +32,7 @@
 			"status": "completed",
 			"outputs": {
 				"audit_findings": "Audit findings preserved"
-			},
-			"pauseReason": "gate"
+			}
 		}
 	},
 	"lastResult": {

@@ -5,7 +5,7 @@ import {
 import type { PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type {} from "@lukstei/dsh-client-session-tabs/client-contract";
-import { sessionLinkId } from "@lukstei/util-review-ui/session-link";
+import { sessionLinkId } from "@lukstei/dsh-util/session-link";
 import { useState } from "react";
 import type { KanbanRecord } from "../types.ts";
 

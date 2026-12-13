@@ -6,7 +6,6 @@ steps:
     prompt: "Scan repo"
     subagent:
       provider: fork
-      preset: reviewer
-      model: fast
+      model: "@reviewer/fast"
     output: scan_out
   - gate: "Gate alone step {{outputs.scan_out}}"

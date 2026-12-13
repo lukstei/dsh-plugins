@@ -1,7 +1,18 @@
 import {
 	diffRowLines,
 	displayQuotePath,
-} from "@lukstei/util-review-ui/client/quote.ts";
+} from "@lukstei/dsh-util/client/quote.ts";
+import {
+	ASSISTANT_STEP_SELECTOR,
+	CHAT_FLOW_KEY_ATTRIBUTE,
+	CODE_LINE_SELECTOR,
+	CONTROL_SELECTOR,
+	CONVERSATION_SELECTOR,
+	QUOTE_SOURCE_ATTRIBUTE,
+	REASONING_SELECTOR,
+	TEXT_INTERACTION_EXCLUDE_ATTRIBUTE,
+	TEXT_INTERACTION_SOURCE_ATTRIBUTE,
+} from "@lukstei/dsh-util/hack/chat-dom";
 
 export type Granularity = "sentence" | "block";
 
@@ -14,17 +25,8 @@ export interface HintTarget {
 	key: string;
 }
 
-/** Every agent text node (final, intermediate, streaming); user messages have other kinds. */
-const ASSISTANT_STEP = '[data-chat-flow-kind="assistant-step"]';
-// A step also contains reasoning rows, which are not quotable prose.
-const REASONING = "[data-variant]";
-// Text of controls (code-block copy buttons, banners) is not part of the prose.
-const CONTROL = "[data-code-block-banner]";
-export const CARD = "[data-composer-card]";
-/** One conversation with its composer; a session window nests one inside another. */
-export const CONVERSATION = "[data-conversation-content]";
-// File and diff views declare themselves with `data-quote` (see util-review-ui's QuoteSource).
-const SOURCE = `${ASSISTANT_STEP}, [data-quote]`;
+// File and diff views declare themselves with `data-quote` (see `@lukstei/dsh-util`'s QuoteSource).
+const SOURCE = `${ASSISTANT_STEP_SELECTOR}, [${QUOTE_SOURCE_ATTRIBUTE}]`;
 const BLOCK = "p, li, blockquote, h1, h2, h3, h4, h5, h6, pre, td, th";
 export const MAX_TARGETS = 150;
 
@@ -100,8 +102,8 @@ function isProse(node: Node, block: Element): boolean {
 		(button === null ||
 			button.hasAttribute("title") ||
 			parent.closest("code") !== null) &&
-		parent.closest(CONTROL) === null &&
-		parent.closest(REASONING) === null
+		parent.closest(CONTROL_SELECTOR) === null &&
+		parent.closest(REASONING_SELECTOR) === null
 	);
 }
 
@@ -244,11 +246,11 @@ function blockTargets(
 	if (slices.length === 0 || raw.trim() === "") return [];
 	const doc = block.ownerDocument;
 	// edge case: a step without a flow key falls back to its text, so only then can labels collide
-	const key = source.hasAttribute("data-quote")
+	const key = source.hasAttribute(QUOTE_SOURCE_ATTRIBUTE)
 		? viewKey(source)
 		: (source
-				.closest("[data-chat-flow-key]")
-				?.getAttribute("data-chat-flow-key") ?? raw);
+				.closest(`[${CHAT_FLOW_KEY_ATTRIBUTE}]`)
+				?.getAttribute(CHAT_FLOW_KEY_ATTRIBUTE) ?? raw);
 	const spans: [number, number][] =
 		granularity === "block"
 			? [[0, raw.length]]
@@ -327,9 +329,11 @@ function rowTargets(
 	source: Element,
 	inViewport: (rect: DOMRect) => boolean,
 ): HintTarget[] {
-	const rows = [...source.querySelectorAll(".line")];
+	const rows = [...source.querySelectorAll(CODE_LINE_SELECTOR)];
 	const diff =
-		source.getAttribute("data-quote") === "diff" ? diffRowLines(rows) : null;
+		source.getAttribute(QUOTE_SOURCE_ATTRIBUTE) === "diff"
+			? diffRowLines(rows)
+			: null;
 	return rows.flatMap((row, index) => {
 		const text = row.textContent ?? "";
 		// a diff row's first character is its marker, not content
@@ -362,7 +366,7 @@ export function collectTargets(
 	const targets: HintTarget[] = [];
 	for (const source of root.querySelectorAll(SOURCE)) {
 		if (!inViewport(source.getBoundingClientRect())) continue;
-		const kind = source.getAttribute("data-quote");
+		const kind = source.getAttribute(QUOTE_SOURCE_ATTRIBUTE);
 		let found: HintTarget[];
 		if (kind === "code" || kind === "diff") {
 			found = rowTargets(source, inViewport);
@@ -395,15 +399,17 @@ export function isStepSelection(
 	const start = elementOf(range.startContainer);
 	const end = elementOf(range.endContainer);
 	if (start === null || end === null) return false;
-	const step = start.closest(ASSISTANT_STEP);
-	if (step === null || step !== end.closest(ASSISTANT_STEP)) return false;
+	const step = start.closest(ASSISTANT_STEP_SELECTOR);
+	if (step === null || step !== end.closest(ASSISTANT_STEP_SELECTOR)) {
+		return false;
+	}
 	// edge case: the outer conversation also contains a session window's steps
-	if (step.closest(CONVERSATION) !== conversation) return false;
+	if (step.closest(CONVERSATION_SELECTOR) !== conversation) return false;
 	return [start, end].every(
 		(el) =>
 			el.closest(
 				// buttons are links for hint mode but chrome for a selection: quoting a chip's label alone would lose its destination
-				`button, ${REASONING}, ${CONTROL}, [data-text-interaction-exclude], [data-text-interaction-source]`,
+				`button, ${REASONING_SELECTOR}, ${CONTROL_SELECTOR}, [${TEXT_INTERACTION_EXCLUDE_ATTRIBUTE}], [${TEXT_INTERACTION_SOURCE_ATTRIBUTE}]`,
 			) === null,
 	);
 }

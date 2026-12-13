@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { Context, Logger } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
+import type {} from "@deepseek-ai/dsh-agent-preset-registry";
 import type { CommandId } from "@deepseek-ai/dsh-commands";
 import { createUserMessage, ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import type { SessionEventMap } from "@deepseek-ai/dsh-session";
@@ -16,9 +17,16 @@ import { SessionId } from "@deepseek-ai/dsh-session/types";
 import type {} from "@deepseek-ai/dsh-session-title";
 import { parentAgentOptionsForDelegation } from "@deepseek-ai/dsh-subagent";
 import type {} from "@deepseek-ai/dsh-working-directory";
+import { appendPluginRecord } from "@lukstei/dsh-util/hack/plugin-record";
+import { readSessionLog } from "@lukstei/dsh-util/hack/session-log-refold";
+import { isPathWithin } from "@lukstei/dsh-util/paths";
+import { SCRATCH_ROOT, scratchDirectory } from "@lukstei/dsh-util/scratch";
+import { DerivedPresets, type PresetResolution } from "./derive-preset.ts";
 import {
 	type FileOutputBase,
 	type ModelShortcutMap,
+	SUBAGENT_CAPABILITY_NAMES,
+	type SubagentCapability,
 	type SubagentConfig,
 	type SubagentDispatchResult,
 	WORKFLOW_EVENT_NAME,
@@ -33,10 +41,35 @@ import {
 /** Subagent stop reasons that mean the child never delivered its result. */
 export type SubagentFailureReason = "error" | "max-tokens" | "refusal";
 
+const CAPABILITY_LABELS: Readonly<Record<SubagentCapability, string>> = {
+	"agents-md": "AGENTS.md",
+	skills: "skills",
+};
+
+/** Names the capabilities a child keeps, for the warnings that explain a skipped drop. */
+function capabilityList(names: readonly SubagentCapability[]): string {
+	return names.map((name) => CAPABILITY_LABELS[name]).join(" and ");
+}
+
+/** How a step's capability request resolved: derive a preset, or leave the child's defaults. */
+type CapabilityDrop =
+	| { readonly kind: "derive"; readonly dropped: readonly SubagentCapability[] }
+	| {
+			readonly kind: "keep";
+			readonly reason:
+				| "none-requested"
+				| "fork"
+				| "no-preset-provider"
+				| "no-registry";
+			readonly dropped: readonly SubagentCapability[];
+	  };
+
 /**
  * Purpose: Signals that a subagent run ended without a deliverable result.
  * Contract:
- * - Inputs: provider stop reason, optional diagnostic, and the durable child session id.
+ * - Inputs: provider stop reason, optional diagnostic, the durable child session id, and the
+ *   derived preset the attempt started with plus the composition it was built from (absent when
+ *   the child ran on a stable preset).
  * - Outputs: An Error whose message is user-facing and whose fields let the runner
  *   persist the failure and continue the same child on retry.
  */
@@ -44,15 +77,24 @@ export class SubagentStepError extends Error {
 	readonly stopReason: SubagentFailureReason;
 	readonly diagnostic: string | undefined;
 	readonly childId: string;
+	readonly presetId: string | undefined;
+	readonly presetBase: string | undefined;
+	readonly presetDropped: readonly SubagentCapability[] | undefined;
 
 	constructor({
 		stopReason,
 		diagnostic,
 		childId,
+		presetId,
+		presetBase,
+		presetDropped,
 	}: {
 		readonly stopReason: SubagentFailureReason;
 		readonly diagnostic: string | undefined;
 		readonly childId: string;
+		readonly presetId?: string | undefined;
+		readonly presetBase?: string | undefined;
+		readonly presetDropped?: readonly SubagentCapability[] | undefined;
 	}) {
 		super(
 			diagnostic === undefined || diagnostic.length === 0
@@ -63,6 +105,9 @@ export class SubagentStepError extends Error {
 		this.stopReason = stopReason;
 		this.diagnostic = diagnostic;
 		this.childId = childId;
+		this.presetId = presetId;
+		this.presetBase = presetBase;
+		this.presetDropped = presetDropped;
 	}
 }
 
@@ -176,8 +221,18 @@ export abstract class WorkflowEffectContext {
 	 */
 	abstract canContinueSubagent(config: SubagentConfig): boolean;
 
+	/**
+	 * Releases resources a run created for its subagent steps (derived presets).
+	 * CONTRACT: called when a workflow execution ends, however it ends, and again to retry an
+	 * incomplete release; the default holds none.
+	 */
+	async releaseRunResources(): Promise<void> {}
+
 	/** Emits informational log messages regarding workflow lifecycle */
 	abstract logInfo(message: string): void;
+
+	/** Emits warning log messages for lifecycle work that degraded without failing the run */
+	abstract logWarn(message: string): void;
 
 	/** Resolves the fully-qualified target path for a file output */
 	abstract resolveOutputPath(filePath: string, base: FileOutputBase): string;
@@ -254,6 +309,9 @@ export abstract class WorkflowEffectContext {
 		type: "session/title",
 		data: SessionEventMap["session/title"],
 	): void;
+
+	/** One workflow record as the base emit builds it, before the runtime writes it. */
+	abstract appendRecord(write: WorkflowRecordWrite): void;
 
 	/** Retrieves the full chronological snapshot of session events */
 	abstract snapshotEvents(): readonly {
@@ -348,18 +406,24 @@ export abstract class WorkflowEffectContext {
 			sessionId: this.sessionId,
 		};
 
-		this.appendSessionEvent("command/run", {
+		this.appendRecord({
 			commandId,
 			name: WORKFLOW_EVENT_NAME,
 			args: JSON.stringify(payload),
-			source: { kind: "user" },
-		});
-		this.appendSessionEvent("command/done", {
-			commandId,
-			kind: "success",
-			text: `Workflow action '${event.action}' recorded`,
+			done: {
+				kind: "success",
+				text: `Workflow action '${event.action}' recorded`,
+			},
 		});
 	}
+}
+
+/** One workflow record as the emit path builds it; the runtime owns the write. */
+export interface WorkflowRecordWrite {
+	readonly commandId: CommandId;
+	readonly name: string;
+	readonly args: string;
+	readonly done: { readonly kind: "success" | "error"; readonly text?: string };
 }
 
 export interface DshWorkflowEffectContextOptions {
@@ -367,6 +431,25 @@ export interface DshWorkflowEffectContextOptions {
 	readonly agent: Agent;
 	readonly log?: Logger;
 	readonly modelShortcuts: ModelShortcutMap;
+	/** Capabilities every subagent keeps unless the step sets its own `with`. */
+	readonly subagentWith: readonly SubagentCapability[];
+}
+
+/**
+ * PURPOSE: Resolve one session's scratch directory inside a workspace.
+ * CONTRACT:
+ * - Inputs: the workspace directory and the session id.
+ * - Outputs: the absolute session directory, refused when the id is not one path segment.
+ * - Throws / Errors: an unsafe id is a workflow error, never a directory outside the scratch root.
+ */
+function scratchSessionDirectory(cwd: string, sessionId: string): string {
+	const dir = scratchDirectory(path.resolve(cwd, SCRATCH_ROOT), sessionId);
+	if (dir === undefined) {
+		throw new Error(
+			`Workflow scratch directory: "${sessionId}" is not a session id, refusing to write outside ${SCRATCH_ROOT}.`,
+		);
+	}
+	return dir;
 }
 
 /**
@@ -378,16 +461,19 @@ export interface DshWorkflowEffectContextOptions {
 export class DshWorkflowEffectContext extends WorkflowEffectContext {
 	readonly sessionId: SessionId;
 	readonly modelShortcuts: ModelShortcutMap;
+	private readonly subagentWith: readonly SubagentCapability[];
 	private readonly ctx: Context;
 	private readonly agent: Agent;
 	private readonly log?: Logger;
 	private activeAbortController?: AbortController;
+	private derivedPresets?: DerivedPresets;
 
 	constructor({
 		ctx,
 		agent,
 		log,
 		modelShortcuts,
+		subagentWith,
 	}: DshWorkflowEffectContextOptions) {
 		super();
 		this.ctx = ctx;
@@ -395,6 +481,74 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 		this.sessionId = agent.id as SessionId;
 		this.log = log;
 		this.modelShortcuts = modelShortcuts;
+		this.subagentWith = subagentWith;
+	}
+
+	/**
+	 * Purpose: How the step's capability request resolves: a derived preset, or why the child keeps
+	 * the provider's defaults.
+	 * CONTRACT:
+	 * - `fork` inherits the parent context, and providers without preset support cannot take one.
+	 * - A missing registry is a configuration problem the caller reports; the child keeps defaults.
+	 */
+	private capabilityDrop(config: SubagentConfig): CapabilityDrop {
+		const kept = config.with ?? this.subagentWith;
+		const dropped = SUBAGENT_CAPABILITY_NAMES.filter(
+			(name) => !kept.includes(name),
+		);
+		if (dropped.length === 0)
+			return { kind: "keep", reason: "none-requested", dropped };
+		const provider = this.ctx.subagents.getProvider(config.provider ?? "spawn");
+		if (provider === undefined)
+			return { kind: "keep", reason: "no-preset-provider", dropped };
+		// the inherited context is the more specific reason: such providers also lack preset support.
+		if (provider.inheritsParentContext)
+			return { kind: "keep", reason: "fork", dropped };
+		if (!provider.capabilities.agentPreset)
+			return { kind: "keep", reason: "no-preset-provider", dropped };
+		if (this.ctx.get("agentPresets") === undefined)
+			return { kind: "keep", reason: "no-registry", dropped };
+		return { kind: "derive", dropped };
+	}
+
+	/** Warns about capabilities the base cannot drop and about a base that does not resolve. */
+	private logPresetGaps(stepLabel: string, resolution: PresetResolution): void {
+		if (resolution.agentPreset === undefined) {
+			this.logWarn(
+				`${stepLabel}: no base preset to derive from, so the subagent keeps ${capabilityList(resolution.unmatched)}`,
+			);
+			return;
+		}
+		const baseLabel = resolution.base ?? "the default preset";
+		for (const name of resolution.unmatched) {
+			this.logWarn(
+				`${stepLabel}: '${name}' matched no plugin row in ${baseLabel}, so the subagent keeps it`,
+			);
+		}
+	}
+
+	/** The runner's current preset, so a child differs from its parent only by the requested drop. */
+	private composedPresetId(): string | undefined {
+		return this.ctx.get("agentPresets")?.composedPreset(this.agent.ctx);
+	}
+
+	async releaseRunResources(): Promise<void> {
+		const derived = this.derivedPresets;
+		if (derived === undefined) return;
+		// keep the instance when a release is incomplete, so a later call retries the failures.
+		await derived.release();
+		this.derivedPresets = undefined;
+	}
+
+	private presetsForRun(): DerivedPresets {
+		const presets = this.ctx.get("agentPresets");
+		if (!presets) {
+			throw new Error(
+				"Cannot derive a subagent preset: 'agentPresets' service is unavailable",
+			);
+		}
+		this.derivedPresets ??= new DerivedPresets(presets);
+		return this.derivedPresets;
 	}
 
 	watchAbort(controller: AbortController): () => void {
@@ -502,9 +656,74 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 		const provider = effect.config.provider ?? "spawn";
 
 		const subagentSignal = signal ?? new AbortController().signal;
+		const drop = this.capabilityDrop(effect.config);
+		let agentPreset = effect.config.preset;
+		let resumeChildId = effect.resumeChildId;
+		let derivedPresetId: string | undefined;
+		let derivedPresetBase: string | undefined;
+		let derivedPresetDropped: readonly SubagentCapability[] | undefined;
+		if (drop.kind === "derive") {
+			const base = effect.config.preset ?? this.composedPresetId();
+			const presets = this.presetsForRun();
+			if (effect.resumePresetId !== undefined) {
+				const recordedDropped = effect.resumePresetDropped ?? drop.dropped;
+				try {
+					const restored = await presets.ensure(
+						effect.resumePresetId,
+						effect.resumePresetBase ?? base,
+						recordedDropped,
+					);
+					agentPreset = restored.agentPreset;
+					derivedPresetId = restored.agentPreset;
+					derivedPresetBase = restored.base ?? effect.resumePresetBase ?? base;
+					derivedPresetDropped = recordedDropped;
+					this.logPresetGaps(effect.stepLabel, restored);
+				} catch (error: unknown) {
+					const message =
+						error instanceof Error ? error.message : String(error);
+					this.logWarn(
+						`${effect.stepLabel}: could not restore derived preset '${effect.resumePresetId}' (${message}); starting a new subagent on the recorded capabilities instead`,
+					);
+					// a fresh child cannot mount the recorded preset, so it must not reuse the child id.
+					resumeChildId = undefined;
+					try {
+						const fallback = await presets.resolve(base, recordedDropped);
+						agentPreset = fallback.agentPreset;
+						this.logPresetGaps(effect.stepLabel, fallback);
+						if (fallback.agentPreset !== fallback.base) {
+							derivedPresetId = fallback.agentPreset;
+							derivedPresetBase = fallback.base;
+							derivedPresetDropped = recordedDropped;
+						}
+					} catch (fallbackError: unknown) {
+						const fallbackMessage =
+							fallbackError instanceof Error
+								? fallbackError.message
+								: String(fallbackError);
+						this.logWarn(
+							`${effect.stepLabel}: could not derive a replacement preset (${fallbackMessage}), so the subagent keeps ${capabilityList(recordedDropped)}`,
+						);
+					}
+				}
+			} else {
+				const resolution = await presets.resolve(base, drop.dropped);
+				agentPreset = resolution.agentPreset;
+				this.logPresetGaps(effect.stepLabel, resolution);
+				// compare with the effective base: the registry default is not a derivation.
+				if (resolution.agentPreset !== resolution.base) {
+					derivedPresetId = resolution.agentPreset;
+					derivedPresetBase = resolution.base;
+					derivedPresetDropped = drop.dropped;
+				}
+			}
+		} else if (drop.reason === "no-registry") {
+			this.logWarn(
+				`${effect.stepLabel}: 'agentPresets' is unavailable, so the subagent keeps ${capabilityList(drop.dropped)}`,
+			);
+		}
 		const activation = await this.ctx.subagents.startActivation({
-			...(effect.resumeChildId !== undefined
-				? { childId: SessionId(effect.resumeChildId) }
+			...(resumeChildId !== undefined
+				? { childId: SessionId(resumeChildId) }
 				: {}),
 			provider,
 			label: effect.stepLabel,
@@ -512,7 +731,7 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 			signal: subagentSignal,
 			parent: this.agent,
 			prompt: [{ type: "text", text: effect.promptText }],
-			...(effect.config.preset ? { agentPreset: effect.config.preset } : {}),
+			...(agentPreset ? { agentPreset } : {}),
 			...(effect.config.llmProvider ||
 			effect.config.model ||
 			effect.config.thinking
@@ -546,6 +765,9 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 				stopReason: result.stopReason,
 				diagnostic: result.diagnostic,
 				childId: String(activation.childId),
+				presetId: derivedPresetId,
+				presetBase: derivedPresetBase,
+				presetDropped: derivedPresetDropped,
 			});
 		}
 		const outputText = result.output
@@ -688,12 +910,25 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 		}
 	}
 
+	logWarn(message: string): void {
+		if (this.log) {
+			this.log.warn(message);
+		}
+	}
+
 	resolveOutputPath(filePath: string, base: FileOutputBase): string {
 		const cwd = this.ctx.workingDirectory.get(this.agent.session);
 		if (base === "workspace") {
 			return path.resolve(cwd, filePath);
 		}
-		return path.resolve(cwd, ".agents/scratch", this.sessionId, filePath);
+		const dir = scratchSessionDirectory(cwd, String(this.sessionId));
+		const resolved = path.resolve(dir, filePath);
+		if (!isPathWithin(resolved, dir)) {
+			throw new Error(
+				`Workflow scratch output "${filePath}" resolves outside the session scratch directory.`,
+			);
+		}
+		return resolved;
 	}
 
 	async checkFileWritten(resolvedPath: string): Promise<boolean> {
@@ -715,7 +950,7 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 
 	async ensureScratchDirectory(): Promise<string> {
 		const cwd = this.ctx.workingDirectory.get(this.agent.session);
-		const baseScratchDir = path.resolve(cwd, ".agents/scratch");
+		const baseScratchDir = path.resolve(cwd, SCRATCH_ROOT);
 		let baseExists = false;
 		try {
 			const s = await stat(baseScratchDir);
@@ -729,7 +964,10 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 			await mkdir(baseScratchDir, { recursive: true });
 			await writeFile(path.join(baseScratchDir, ".gitignore"), "*\n", "utf8");
 		}
-		const sessionScratchDir = path.resolve(baseScratchDir, this.sessionId);
+		const sessionScratchDir = scratchSessionDirectory(
+			cwd,
+			String(this.sessionId),
+		);
 		await mkdir(sessionScratchDir, { recursive: true });
 		return sessionScratchDir;
 	}
@@ -745,11 +983,15 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 		(this.agent.session.append as (t: string, d: unknown) => void)(type, data);
 	}
 
+	appendRecord(write: WorkflowRecordWrite): void {
+		appendPluginRecord(this.agent.session, write);
+	}
+
 	snapshotEvents(): readonly {
 		readonly type: string;
 		readonly data?: unknown;
 	}[] {
-		return this.agent.session.snapshotEvents();
+		return readSessionLog(this.agent.session);
 	}
 
 	setStatus(status: "running" | "idle"): void {

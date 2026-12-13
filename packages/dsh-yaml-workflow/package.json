@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-yaml-workflow",
-	"version": "0.2.3-alpha.4.1",
+	"version": "0.2.3-alpha.4.2",
 	"description": "Execute sequential prompt workflows from YAML",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -58,12 +58,15 @@
 		}
 	},
 	"dependencies": {
+		"@lukstei/dsh-util": "workspace:*",
 		"yaml": "catalog:",
 		"zod": "catalog:"
 	},
 	"devDependencies": {
 		"@deepseek-ai/cordis": "catalog:",
+		"@deepseek-ai/cordis-plugin-include": "catalog:",
 		"@deepseek-ai/dsh-agent": "catalog:",
+		"@deepseek-ai/dsh-agent-preset-registry": "catalog:",
 		"@deepseek-ai/dsh-api-session-controller": "catalog:",
 		"@deepseek-ai/dsh-client-store": "catalog:",
 		"@deepseek-ai/dsh-client-ui-chat": "catalog:",
@@ -93,7 +96,9 @@
 	},
 	"peerDependencies": {
 		"@deepseek-ai/cordis": "*",
+		"@deepseek-ai/cordis-plugin-include": "*",
 		"@deepseek-ai/dsh-agent": "*",
+		"@deepseek-ai/dsh-agent-preset-registry": "*",
 		"@deepseek-ai/dsh-api-session-controller": "*",
 		"@deepseek-ai/dsh-client-ui-chat": "*",
 		"@deepseek-ai/dsh-client-ui-conversation": "*",

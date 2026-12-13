@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { paneCss } from "@lukstei/util-review-ui/pane-css";
+import { paneCss } from "@lukstei/dsh-util/hack/pane-css-inline";
 import { defineConfig } from "tsdown";
 import ts from "typescript-transpile";
 import {

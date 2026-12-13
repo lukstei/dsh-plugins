@@ -31,7 +31,7 @@ import {
 	WORKFLOW_EVENT_NAME,
 	type WorkflowConfig,
 } from "./index.ts";
-import { executeWorkflow } from "./runner.ts";
+import { executeWorkflow, resumeWorkflow } from "./runner.ts";
 import type { WorkflowRunSummary } from "./types.ts";
 
 test("plain Node imports the built JavaScript package entry", () => {
@@ -169,9 +169,9 @@ function createMockContext() {
 		ctx,
 		registeredCommands,
 		registeredTools,
-		offeredTo(session: unknown): string[] {
-			// type-safe: tool offering reads only the Agent's Session.
-			const agent = { session } as Agent;
+		offeredTo(session: { readonly id: string }): string[] {
+			// type-safe: the plugin reads only the Agent's identity and Session here.
+			const agent = { id: session.id, session } as unknown as Agent;
 			onAgentCreated({ agent });
 			return offered.getAll(agent).map((tool) => tool.name);
 		},
@@ -190,7 +190,10 @@ function createMockContext() {
 test("plugin metadata exports", () => {
 	assert.equal(name, "dsh-workflow-runner");
 	// edge case: the shipped plugin row uses an empty config, so the default must materialize.
-	assert.deepEqual(Config({} as WorkflowConfig), { modelShortcuts: {} });
+	assert.deepEqual(Config({} as WorkflowConfig), {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 	assert.deepEqual(inject, [
 		"commands",
 		"sessionProjections",
@@ -210,6 +213,7 @@ test("apply does not start when the model shortcut config is invalid", async () 
 		() =>
 			apply(ctx as unknown as Context, {
 				modelShortcuts: { fast: "deepseek-chat" },
+				subagentWith: [],
 			}),
 		/Invalid config for dsh-workflow-runner:\n- modelShortcuts\.fast: expected '<llmProvider>\/<model>\[:thinking\]'/,
 	);
@@ -221,7 +225,10 @@ test("apply does not start when the model shortcut config is invalid", async () 
 
 test("apply registers commands and tool", async () => {
 	const { ctx, registeredCommands, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 
 	assert.ok(registeredCommands.has("wf"));
 	assert.ok(registeredCommands.has("wf-resume"));
@@ -236,14 +243,21 @@ test("apply throws when injected tools service is missing", async () => {
 	const { ctx } = createMockContext();
 	const ctxNoTools = { ...ctx, tools: undefined };
 	await assert.rejects(
-		async () => apply(ctxNoTools as unknown as Context, { modelShortcuts: {} }),
+		async () =>
+			apply(ctxNoTools as unknown as Context, {
+				modelShortcuts: {},
+				subagentWith: [],
+			}),
 		TypeError,
 	);
 });
 
 test("save_output tool: render helper returns formatted text", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
@@ -256,7 +270,10 @@ test("save_output tool: render helper returns formatted text", async () => {
 
 test("save_output tool: when admission guard admits only actively running workflows", async () => {
 	const { ctx, offeredTo } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 
 	// Inactive session: false
 	const inactiveSession = { id: "sess-inactive", snapshotEvents: () => [] };
@@ -293,7 +310,10 @@ test("save_output tool: when admission guard admits only actively running workfl
 
 test("plugin registers embedded skill", async () => {
 	const { ctx, getRegisteredSkill } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 
 	const skill = getRegisteredSkill() as {
 		name: string;
@@ -308,7 +328,10 @@ test("plugin registers embedded skill", async () => {
 
 test("wf_validate tool: when admission guard admits on skill invocation or workflow activity", async () => {
 	const { ctx, offeredTo } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 
 	// 1. Inactive session: false
 	const inactiveSession = { id: "sess-inactive", snapshotEvents: () => [] };
@@ -375,7 +398,10 @@ test("wf_validate tool: when admission guard admits on skill invocation or workf
 
 test("save_output tool execute: fails when agent session is missing", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
@@ -392,7 +418,10 @@ test("save_output tool execute: fails when agent session is missing", async () =
 
 test("save_output tool execute: fails when no active workflow run exists", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
 
@@ -417,7 +446,10 @@ test("save_output tool execute: fails when no active workflow run exists", async
 
 test("save_output tool execute: fails when workflow is not running", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
 
@@ -478,7 +510,10 @@ test("save_output tool execute: fails when workflow is not running", async () =>
 
 test("save_output tool execute: fails when current step declares no outputs", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
 
@@ -539,7 +574,10 @@ test("save_output tool execute: fails when current step declares no outputs", as
 
 test("save_output tool execute: fails when output name is undeclared or non-string", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
 
@@ -609,7 +647,10 @@ test("save_output tool execute: fails when output name is undeclared or non-stri
 
 test("save_output tool execute: successfully saves output and appends events", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
 
@@ -694,7 +735,10 @@ test("save_output tool execute: successfully saves output and appends events", a
 
 test("save_output tool execute: validates and saves list outputs with bounds", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 	const tool = registeredTools.get("save_output");
 	assert.ok(tool);
 
@@ -1040,9 +1084,136 @@ test("save_output tool execute: validates and saves list outputs with bounds", a
 	`);
 });
 
+test("agent creation pauses a run left running by a previous process", async () => {
+	const { ctx, offeredTo } = createMockContext();
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
+
+	const appended: Array<{ type: string; data: unknown }> = [];
+	const session = {
+		id: "sess-restart",
+		header: { cwd: "/tmp" },
+		snapshotEvents: () => appended,
+		append(type: string, data: unknown) {
+			appended.push({ type, data });
+		},
+	};
+	const emit = (payload: Record<string, unknown>): void => {
+		session.append("command/run", {
+			name: WORKFLOW_EVENT_NAME,
+			args: JSON.stringify({ ...payload, sessionId: "sess-restart" }),
+		});
+	};
+	emit({
+		action: "init",
+		workflow: {
+			name: "Restart Flow",
+			args: {},
+			steps: [{ kind: "prompt", name: "First", prompt: "First step" }],
+		},
+		invocation: {
+			targetPath: "flow.yaml",
+			resolvedArgs: {},
+			runId: "restart-run",
+		},
+		runId: "restart-run",
+	});
+	emit({
+		action: "state",
+		status: "running",
+		stepIndex: 0,
+		runId: "restart-run",
+	});
+
+	offeredTo(session);
+
+	const run = foldWorkflowState(appended);
+	assert.equal(run?.state.status, "paused");
+	assert.equal(run?.state.pauseReason, "interrupted");
+	assert.equal(run?.state.stepIndex, 0);
+	// The repair must be attributed to this session, not to whichever session was created.
+	const repair = appended
+		.filter((event) => event.type === "command/run")
+		.map(
+			(event) =>
+				JSON.parse((event.data as { readonly args: string }).args) as {
+					readonly action?: string;
+					readonly status?: string;
+					readonly sessionId?: string;
+				},
+		)
+		.filter((payload) => payload.action === "state")
+		.at(-1);
+	assert.equal(repair?.status, "paused");
+	assert.equal(repair?.sessionId, "sess-restart");
+});
+
+test("agent creation does not pause a workflow this process is executing", async () => {
+	const { ctx, offeredTo } = createMockContext();
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
+
+	const appended: Array<{ type: string; data: unknown }> = [];
+	const session = {
+		id: "sess-live",
+		header: { cwd: "/tmp" },
+		snapshotEvents: () => appended,
+		append(type: string, data: unknown) {
+			appended.push({ type, data });
+		},
+	};
+	const emit = (payload: Record<string, unknown>): void => {
+		session.append("command/run", {
+			name: WORKFLOW_EVENT_NAME,
+			args: JSON.stringify({ ...payload, sessionId: "sess-live" }),
+		});
+	};
+	emit({
+		action: "init",
+		workflow: {
+			name: "Live Flow",
+			args: {},
+			steps: [{ kind: "prompt", name: "First", prompt: "First step" }],
+		},
+		invocation: {
+			targetPath: "flow.yaml",
+			resolvedArgs: {},
+			runId: "live-run",
+		},
+		runId: "live-run",
+	});
+	emit({
+		action: "state",
+		status: "running",
+		stepIndex: 0,
+		runId: "live-run",
+	});
+
+	// A pending resume holds the session in the executing set across its idle wait.
+	const runner = new WorkflowTestRunner({
+		sessionId: "sess-live",
+		behavior: { agent: { initiallyBusy: true, resolveBusyAfterMs: 20 } },
+	});
+	const pending = resumeWorkflow({ effects: runner });
+	const before = appended.length;
+
+	offeredTo(session);
+
+	assert.equal(appended.length, before);
+	assert.equal(foldWorkflowState(appended)?.state.status, "running");
+	await pending;
+});
+
 test("/wf command: returns validation error for missing workflow file", async () => {
 	const { ctx, registeredCommands } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 	const wfCmd = registeredCommands.get("wf");
 	assert.ok(wfCmd);
 
@@ -1064,7 +1235,10 @@ test("/wf command: returns validation error for missing workflow file", async ()
 
 test("/wf command: validates and records a request on success", async () => {
 	const { ctx, registeredCommands, publish } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 	const wfCmd = registeredCommands.get("wf");
 	assert.ok(wfCmd);
 
@@ -1131,7 +1305,10 @@ test("/wf command: validates and records a request on success", async () => {
 
 test("/wf-resume and /wf-abort command handlers invoke corresponding workflows", async () => {
 	const { ctx, registeredCommands } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 
 	const resumeCmd = registeredCommands.get("wf-resume");
 	assert.ok(resumeCmd);
@@ -1181,7 +1358,10 @@ test.each(["complete", "stop", "fail"] as const)(
 	"/wf-resume acknowledges before prompt settlement and survives request cancellation: %s",
 	async (outcome) => {
 		const { ctx, registeredCommands, publish } = createMockContext();
-		await apply(ctx as unknown as Context, { modelShortcuts: {} });
+		await apply(ctx as unknown as Context, {
+			modelShortcuts: {},
+			subagentWith: [],
+		});
 		const resume = registeredCommands.get("wf-resume");
 		assert.ok(resume);
 		const runner = new WorkflowTestRunner({
@@ -1272,7 +1452,10 @@ test.each(["complete", "stop", "fail"] as const)(
 
 test("wf_validate tool: render helper returns formatted text", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 
 	const tool = registeredTools.get("wf_validate");
 	assert.ok(tool);
@@ -1285,7 +1468,10 @@ test("wf_validate tool: render helper returns formatted text", async () => {
 
 test("wf_validate tool execute: fails when agent session is missing", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 
 	const tool = registeredTools.get("wf_validate");
 	assert.ok(tool);
@@ -1302,7 +1488,10 @@ test("wf_validate tool execute: fails when agent session is missing", async () =
 
 test("wf_validate tool execute: validates workflow target and returns diagnostics", async () => {
 	const { ctx, registeredTools } = createMockContext();
-	await apply(ctx as unknown as Context, { modelShortcuts: {} });
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
 
 	const tool = registeredTools.get("wf_validate");
 	assert.ok(tool);

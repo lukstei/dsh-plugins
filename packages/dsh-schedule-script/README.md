@@ -24,7 +24,7 @@ Ask the agent to poll a condition on an interval. It writes a TypeScript check t
 Install: `dsh plugin --profile <profile> add @lukstei/dsh-schedule-script`
 
 1. Ask for a recurring check, for example "check CI every 5 minutes, wake me only on failure".
-2. Read the script and the proposed schedule the agent shows, then confirm. Scripts run with your user permissions and are not sandboxed.
+2. Read the script and the proposed schedule the agent shows, then confirm. Scripts run through the same shell and sandbox as the agent's commands.
 3. Use the timer button in the prompt toolbar for status; manage the schedule on the Automation tasks page (sidebar).
 
 -----
@@ -41,13 +41,13 @@ Install with `dsh plugin --profile <profile> add @lukstei/dsh-schedule-script`. 
       config: {}
 ```
 
-The plugin has no config fields. Required services (`inject`): `commands`, `sessionProjections`, `tools`, `skills`, `schedule`, `agents`, `workingDirectory`. The web client bundle (`./client`) needs `slots`, `remote`, `remote.schedule`.
+The plugin has no config fields. Required services (`inject`): `commands`, `sessionProjections`, `tools`, `skills`, `schedule`, `agents`, `workingDirectory`, `shell`, `sandboxPolicy`. The web client bundle (`./client`) needs `slots`, `remote`, `remote.schedule`.
 
 ### Plugin dependencies
 
 Server-side and client-side entries.
 
-**Server-side** (`inject`: `commands`, `sessionProjections`, `tools`, `skills`, `schedule`, `agents`, `workingDirectory`):
+**Server-side** (`inject`: `commands`, `sessionProjections`, `tools`, `skills`, `schedule`, `agents`, `workingDirectory`, `shell`, `sandboxPolicy`):
 
 | Plugin / service | Required? | Provided by | Effect without it |
 |---|---|---|---|
@@ -58,6 +58,8 @@ Server-side and client-side entries.
 | `schedule` | Required | @deepseek-ai/dsh-schedule | Plugin stays pending; never applies. No automation tasks to create, list or delete. |
 | `agents` | Required | @deepseek-ai/dsh-agent | Plugin stays pending; never applies. |
 | `workingDirectory` | Required | @deepseek-ai/dsh-working-directory | Plugin stays pending; never applies. |
+| `shell` | Required | @deepseek-ai/dsh-bash-sandbox, or `@lukstei/dsh-sandbox-gate/executor` | Plugin stays pending; never applies. Nothing to run scripts with. |
+| `sandboxPolicy` | Required | @deepseek-ai/dsh-sandbox-policy | Plugin stays pending; never applies. |
 
 **Client-side** (`inject`: `slots`, `remote`, `remote.schedule`):
 
@@ -102,7 +104,7 @@ Input `state` is mandatory. Uncaught exceptions, a missing `main`, an invalid re
 | Name | Purpose |
 |---|---|
 | `schedule-script` skill | Registered in the skills catalog. Teaches the contract and a two-turn workflow (write script and propose parameters, then test and schedule after the user confirms). |
-| `test_schedule_script` | One isolated run of a script, as the scheduler would run it. Params: `script_path`, `state` (both required), `timeout_ms` (default `30000`). |
+| `test_schedule_script` | One run of a script, as the scheduler would run it. Params: `script_path`, `state` (both required), `timeout_ms` (default `30000`). |
 | `schedule_script` | Creates a recurring schedule through the `schedule` service. Params: `script_path`, `title`, `state` (required), `interval_seconds` (default and minimum `60`). |
 
 `schedule_script` fails if the session already has an active script schedule, or if another create for the same session is in flight. The schedule prompt is a JSON payload (`kind: "dsh-schedule-script"`, `scriptPath`, `state`, optional `timeoutMs`); the schedule target is the current session.
@@ -118,7 +120,7 @@ Client UI: a status button in the prompt toolbar (`conversation.input.left`, ord
 
 ### CLI runner
 
-The subprocess entry can be run by hand. It reads input JSON and writes output JSON:
+The runner entry can be run by hand. It reads input JSON and writes output JSON:
 
 ```bash
 echo '{"state":{"count":0},"sessionId":"s"}' > /tmp/in.json
@@ -140,7 +142,7 @@ Usage: `runner-cli.ts <scriptPath> <inputPath> <outputPath>`. Output is `{ succe
 | File | Role |
 |---|---|
 | `src/index.ts` | Plugin entry: projection, skill, tools and per-Agent tool offers (`AgentToolRegistry`), `agent/pre-step` hook, schedule verification and cleanup. |
-| `src/executor.ts` | `executeScript`: writes `input.json` in a temp dir (`dsh-script-*`), spawns `process.execPath src/runner-cli.ts <script> <in> <out>` with the session `cwd` and an abort signal, reads `output.json`. Timeout is reported as `Script execution timed out after <n>ms`. |
+| `src/executor.ts` | `executeScript`: writes `input.json` in a temp dir (`dsh-script-*`), runs `process.execPath src/runner-cli.ts <script> <in> <out>` through `ctx.shell` with the session `cwd`, sandbox policy and an abort signal, reads `output.json`. The result goes through a file because a sandbox wrapper may redact or shorten stdout. Timeout is reported as `Script execution timed out after <n>ms`. |
 | `src/runner-cli.ts` | Imports the script, calls `main`, validates the result, writes the output file. |
 | `src/parser.ts` | Schedule prompt payload and reminder-batch parsing and formatting. |
 | `src/fold.ts` | Folds session events into the projection state. |
@@ -158,7 +160,16 @@ State owned by the session: `iteration` is `totalRuns + 1`, and the script's inp
 
 ### Trust boundaries
 
-Script path, state and timeout come from the model through `schedule_script` and are stored in the schedule prompt. Scripts run as a child Node process with the parent environment and the session working directory. There is no sandbox inside this package.
+Script path, state and timeout come from the model and are stored in the schedule prompt. The script file is read at each run, so later edits take effect without confirmation, and the user confirmation is only an instruction in the skill.
+
+What limits a script is the shell it runs in: `ctx.shell`, the executor behind the agent's bash tool, with the session's sandbox policy. A script can do what a command typed by the agent can do:
+
+| Shell setup | What confines the script |
+|---|---|
+| `bash-sandbox` (DSH default) | The session's sandbox mode. `danger-full-access` means unconfined. |
+| `@lukstei/dsh-sandbox-gate/executor` | The `sb` wrapper and its `sandbox.yml`. |
+
+Approval prompts review the commands the agent types, not the contents of a script.
 
 </details>
 
@@ -206,7 +217,11 @@ Admitting the tools changes the tool list, which invalidates the cached prefix o
 
 - One script schedule per session. Another is refused while one is active.
 - The minimum interval is 60 seconds; lower values are clamped.
-- Scripts are not sandboxed by this package.
+- Confinement limits file access as the session shell does; network access stays as open as in that shell.
+- The system temp directory must be writable inside the sandbox. In a `read-only` session every run fails. With `sb`, `sandbox.yml` needs `write: - allow: $TMPDIR`.
+- The shell drops environment variables whose names contain `KEY`, `PASSWORD`, `SECRET` or `TOKEN`. Scripts must read credentials another way, for example through a CLI that is already signed in.
+- The shell caps a run's timeout (default cap 10 minutes).
+- Windows is not supported: the command is quoted for bash, and the Windows shell is PowerShell.
 - Running `.ts` files depends on the Node binary supporting native type stripping; the package passes no flags.
 
 <a id="dev-note"></a>

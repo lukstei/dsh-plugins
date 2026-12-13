@@ -27,6 +27,8 @@ export type {
 } from "./contract.ts";
 
 export const SESSION_TABS_STORAGE_KEY = "dsh-client-session-tabs:state:v1";
+/** `sessionStorage`, so each browser tab keeps its own windows across a reload. */
+const WINDOWS_STORAGE_KEY = "dsh-client-session-tabs:windows:v1";
 
 interface PersistedSessionTabsState {
 	version: 2;
@@ -65,6 +67,17 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
 
 function sessionIdOf(target: SessionTarget): SessionId {
 	return typeof target === "string" ? target : target.childSessionId;
+}
+
+/** Hold a session with its conversation loaded, for the pane or a window. */
+function retainConversation(
+	sessions: ISessions,
+	target: SessionTarget,
+): SessionReference {
+	return sessions.retain(target, {
+		source: "sessionTabs",
+		facets: { conversation: true },
+	});
 }
 
 function isSameWindow(a: TabOverlay, b: TabOverlay): boolean {
@@ -172,11 +185,13 @@ export class SessionTabsStore implements ISessionTabs {
 		}
 	};
 
-	/** Restore the shown session; a version-1 payload only contributes `selectedId` and `native`. */
+	/** Restore the windows and the shown session; a version-1 payload only contributes `selectedId` and `native`. */
 	hydrate = (
 		sessions: ISessions,
 		archivedIds: ReadonlySet<SessionId>,
 	): void => {
+		if (sessions.list.getSnapshot().phase !== "ready") return;
+		this.restoreWindows(sessions);
 		if (typeof localStorage === "undefined") return;
 		try {
 			const raw = localStorage.getItem(SESSION_TABS_STORAGE_KEY);
@@ -192,8 +207,6 @@ export class SessionTabsStore implements ISessionTabs {
 			const id = data.selectedId as SessionId;
 
 			const listSnapshot = sessions.list.getSnapshot();
-			if (listSnapshot.phase !== "ready") return;
-
 			const exists =
 				listSnapshot.byId[id] !== undefined || listSnapshot.ids.includes(id);
 			if (!exists || archivedIds.has(id)) {
@@ -239,6 +252,70 @@ export class SessionTabsStore implements ISessionTabs {
 	private emit = (): void => {
 		this.publish();
 		this.persist();
+		this.persistWindows();
+	};
+
+	private persistWindows = (): void => {
+		if (typeof sessionStorage === "undefined") return;
+		// a session reference and loaded file text are rebuilt on restore
+		const saved = [...this.stacks].map(([hostId, stack]) => [
+			hostId,
+			stack.map((window) => {
+				if (window.kind === "session") {
+					const { reference: _reference, ...rest } = window;
+					return rest;
+				}
+				if (window.kind === "file") {
+					const { contents: _contents, ...rest } = window;
+					return rest;
+				}
+				return window;
+			}),
+		]);
+		try {
+			sessionStorage.setItem(WINDOWS_STORAGE_KEY, JSON.stringify(saved));
+		} catch {
+			// defensive storage isolation: ignore quota/security errors
+		}
+	};
+
+	/** Reopen the windows this browser tab had before the plugin or page reloaded. */
+	private restoreWindows = (sessions: ISessions): void => {
+		if (typeof sessionStorage === "undefined") return;
+		try {
+			const raw = sessionStorage.getItem(WINDOWS_STORAGE_KEY);
+			if (raw === null) return;
+			// cast: only persistWindows writes this versioned key
+			const saved = JSON.parse(raw) as [
+				SessionId,
+				(
+					| Exclude<TabOverlay, { kind: "session" }>
+					| Omit<Extract<TabOverlay, { kind: "session" }>, "reference">
+				)[],
+			][];
+			// edge case: retain publishes the session list synchronously, so the stacks are
+			// assigned only once complete
+			const restored = saved.map(([hostId, stack]) => {
+				const windows = stack.flatMap((window): TabOverlay[] => {
+					if (window.kind !== "session") return [window];
+					try {
+						const reference = retainConversation(sessions, window.target);
+						return [{ ...window, reference }];
+					} catch (error) {
+						console.warn("[session-tabs] window restore failed", error);
+						return [];
+					}
+				});
+				return [hostId, windows] as const;
+			});
+			for (const [hostId, windows] of restored) {
+				if (windows.length > 0) this.stacks.set(hostId, windows);
+			}
+			this.publish();
+		} catch (error) {
+			// storage isolation: an unreadable snapshot must not break activation
+			console.warn("[session-tabs] window restore failed", error);
+		}
 	};
 
 	setCallbacks = (
@@ -416,10 +493,7 @@ export class SessionTabsStore implements ISessionTabs {
 				return;
 			}
 			// edge case: retain throws for an unknown session, so it runs before the stack changes
-			const reference = sessions.retain(target.target, {
-				source: "sessionTabs",
-				facets: { conversation: true },
-			});
+			const reference = retainConversation(sessions, target.target);
 			if (from !== undefined) this.discardStack(pane, from);
 			this.push(pane, {
 				kind: "session",
@@ -489,6 +563,20 @@ export class SessionTabsStore implements ISessionTabs {
 		this.replaceTop(hostId, { ...current, source: !current.source });
 	};
 
+	/** Remember the top file window's scroll position. No publish: nothing renders from it. */
+	saveFileScroll = (
+		hostId: SessionId,
+		address: string,
+		scrollTop: number,
+	): void => {
+		const stack = this.stacks.get(hostId);
+		const current = stack?.at(-1);
+		if (stack === undefined || current?.kind !== "file") return;
+		if (current.address !== address) return;
+		this.stacks.set(hostId, [...stack.slice(0, -1), { ...current, scrollTop }]);
+		this.persistWindows();
+	};
+
 	closeOverlay: ISessionTabs["closeOverlay"] = (hostId, from) => {
 		const stack = this.stacks.get(hostId);
 		if (stack === undefined) return;
@@ -500,10 +588,7 @@ export class SessionTabsStore implements ISessionTabs {
 
 	private retain = (id: SessionId, sessions: ISessions): void => {
 		if (!this.references.has(id)) {
-			const ref = sessions.retain(id, {
-				source: "sessionTabs",
-				facets: { conversation: true },
-			});
+			const ref = retainConversation(sessions, id);
 			// edge case: a listener inside retain may have loaded the same session
 			if (this.references.has(id)) ref.release();
 			else this.references.set(id, ref);
@@ -558,6 +643,9 @@ export class SessionTabsStore implements ISessionTabs {
 		try {
 			if (typeof localStorage !== "undefined") {
 				localStorage.removeItem(SESSION_TABS_STORAGE_KEY);
+			}
+			if (typeof sessionStorage !== "undefined") {
+				sessionStorage.removeItem(WINDOWS_STORAGE_KEY);
 			}
 		} catch {
 			// ignore

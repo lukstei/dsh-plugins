@@ -10,10 +10,16 @@ import {
 	parseSubagentShorthand,
 	RUNNER_MODEL_TOKENS,
 } from "./parser.ts";
-import type { ModelShortcutMap, ModelShortcutRoute } from "./types.ts";
+import {
+	type ModelShortcutMap,
+	type ModelShortcutRoute,
+	SUBAGENT_CAPABILITY_NAMES,
+	type SubagentCapability,
+} from "./types.ts";
 
 export interface WorkflowConfig {
 	readonly modelShortcuts: Readonly<Record<string, string>>;
+	subagentWith: SubagentCapability[];
 }
 
 export const Config: Schema<WorkflowConfig> = Schema.object({
@@ -21,6 +27,13 @@ export const Config: Schema<WorkflowConfig> = Schema.object({
 		.default({})
 		.description(
 			"Short names for full subagent model routes '<llmProvider>/<model>[:thinking]', e.g. fast: deepseek/deepseek-chat.",
+		),
+	subagentWith: Schema.array(
+		Schema.union(SUBAGENT_CAPABILITY_NAMES.map((name) => Schema.const(name))),
+	)
+		.default([])
+		.description(
+			"Capabilities subagents keep by default ('agents-md', 'skills'). Subagents start without both unless the step lists them in 'with'. Not applied to fork subagents.",
 		),
 });
 
@@ -67,7 +80,7 @@ export function parseModelShortcuts(
 
 		if (parsed.preset !== undefined) {
 			errors.push(
-				`modelShortcuts.${shortcutName}: shortcut values cannot set an agent preset; set 'preset' on the step`,
+				`modelShortcuts.${shortcutName}: shortcut values cannot set an agent preset; name one in the step's model shorthand ('@preset/<name>/<shortcut>')`,
 			);
 			continue;
 		}

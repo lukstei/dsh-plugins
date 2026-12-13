@@ -13,12 +13,8 @@ import {
 	type SessionId,
 } from "@deepseek-ai/dsh-session/types";
 import type { RemoteResult } from "@deepseek-ai/dsh-typert-protocol";
+import { SCRATCH_ROOT, scratchDirectory } from "@lukstei/dsh-util/scratch";
 
-/**
- * Workspace-relative scratch tree.
- * Source of truth: `packages/dsh-scratch-dir/src/index.ts` (`scratchDirectory`).
- */
-const SCRATCH_ROOT = ".agents/scratch";
 /** Directory levels below the session scratch directory the walk enters. */
 const MAX_DEPTH = 4;
 /** Files one session group lists before it reports the rest as omitted. */
@@ -58,17 +54,6 @@ export type ListScratchDirectory = (
 	path: string,
 	signal: AbortSignal,
 ) => Promise<RemoteResult<WorkspaceDirectoryListing>>;
-
-/**
- * Purpose: Name one session's scratch directory inside its own workspace.
- * Contract:
- * - Inputs: a session id issued by the Host.
- * - Outputs: the workspace-relative `.agents/scratch/<id>` path.
- * - Throws / Errors: Never throws.
- */
-export function scratchDirectoryPath(sessionId: SessionId): string {
-	return `${SCRATCH_ROOT}/${sessionId}`;
-}
 
 /**
  * Purpose: Resolve the handoff chain that owns the shown session's scratch files.
@@ -123,7 +108,10 @@ export async function loadScratchFiles(
 	list: ListScratchDirectory,
 	signal: AbortSignal,
 ): Promise<ScratchLoad> {
-	const root = scratchDirectoryPath(sessionId);
+	const root = scratchDirectory(SCRATCH_ROOT, sessionId);
+	// edge case: the id comes from a projection that only checks "is a string", so the
+	// shared guard decides; an unsafe id has no addressable directory.
+	if (root === undefined) return { status: "missing" };
 	const files: ScratchFile[] = [];
 	const queue: Array<{ readonly path: string; readonly depth: number }> = [
 		{ path: root, depth: 0 },

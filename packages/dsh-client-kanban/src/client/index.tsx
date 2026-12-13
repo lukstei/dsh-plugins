@@ -8,9 +8,20 @@ import type {
 import type { WorkspaceId } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type {} from "@deepseek-ai/dsh-api-workspace-files/remote";
 import type { ObservableSnapshot } from "@deepseek-ai/dsh-client-store";
+import type { MainPanelId } from "@deepseek-ai/dsh-client-ui-layout/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { RemoteResult } from "@deepseek-ai/dsh-typert-protocol";
 import { fileAddressFor } from "@deepseek-ai/dsh-util-workspace-path";
+import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
+import { clientSessionService } from "@lukstei/dsh-util/hack/client-sessions";
+import {
+	clearConversationDraft,
+	hasConversationDraft,
+	readConversationDraft,
+	writeConversationDraft,
+} from "@lukstei/dsh-util/hack/conversation-draft";
+import { interceptMethod } from "@lukstei/dsh-util/hack/method-override";
+import { activeSubagentParentIds } from "@lukstei/dsh-util/hack/subagent-hierarchy";
 import type { z } from "zod";
 import {
 	type fillStatusResultSchema,
@@ -27,7 +38,6 @@ import { KanbanMain } from "./KanbanMain.tsx";
 import type { KanbanSearchApi } from "./KanbanPane.tsx";
 import { KanbanPaneStatus, KanbanTitleStatus } from "./KanbanPaneStatus.tsx";
 import { KanbanSessionPreview } from "./KanbanSessionPreview.tsx";
-import { KanbanStatusDot } from "./KanbanStatusDot.tsx";
 import { KanbanTransitionDropdown } from "./KanbanTransitionDropdown.tsx";
 import { createNavigation } from "./navigation.ts";
 import { OPENED_STORAGE_KEY, trackOpenedSessions } from "./opened-sessions.ts";
@@ -38,7 +48,6 @@ import { KanbanSearchViewStore } from "./search-state.ts";
 import { sidebarModeStore } from "./sidebar-mode.ts";
 import {
 	deriveKanbanBoard,
-	extractActiveSubagentParentIds,
 	getStoredKanbanWorkspace,
 	isSessionRelevantToSidebar,
 	resolveKanbanStartSession,
@@ -66,50 +75,6 @@ async function sendKanbanCommand(
 	await session.command(`/kanban ${JSON.stringify(payload)}`);
 }
 
-function readStoredDraftText(id: SessionId): string | undefined {
-	if (typeof localStorage === "undefined") return undefined;
-	try {
-		const existing = localStorage.getItem(`dsh.conversation.${id}`);
-		if (!existing) return undefined;
-		const parsed: unknown = JSON.parse(existing);
-		if (typeof parsed !== "object" || parsed === null || !("draft" in parsed)) {
-			return undefined;
-		}
-		if (typeof parsed.draft === "string") return parsed.draft;
-		if (
-			typeof parsed.draft === "object" &&
-			parsed.draft !== null &&
-			"text" in parsed.draft &&
-			typeof parsed.draft.text === "string"
-		) {
-			return parsed.draft.text;
-		}
-		return undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-function clearSessionDraft(id: SessionId): void {
-	if (typeof localStorage === "undefined") return;
-	try {
-		const key = `dsh.conversation.${id}`;
-		const existing = localStorage.getItem(key);
-		if (!existing) return;
-		const parsed = JSON.parse(existing);
-		if (typeof parsed !== "object" || parsed === null) return;
-		localStorage.setItem(
-			key,
-			JSON.stringify({
-				...parsed,
-				draft: "",
-			}),
-		);
-	} catch {
-		// ignore storage failures
-	}
-}
-
 /**
  * Purpose: Register Kanban UI views, session actions, and optional scoped search.
  * Contract:
@@ -120,8 +85,14 @@ function clearSessionDraft(id: SessionId): void {
 export function apply(ctx: ClientContext): void {
 	const pluginId = "dsh-client-kanban";
 	ctx.provide("sidebarMode", sidebarModeStore);
-	// type-safe: the shared Context also merges the host SessionStore into `sessions`; the client service is ISessions.
-	const sessions = ctx.sessions as unknown as ISessions;
+	const sessions = clientSessionService<ISessions>(ctx.sessions, [
+		"list",
+		"create",
+		"using",
+		"retain",
+		"refresh",
+		"refreshProjections",
+	]);
 	const workspaces = ctx.workspaces;
 	const uiSession = ctx.uiSession;
 
@@ -284,7 +255,7 @@ export function apply(ctx: ClientContext): void {
 				activeSessionId: getActiveSessionId(),
 				shownSessionId: navigation.getSnapshot().selectedId,
 				sessionStatus: uiSession.sessionStatus.getSnapshot(),
-				activeSubagentParentIds: extractActiveSubagentParentIds(snapshot.byId),
+				activeSubagentParentIds: activeSubagentParentIds(snapshot.byId),
 			};
 			fillStatus(
 				snapshot.ids.filter((id) => {
@@ -378,7 +349,7 @@ export function apply(ctx: ClientContext): void {
 					tabsCtx.slots.inject("sessionTabs.subagent.status", () =>
 						tabsCtx.slots.register(
 							{ name: "sessionTabs.subagent.status" },
-							KanbanStatusDot,
+							SessionActivityDot,
 						),
 					),
 				"kanban: subagent status",
@@ -470,50 +441,33 @@ export function apply(ctx: ClientContext): void {
 	// Route native "New session" button / Cmd+N through Kanban startTask while Kanban sidebar is open
 	ctx.effect(() => {
 		const uiWorkspace = ctx.uiWorkspace;
-		const originalStartSession = uiWorkspace.startSession;
-		let disposed = false;
-		const startSession = (
-			workspaceId?: Parameters<typeof originalStartSession>[0],
-			options?: Parameters<typeof originalStartSession>[1],
-		) => {
-			// edge case: a wrapper installed on top of this one keeps calling it after disposal
-			if (disposed) {
-				originalStartSession.call(uiWorkspace, workspaceId, options);
-				return;
-			}
-			const decision = resolveKanbanStartSession({
-				sidebarMode: sidebarModeStore.getSnapshot(),
-				hasArgs: workspaceId !== undefined || options !== undefined,
-				activePanelId: ctx.layout.panelInfo.getSnapshot().activePanelId,
-				activeSessionId:
-					navigation.getSnapshot().selectedId ?? getActiveSessionId(),
-				sessionsById: sessions.list.getSnapshot().byId,
-				workspaces: workspaces.list.getSnapshot().items,
-				sessionStatus: uiSession.sessionStatus.getSnapshot(),
-				storedWorkspaceId: getStoredKanbanWorkspace(),
-			});
-			if (decision.action === "passthrough") {
-				originalStartSession.call(uiWorkspace, workspaceId, options);
-				return;
-			}
-			if (decision.action === "skip") {
-				return;
-			}
-			void startTask(decision.workspaceId).catch((err: unknown) => {
-				console.warn("[Kanban] Failed to start session:", err);
-			});
-		};
-		uiWorkspace.startSession = startSession;
-		return () => {
-			disposed = true;
-			// edge case: the service proxy wraps reads, so only the own property tells whether this wrapper is current
-			if (
-				Object.getOwnPropertyDescriptor(uiWorkspace, "startSession")?.value ===
-				startSession
-			) {
-				uiWorkspace.startSession = originalStartSession;
-			}
-		};
+		return interceptMethod(
+			uiWorkspace,
+			"startSession",
+			(originalStartSession) => (workspaceId, options) => {
+				const decision = resolveKanbanStartSession({
+					sidebarMode: sidebarModeStore.getSnapshot(),
+					hasArgs: workspaceId !== undefined || options !== undefined,
+					activePanelId: ctx.layout.panelInfo.getSnapshot().activePanelId,
+					activeSessionId:
+						navigation.getSnapshot().selectedId ?? getActiveSessionId(),
+					sessionsById: sessions.list.getSnapshot().byId,
+					workspaces: workspaces.list.getSnapshot().items,
+					sessionStatus: uiSession.sessionStatus.getSnapshot(),
+					storedWorkspaceId: getStoredKanbanWorkspace(),
+				});
+				if (decision.action === "passthrough") {
+					originalStartSession.call(uiWorkspace, workspaceId, options);
+					return;
+				}
+				if (decision.action === "skip") {
+					return;
+				}
+				void startTask(decision.workspaceId).catch((err: unknown) => {
+					console.warn("[Kanban] Failed to start session:", err);
+				});
+			},
+		);
 	}, "kanban: startSession");
 
 	const followLink = (id: SessionId, open: () => void) => {
@@ -530,48 +484,24 @@ export function apply(ctx: ClientContext): void {
 		followLink(id, () => navigation.openLinked(ownerId, id));
 
 	const seedDraft = (id: SessionId) => {
-		if (typeof localStorage !== "undefined") {
-			try {
-				const summary = sessions.list.getSnapshot().byId[id];
-				const record = summary?.projectionValues?.kanban;
-				const isRunning = Boolean(
-					summary?.running ||
-						uiSession.sessionStatus.getSnapshot().get(id)?.running,
-				);
-				const key = `dsh.conversation.${id}`;
-				const existing = localStorage.getItem(key);
-
-				if (shouldSeedKanbanDraft(summary, record, isRunning)) {
-					let shouldSeed = !existing;
-					if (existing) {
-						try {
-							const parsed = JSON.parse(existing);
-							if (!parsed.draft) shouldSeed = true;
-						} catch {
-							shouldSeed = true;
-						}
-					}
-					if (shouldSeed) {
-						localStorage.setItem(
-							key,
-							JSON.stringify({
-								draft: record?.prompt,
-								view: null,
-								viewRequest: null,
-							}),
-						);
-					}
-				} else if (
-					isRunning &&
-					record?.prompt &&
-					readStoredDraftText(id) === record.prompt
-				) {
-					// edge case: clear draft when running to remove unsubmitted draft leftover from prepareTask
-					clearSessionDraft(id);
-				}
-			} catch {
-				// ignore storage failures
+		if (typeof localStorage === "undefined") return;
+		const summary = sessions.list.getSnapshot().byId[id];
+		const record = summary?.projectionValues?.kanban;
+		const isRunning = Boolean(
+			summary?.running ||
+				uiSession.sessionStatus.getSnapshot().get(id)?.running,
+		);
+		if (shouldSeedKanbanDraft(summary, record, isRunning)) {
+			if (!hasConversationDraft(localStorage, id) && record?.prompt) {
+				writeConversationDraft(localStorage, id, record.prompt);
 			}
+		} else if (
+			isRunning &&
+			record?.prompt &&
+			readConversationDraft(localStorage, id) === record.prompt
+		) {
+			// edge case: clear draft when running to remove unsubmitted draft leftover from prepareTask
+			clearConversationDraft(localStorage, id);
 		}
 	};
 
@@ -588,7 +518,9 @@ export function apply(ctx: ClientContext): void {
 		searchViewStore,
 		searchResultLimit: SEARCH_RESULT_LIMIT,
 		retainSession,
-		selectPanel: (id: string | null) => ctx.layout.selectPanel(id as never),
+		// smell: upstream brands MainPanelId and exports no factory; the panel key we register can only be admitted by casting to that brand.
+		selectPanel: (id: string | null) =>
+			ctx.layout.selectPanel(id as MainPanelId),
 		fillStatus,
 		startTask,
 		prepareTask: async (prompt: string, workspaceId?: WorkspaceId) => {
@@ -608,24 +540,16 @@ export function apply(ctx: ClientContext): void {
 				});
 			});
 			if (typeof localStorage !== "undefined" && trimmedPrompt) {
-				try {
-					localStorage.setItem(
-						`dsh.conversation.${newId}`,
-						JSON.stringify({
-							draft: trimmedPrompt,
-							view: null,
-							viewRequest: null,
-						}),
-					);
-				} catch {
-					// ignore storage failures
-				}
+				writeConversationDraft(localStorage, newId, trimmedPrompt);
 			}
 			await sessions.refreshProjections(newId);
 			await sessions.refresh();
 		},
 		startPreparedTask: async (id: SessionId, prompt: string) => {
-			const stored = readStoredDraftText(id);
+			const stored =
+				typeof localStorage === "undefined"
+					? undefined
+					: readConversationDraft(localStorage, id);
 			const trimmed = (stored !== undefined && stored.trim()) || prompt.trim();
 			if (trimmed) {
 				const accepted = await sessions.using(
@@ -650,7 +574,9 @@ export function apply(ctx: ClientContext): void {
 					},
 				);
 				if (accepted) {
-					clearSessionDraft(id);
+					if (typeof localStorage !== "undefined") {
+						clearConversationDraft(localStorage, id);
+					}
 				}
 			}
 		},

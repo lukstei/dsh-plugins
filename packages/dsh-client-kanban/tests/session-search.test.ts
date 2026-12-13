@@ -12,6 +12,8 @@ import type {
 	ComponentProps,
 	DependencyList,
 	EffectCallback,
+	KeyboardEvent,
+	MouseEvent,
 } from "react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -154,7 +156,7 @@ const effects: {
 	cleanup: ReturnType<EffectCallback>;
 }[] = [];
 
-function render(injected: KanbanPaneInjected) {
+function render(injected: KanbanPaneInjected, runEffects = true) {
 	do {
 		hooks.dirty = false;
 		hooks.cursor = 0;
@@ -162,6 +164,7 @@ function render(injected: KanbanPaneInjected) {
 		hooks.jsx.mockClear();
 		vi.mocked(useEffect).mockClear();
 		KanbanPane({ ...injected, renderPreview });
+		if (!runEffects) return;
 		for (const [index, [effect, dependencies]] of vi
 			.mocked(useEffect)
 			.mock.calls.entries()) {
@@ -187,6 +190,23 @@ function changeQuery(value: string) {
 	inputProps.onChange({ target: { value } } as ChangeEvent<HTMLInputElement>);
 	render(props);
 }
+
+function roleButton(label: string) {
+	const entry = hooks.jsx.mock.calls.find(
+		([type, value]) =>
+			type === "button" &&
+			(value as ComponentProps<"button">).children === label,
+	);
+	assert(entry);
+	return entry[1] as ComponentProps<"button">;
+}
+
+const roleFilterOffered = () =>
+	hooks.jsx.mock.calls.some(
+		([type, value]) =>
+			type === "button" &&
+			(value as ComponentProps<"button">).children === "User",
+	);
 
 /** Drop every hook slot and effect, so the next render is a fresh mount of the pane. */
 function remount(injected: KanbanPaneInjected = props) {
@@ -387,6 +407,117 @@ test("aborts superseded searches and ignores their late responses", async () => 
 	render(props);
 	expect(visibleIds()).toEqual([]);
 	expect(statusText()).toBe("No matching sessions in this workspace.");
+});
+
+test("offers the role filter only while searching and sends the chosen role", async () => {
+	expect(roleFilterOffered()).toBe(false);
+
+	search.mockResolvedValue({
+		ok: true,
+		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
+	});
+	changeQuery("message");
+	expect(roleFilterOffered()).toBe(true);
+	expect(roleButton("All")["aria-pressed"]).toBe(true);
+	expect(roleButton("User")["aria-pressed"]).toBe(false);
+
+	const user = roleButton("User");
+	assert(user.onClick);
+	user.onClick({} as MouseEvent<HTMLButtonElement>);
+	render(props);
+	await vi.advanceTimersByTimeAsync(250);
+	expect(search).toHaveBeenLastCalledWith(
+		{ query: "message", sessionIds: [id], role: "user" },
+		expect.any(AbortSignal),
+	);
+	render(props);
+	await vi.advanceTimersByTimeAsync(150);
+	render(props);
+	expect(searchEventsMock).toHaveBeenLastCalledWith(
+		{ query: "message", role: "user", sessionId: id },
+		expect.any(AbortSignal),
+	);
+
+	const input = hooks.jsx.mock.calls.find(([type]) => type === "input");
+	assert(input);
+	const { onKeyDown } = input[1] as ComponentProps<"input">;
+	assert(onKeyDown);
+	onKeyDown({ key: "Escape" } as KeyboardEvent<HTMLInputElement>);
+	render(props);
+	expect(visibleIds()).toEqual([id]);
+	expect(props.searchViewStore.getSnapshot()).toEqual({ query: "" });
+	expect(roleFilterOffered()).toBe(false);
+});
+
+test("does not reuse the previous role's result in the commit after a role click", async () => {
+	search.mockResolvedValue({
+		ok: true,
+		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
+	});
+	changeQuery("message");
+	await vi.advanceTimersByTimeAsync(250);
+	render(props);
+	expect(visibleIds()).toEqual([id]);
+
+	const user = roleButton("User");
+	assert(user.onClick);
+	user.onClick({} as MouseEvent<HTMLButtonElement>);
+	// edge case: the search effect resets the settled result after this commit, so only the guard covers it
+	render(props, false);
+	expect(capturedSearchResultsProps().searching).toBe(true);
+	expect(visibleIds()).toEqual([]);
+});
+
+test("drops a pending Show more page when the role changes", async () => {
+	search.mockResolvedValue({
+		ok: true,
+		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
+	});
+	searchEventsMock.mockResolvedValueOnce({
+		ok: true,
+		value: {
+			items: [{ seq: 2, type: "user/message", time: 600, snippet: "match 2" }],
+			nextCursor: 2,
+		},
+	});
+	const pending =
+		Promise.withResolvers<
+			Awaited<ReturnType<KanbanSearchApi["searchSessionEvents"]>>
+		>();
+	searchEventsMock.mockReturnValue(pending.promise);
+
+	changeQuery("message");
+	await vi.advanceTimersByTimeAsync(250);
+	render(props);
+	await vi.advanceTimersByTimeAsync(150);
+	render(props);
+	await Promise.resolve();
+	render(props);
+	const firstPage = capturedSearchResultsProps();
+	assert(firstPage.matches);
+	expect(firstPage.matches.loading).toBe(false);
+	expect(firstPage.matches.hasMore).toBe(true);
+
+	firstPage.matches.onLoadMore();
+	render(props);
+	expect(searchEventsMock).toHaveBeenCalledTimes(2);
+	expect(searchEventsMock.mock.calls[1][0]).toMatchObject({
+		query: "message",
+		sessionId: id,
+		cursor: 2,
+	});
+
+	const user = roleButton("User");
+	assert(user.onClick);
+	user.onClick({} as MouseEvent<HTMLButtonElement>);
+	render(props);
+	await vi.advanceTimersByTimeAsync(250);
+	render(props);
+	expect(
+		searchEventsMock.mock.calls.some(
+			([request]) => request.role === "user" && request.cursor !== undefined,
+		),
+	).toBe(false);
 });
 
 test("clearing restores the board and cancels the debounce or in-flight request", async () => {

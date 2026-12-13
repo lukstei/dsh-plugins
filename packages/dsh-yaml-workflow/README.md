@@ -48,6 +48,7 @@ Required services (`inject`): `commands`, `sessionProjections`, `subagents`, `to
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `modelShortcuts` | mapping of short name to `<llmProvider>/<model>[:thinking]` | `{}` | Short names usable wherever a subagent step names a model. |
+| `subagentWith` | list of `agents-md`, `skills` | `[]` | Capabilities subagents keep by default. See [Subagent context](#subagent-context). |
 
 ```yaml
 - insert:
@@ -61,7 +62,7 @@ Required services (`inject`): `commands`, `sessionProjections`, `subagents`, `to
 
 - A shortcut replaces the model token: `subagent: "fast"`, `subagent: "@reviewer/fast"`, `subagent: "fast:low"`, or `subagent: { model: fast }`. It supplies the LLM provider, model, and (when the value has one) the reasoning effort.
 - Values must name an LLM provider and a model. They cannot set an agent `preset` or use the reserved `inherit` route. Shortcut names use letters, digits, `.`, `_`, or `-`, and cannot be `inherit`, `fork`, or `spawn`.
-- A step's own `llmProvider` and `thinking` win over the shortcut's. `preset` and the subagent `provider` (`spawn`, `fork`, `acp`) stay on the step.
+- A shortcut fills in the model route; the step's own `model` shorthand still supplies the preset (`@preset/…`) and an explicit reasoning effort (`:thinking`). The `provider` (`spawn`, `fork`, `acp`) and `with` stay on the step object.
 - An unknown short name is treated as a plain model id, so workflows that use no shortcuts behave as before.
 - Shortcuts resolve when a step starts, so a config edit affects queued, paused, and resumed runs.
 - Invalid config fails the plugin load with one error listing every bad entry: the plugin does not start, so its commands, tools, and skill are absent.
@@ -80,8 +81,8 @@ Server-side and client-side entries.
 | `tools`, `skills` | Required | @deepseek-ai/dsh-tools, @deepseek-ai/dsh-skill | Plugin stays pending; never applies. |
 | `agents` | Required | @deepseek-ai/dsh-agent | Plugin stays pending; never applies. |
 | `workingDirectory` | Required | @deepseek-ai/dsh-working-directory | Plugin stays pending; never applies. |
-| `agentPresets` | Optional | @deepseek-ai/dsh-agent-preset-registry | `ctx.get('agentPresets')` at validation. Absent: any step with `preset` fails validation (`'agentPresets' service is unavailable`). Steps without `preset` are unaffected. |
-| `llm` | Optional | @deepseek-ai/dsh-llm | `ctx.get('llm')` at validation. Absent: steps setting `llmProvider`/`model`/`thinking` fail validation (`'llm' service is unavailable`); other steps unaffected. |
+| `agentPresets` | Optional | @deepseek-ai/dsh-agent-preset-registry | `ctx.get('agentPresets')` at validation and to derive subagent presets. Absent: a step whose `model` names a preset (`@preset/…`) fails validation (`'agentPresets' service is unavailable`), and subagents keep `AGENTS.md` and skills because nothing can be derived. Other steps run normally. |
+| `llm` | Optional | @deepseek-ai/dsh-llm | `ctx.get('llm')` at validation. Absent: a step whose `model` names an LLM provider or a reasoning effort fails validation (`'llm' service is unavailable`); other steps unaffected. |
 
 **Client-side** (`inject`: `slots`, `conversation`, `uiConversation`, `sessions`):
 
@@ -122,6 +123,7 @@ Used by: nothing.
 #### `/wf-resume`
 
 - Rebuilds the workflow document, invocation arguments, and step index from session events.
+- A run left `running` by a previous process (a Host restart during a step) is resumed at its current step, never past it. The repair happens inside the claimed resume, so concurrent resumptions cannot pause a run another admission just started. A resumed subagent wave re-runs its subagents, because their child sessions are not adopted.
 - After an interruption or a failure, the resumed step gets a `<workflow-resume>` notice telling the agent to inspect existing state and not redo completed work. Resuming from a review gate does not add it.
 - A failed step is retried at the same index, so completed earlier steps and their recorded outputs are reused. Finished subagents of a parallel wave are not re-run; a failed subagent continues in its own child session when its provider allows it, and starts over otherwise.
 - Optional trailing instructions are passed to the resumed step.
@@ -136,7 +138,7 @@ Used by: nothing.
 
 #### `/wf-abort`
 
-Marks the workflow `aborted` in the session event log, appends a discarded `wf-step` notice to the chat, shows the discarded status on the command card, and removes the Retry and Discard buttons from the composer toolbar. An explicit abort drops the stored failure payload and wave progress, so the Retry button disappears and the run offers no further retry control. `/wf-resume` still resumes an aborted run at its current step, as it always could.
+It marks the workflow `aborted` in the session event log, including a run a previous process left `running` (no pause is recorded first), appends a discarded `wf-step` notice to the chat, shows the discarded status on the command card, and removes the Retry and Discard buttons from the composer toolbar. An explicit abort drops the stored failure payload and wave progress, so the Retry button disappears and the run offers no further retry control. `/wf-resume` still resumes an aborted run at its current step, as it always could.
 
 #### `/wf-list`
 
@@ -323,7 +325,7 @@ More: [examples/](https://github.com/lukstei/dsh-plugins/tree/master/packages/ds
 The client card shows the state recorded in the session log:
 
 - `running`: a step is executing.
-- `paused`: stopped at a `gate`, interrupted, or failed. Continue with `/wf-resume` or the toolbar button. A failure keeps `pauseReason: "failed"` and the error text; the button reads **Retry**.
+- `paused`: stopped at a `gate`, interrupted, or failed. Continue with `/wf-resume` or the toolbar button. A failure keeps `pauseReason: "failed"` and the error text; the button reads **Retry**. An interruption keeps `pauseReason: "interrupted"`.
 - `completed`: all steps finished.
 - `aborted`: discarded with `/wf-abort` or the Discard button, or cancelled by signal. Pre-upgrade runs recorded a failure as `aborted` with an error; those still show **Retry** and can be discarded.
 
@@ -333,6 +335,8 @@ The client card shows the state recorded in the session log:
 - A subagent that ends with `error`, `max-tokens`, or `refusal` fails the step, even when the step declares no outputs.
 - Missing or unwritten declared outputs fail the step after the usual retries.
 - The failed step is retried in place; earlier steps and their outputs stay. Parallel subagent steps keep the results of every item that finished, so a retry re-runs only the failed items.
+
+**Restart recovery.** Run state lives in the session log, but the executor does not survive a Host process. When an agent is created for a session whose folded run is still `running`, the plugin records `paused` with `pauseReason: "interrupted"` at the current step before the agent takes any queued input. The card then offers Resume; the interrupted step is retried. A session that is only read (opened without creating an agent) keeps showing `Running...` until its first Resume, Stop, or message.
 
 -----
 
@@ -349,7 +353,7 @@ Functional core, imperative shell. Pure modules (`types.ts`, `parser.ts`, `boole
 | File | Role |
 |---|---|
 | `src/index.ts` | Plugin entry: projection `workflow`, skill, tools, five commands, per-Agent tool offers (`AgentToolRegistry`), `session/event` listener that starts pending workflows on `command/done`. |
-| `src/config.ts` | Plugin config schema (`modelShortcuts`) and startup validation. |
+| `src/config.ts` | Plugin config schema (`modelShortcuts`, `subagentWith`) and startup validation. |
 | `src/runner.ts` | Request, validation, execution, resume, abort, list. |
 | `src/effects.ts` | `DshWorkflowEffectContext`: workflow lookup, file reads, scratch dir, event append. |
 | `src/transitions.ts` | Pure step transitions, pause/abort, state folding, projection. |
@@ -397,10 +401,20 @@ Run by `/wf`, `/wf-validate`, `wf_validate`, and when a queued request starts:
   - `acp-codex-acp/gpt-6.1-sol`, `acp-codex-acp/gpt-6.1-sol:medium`
   - `@reviewer/deepseek-reasoner`, `@reviewer/deepseek-reasoner:high`, `@reviewer/acp-codex-acp/gpt-6.1-sol:medium`
   - templated: `"{{args.effort}}"`, `"@reviewer/{{args.model}}:{{args.thinking}}"`
-- Object: `{ provider?, llmProvider?, preset?, model?, thinking? }`. `model: inherit` (or a template resolving to it) equals the `inherit` shorthand. Omitting `model` inherits the parent's provider and model. `inherit` is reserved and cannot name a model.
+- Object: `{ provider?, model?, with? }`. `model` takes the same shorthand as the string form, including `@preset/…`, `provider/model`, `:thinking`, `inherit`, shortcut names and templates; there are no separate `llmProvider`, `preset` or `thinking` keys (unknown keys fail validation). `provider` (`spawn`, `fork`, `acp`) and `with` are not part of the shorthand and stay on the object. Omitting `model` inherits the parent's provider and model.
 - Shortcuts from the plugin config stand in for `[llmProvider/]model[:thinking]`: `subagent: "@reviewer/fast"`, `subagent: "fast"`, or `subagent: { model: fast }` expands to the configured provider, model, and reasoning effort.
 - Subagents run autonomously. Their output is not injected into later prompt steps unless referenced with `{{outputs.<name>}}`.
 - Every subagent prompt carries a `<rules>` block that forbids intermediate messages (no progress updates, partial results, questions, or acknowledgements) and tells the subagent to put the complete result in its final reply. The result is taken from that reply and the declared outputs only. This is an instruction, not enforcement.
+
+#### Subagent context
+
+Subagents start **without** the global `AGENTS.md` and without skills. A workflow prompt already carries the concrete instructions for the step, and the extra context mostly adds noise and cost, so keeping it is the opt-in.
+
+- **Opt in per step:** `subagent: { model: "…", with: [agents-md, skills] }` keeps those capabilities for that step. `with` replaces the default, so list everything the step should keep. `with: [skills]` keeps skills and drops `AGENTS.md`.
+- **Opt in for everything:** the plugin config `subagentWith: [agents-md, skills]` sets the default for every step; a step's `with` still overrides it. The default is `[]`.
+- `agents-md` is `@deepseek-ai/dsh-agent-instructions`; `skills` is `@deepseek-ai/dsh-skill-filesystem`, `-skill-office`, `-tool-skill` and `-upstream-skills`. Rows match by package name, at top level or inside `group: true` rows, whatever their row id.
+- **How:** the plugin reads the base preset — named in the `model` shorthand as `@preset/…`, otherwise the session's current preset, otherwise the registry default — through `agentPresets.readDocument`, parses it with `parseEntryYaml` (so `!!js` conditions survive), filters the rows, and registers the result as `<base>~<token>-<n>`. A child therefore differs from its parent session only by the requested capabilities; a workflow running inside a workflow child derives one link deeper from that child's preset. One derived preset serves every step with the same base and capability set in a run, and is unregistered when the run ends; running children keep their revision. A failed subagent attempt records the derived preset it started on together with the base preset and dropped capabilities it was built from, and a retry that continues that child re-registers the same id from that composition. When the recorded base can no longer be read, the retry starts a new subagent on a fresh derivation of the same capabilities and logs why.
+- **Where it does not apply, and what is logged:** `fork` subagents inherit the parent session, so nothing is dropped; providers without preset support are never touched; both are silent. Without the `agentPresets` service, or without a base preset, the subagent keeps its defaults and the step logs a warning — as it does when a requested capability matches no row in the preset (rows match by exact package name). ACP subagents may load `AGENTS.md` and skills themselves. A plugin mounted at Host level stays, and a preset that already lacks a capability is used unchanged.
 
 #### `foreach`
 

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import assert from "node:assert/strict";
 import { SessionId } from "@deepseek-ai/dsh-session/types";
-import type { PresentedReviewScope } from "@lukstei/util-review-ui/types";
+import type { PresentedReviewScope } from "@lukstei/dsh-util/types";
 import type { ComponentProps, ComponentType } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -103,6 +103,9 @@ test("renders the running call from its arguments without an open action", async
 	assert(container.querySelector('[data-state="running"]'));
 	assert.match(container.textContent ?? "", /1234567 · dsh-plugins/);
 	assert.equal(container.querySelector("[data-clickable='true']"), null);
+	const runningCard = container.querySelector("[data-review-card]");
+	assert(runningCard);
+	assert.equal(runningCard.querySelector("[data-commit-sha-copy]"), null);
 });
 
 test("shows the commit message and opens the presented scope after the result", async () => {
@@ -139,6 +142,12 @@ test("shows the commit message and opens the presented scope after the result", 
 	assert.match(container.textContent ?? "", /Git review ready: 1234567/);
 	const card = container.querySelector<HTMLElement>("[data-review-card]");
 	assert(card);
+	const hashCopy = card.querySelector("[data-commit-sha-copy]");
+	assert(hashCopy);
+	assert.equal(
+		hashCopy.getAttribute("aria-label"),
+		`Copy commit hash: ${commit.sha}`,
+	);
 	const branchCopy = card.querySelector("[data-branch-name-copy]");
 	assert(branchCopy);
 	assert.equal(

@@ -20,7 +20,7 @@ description: Quote a visible sentence into the composer with keyboard hints.
 
 ## How to use
 
-1. Press `F3`. With one prompt field on screen it is used automatically; with several, click into the one you want to quote into first. Everything quotable that is visible gets labels, and the caret returns to the prompt after a quote.
+1. Press `F4`. With one prompt field on screen it is used automatically; with several, click into the one you want to quote into first. Everything quotable that is visible gets labels, and the caret returns to the prompt after a quote.
 2. Type the letters shown next to the sentence you want. A label disappears once it no longer matches what you typed.
 3. The sentence lands in the composer as a quote. Any other key, a mouse click or a focus change leaves hint mode without quoting.
 
@@ -28,7 +28,7 @@ description: Quote a visible sentence into the composer with keyboard hints.
 
 | Where | Gesture | Result |
 | --- | --- | --- |
-| Focused prompt field, or the only visible one | `F3` | Start or stop hint mode |
+| Focused prompt field, or the only visible one | `F4` | Start or stop hint mode |
 | Agent text (any message, also between tool calls) | Select text | A floating Quote button quotes the selection into that view's composer |
 | Hint mode | `Tab` | Switch between sentence and paragraph targets |
 | Hint mode | `Backspace` | Remove the last typed letter |

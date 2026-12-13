@@ -1,0 +1,38 @@
+{
+	"actions": [
+		{
+			"type": "resume"
+		}
+	],
+	"behavior": {
+		"initialEvents": [
+			{
+				"type": "command/run",
+				"data": {
+					"name": "wf-event",
+					"args": "{\"action\":\"init\",\"workflow\":{\"name\":\"Restart Recovery\",\"args\":{},\"steps\":[{\"kind\":\"prompt\",\"name\":\"First\",\"prompt\":\"First step\"},{\"kind\":\"prompt\",\"name\":\"Second\",\"prompt\":\"Second step\"}]},\"invocation\":{\"targetPath\":\"workflow.yaml\",\"resolvedArgs\":{},\"runId\":\"restart-run\"},\"runId\":\"restart-run\",\"sessionId\":\"test-session\"}"
+				}
+			},
+			{
+				"type": "command/run",
+				"data": {
+					"name": "wf-event",
+					"args": "{\"action\":\"state\",\"status\":\"running\",\"stepIndex\":1,\"runId\":\"restart-run\",\"sessionId\":\"test-session\"}"
+				}
+			}
+		]
+	},
+	"expectedState": {
+		"status": "completed",
+		"stepIndex": 2
+	},
+	"expectedEvents": {
+		"actions": ["state", "state", "step", "state"],
+		"noErrors": true,
+		"commandCount": 4
+	},
+	"expectedResult": {
+		"kind": "success",
+		"textPattern": "Completed workflow"
+	}
+}

@@ -2,7 +2,8 @@
  * Purpose: The one session title, shared by the toolbar and every session window.
  * Contract:
  * - Inputs: the titled session, the pane hosting it and the title's depth in the window stack.
- * - Outputs: status, `workspace / … / title` breadcrumb and the title slots.
+ * - Outputs: status, `workspace / … / title` breadcrumb, the title slots, a copy control for the
+ *   session name and, in the toolbar only, the short session id with its own copy control.
  * - Errors: Never throws.
  */
 import type {
@@ -10,13 +11,79 @@ import type {
 	SessionSummary,
 } from "@deepseek-ai/dsh-api-session-controller/client";
 import { workspaceDisplayTitle } from "@deepseek-ai/dsh-api-workspace-controller/default-workspace";
+import {
+	IconCheckOutlineRegular,
+	IconCopyOutlineRegular,
+	useClipboardCopy,
+} from "@deepseek-ai/dsh-client-ui-primitives";
 import type {
 	FactoryComponentPropsOf,
 	FactoryLocalComponentPropsOf,
 } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import {
+	isSubagent,
+	subagentChain,
+} from "@lukstei/dsh-util/hack/subagent-hierarchy";
 import "./contract.ts";
 import { sessionTabsStore } from "./session-tabs-store.ts";
+
+const SESSION_ID_PREFIX = "session-";
+/** Long enough to tell sessions apart in the toolbar, short enough to stay out of the title's way. */
+const SHORT_SESSION_ID_LENGTH = 8;
+
+/** Ids arrive as `session-<uuid>`; the value users copy and read drops that prefix. */
+function strippedSessionId(id: SessionId): string {
+	return id.startsWith(SESSION_ID_PREFIX)
+		? id.slice(SESSION_ID_PREFIX.length)
+		: id;
+}
+
+/**
+ * Copy-to-clipboard text: the whole label is the control, and a copy glyph fades in on hover or
+ * focus; it is laid out from the start so revealing it never resizes the title.
+ * `hint` repeats the text when it can truncate, so the tooltip still reveals the whole value.
+ */
+function CopyText({
+	className,
+	text,
+	value,
+	label,
+	hint,
+}: {
+	className: string;
+	text: string;
+	value: string;
+	label: string;
+	hint?: string;
+}) {
+	const { copied, onCopy } = useClipboardCopy(value);
+	return (
+		<button
+			type="button"
+			className={className}
+			data-copied={copied ? "true" : undefined}
+			title={
+				copied
+					? `Copied ${label}`
+					: hint === undefined
+						? `Copy ${label}`
+						: `Copy ${label}: ${hint}`
+			}
+			aria-label={copied ? `Copied ${label}` : `Copy ${label}: ${text}`}
+			onClick={onCopy}
+		>
+			<span className="dsh-tabs-copy-text">{text}</span>
+			<span className="dsh-tabs-copy-icon" aria-hidden="true">
+				{copied ? (
+					<IconCheckOutlineRegular size={12} />
+				) : (
+					<IconCopyOutlineRegular size={12} />
+				)}
+			</span>
+		</button>
+	);
+}
 
 function deriveAncestry(list: SessionListState, id: SessionId) {
 	const chain: Array<{
@@ -24,20 +91,14 @@ function deriveAncestry(list: SessionListState, id: SessionId) {
 		displayTitle: string;
 		subagent: boolean;
 	}> = [];
-	const seen = new Set<SessionId>();
-	let cursor: SessionId | undefined = id;
-	while (cursor !== undefined) {
-		if (seen.has(cursor)) break;
-		seen.add(cursor);
-		const summary: SessionSummary | undefined = list.byId[cursor];
+	for (const ancestorId of subagentChain(list.byId, id).reverse()) {
+		const summary: SessionSummary | undefined = list.byId[ancestorId];
 		if (summary === undefined) break;
-		chain.unshift({
+		chain.push({
 			id: summary.id,
 			displayTitle: summary.displayTitle || "Untitled Task",
-			subagent: summary.origin === "subagent",
+			subagent: isSubagent(summary),
 		});
-		if (summary.origin !== "subagent") break;
-		cursor = summary.parentId;
 	}
 	return chain;
 }
@@ -99,6 +160,7 @@ export function SessionTitle({
 				{ from: depth },
 			),
 	};
+	const sessionValue = strippedSessionId(sessionId);
 
 	return (
 		<span className="dsh-tabs-title">
@@ -131,12 +193,27 @@ export function SessionTitle({
 						<span key={summary.id} className="dsh-tabs-crumb-seg">
 							{index > 0 && <span className="dsh-tabs-crumb-sep">/</span>}
 							{isLast && renderSlot("sessionTabs.title.prefix", titleActions)}
-							<span
-								className={`dsh-tabs-crumb ${isLast ? "is-current" : "is-parent"}`}
-								title={crumbTitle}
-							>
-								{crumbTitle}
-							</span>
+							{isLast ? (
+								<CopyText
+									className="dsh-tabs-crumb is-current dsh-tabs-copy"
+									text={crumbTitle}
+									value={summary.displayTitle || "Untitled Task"}
+									label="session name"
+									hint={crumbTitle}
+								/>
+							) : (
+								<span className="dsh-tabs-crumb is-parent" title={crumbTitle}>
+									{crumbTitle}
+								</span>
+							)}
+							{isLast && depth === 0 && (
+								<CopyText
+									className="dsh-tabs-session-id dsh-tabs-copy"
+									text={sessionValue.slice(0, SHORT_SESSION_ID_LENGTH)}
+									value={sessionValue}
+									label="session ID"
+								/>
+							)}
 							{isLast && renderSlot("sessionTabs.title.suffix", titleActions)}
 						</span>
 					);

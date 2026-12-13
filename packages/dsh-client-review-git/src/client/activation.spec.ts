@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { Context, type Plugin } from "@deepseek-ai/cordis";
 import { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { TabOverlay } from "@lukstei/dsh-client-session-tabs/client-contract";
+import type { PresentedReviewScope } from "@lukstei/dsh-util/types";
 import * as React from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import * as ReactDOM from "react-dom";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 import * as zod from "zod";
 
@@ -22,6 +22,17 @@ function isClientPlugin(value: unknown): value is Plugin.Object<void> {
 		value.inject.every((service: unknown) => typeof service === "string")
 	);
 }
+
+const scope: PresentedReviewScope = {
+	kind: "commit",
+	repository: "/repo",
+	commit: {
+		sha: "a".repeat(40),
+		subject: "Commit title",
+		author: "Author",
+		date: "2026-10-25T10:00:00Z",
+	},
+};
 
 test.each(["absent", "before", "after"])(
 	"dsh-client-review client activation with SessionTabs arriving: %s",
@@ -77,23 +88,24 @@ test.each(["absent", "before", "after"])(
 		assert(isClientPlugin(clientPlugin));
 
 		const ctx = new Context();
-		const registeredTabs: Array<{ id: string; kind: string }> = [];
-		const registeredSlots: Array<{ name: string; key?: string; id?: string }> =
-			[];
+		const registeredSlots: Array<{
+			name: string;
+			key?: string;
+			id?: string;
+			inject?: () => {
+				openReview: (sessionId: SessionId, scope: PresentedReviewScope) => void;
+				canOpen: () => boolean;
+			};
+		}> = [];
 		const registeredFactories: Array<{ name: string }> = [];
-		const openResource = vi.fn();
 		const openOverlay = vi.fn();
-		const closeOverlay = vi.fn();
-		const disposeHeader = vi.fn();
-		let toggle: (() => void) | undefined;
-		let renderHeader: (() => string) | undefined;
 		const overlays = new Map<SessionId, TabOverlay>();
 		const provideSplit = () =>
 			ctx.provide("sessionTabs", {
 				getSnapshot: () => ({ overlays }),
 				subscribe: () => () => {},
 				open: openOverlay,
-				closeOverlay,
+				closeOverlay: vi.fn(),
 			});
 		if (splitTiming === "before") provideSplit();
 
@@ -108,13 +120,7 @@ test.each(["absent", "before", "after"])(
 			},
 		});
 		ctx.provide("remote.workspaceFiles", { readBytes: vi.fn() });
-		ctx.provide("sidebarRight", { openResource });
-		ctx.provide("sidebarRightTabs", {
-			register: (tab: { id: string; kind: string }) => {
-				registeredTabs.push(tab);
-				return () => {};
-			},
-		});
+		ctx.provide("sidebarRight", { openResource: vi.fn() });
 
 		ctx.provide("slots", {
 			inject: (_key: string, cb: () => () => void) => cb(),
@@ -124,21 +130,17 @@ test.each(["absent", "before", "after"])(
 					key?: string;
 					id?: string;
 					order?: number;
-					inject?: (sessionId: SessionId) => { toggle: () => void };
+					inject?: () => {
+						openReview: (
+							sessionId: SessionId,
+							scope: PresentedReviewScope,
+						) => void;
+						canOpen: () => boolean;
+					};
 				},
-				component?: React.ComponentType<{
-					sessionId: SessionId;
-					useTabs: (
-						selector: (state: {
-							overlays: Map<SessionId, TabOverlay>;
-						}) => boolean,
-					) => boolean;
-					toggle: () => void;
-				}>,
+				_component?: React.ComponentType<unknown>,
 			) => {
 				const validSlots = new Set([
-					"sidebar.right.pane.tab",
-					"sessionTabs.toolbar.actions",
 					"conversation.chat.turnTail",
 					"tool.call.toolview",
 				]);
@@ -146,23 +148,6 @@ test.each(["absent", "before", "after"])(
 					throw new Error(`Undeclared slot registration: ${def.name}`);
 				}
 				registeredSlots.push(def);
-				if (
-					def.name === "sessionTabs.toolbar.actions" &&
-					component &&
-					def.inject
-				) {
-					const injected = def.inject(SessionId("owning-session"));
-					toggle = injected.toggle;
-					renderHeader = () =>
-						renderToStaticMarkup(
-							React.createElement(component, {
-								sessionId: SessionId("owning-session"),
-								useTabs: (selector) => selector({ overlays }),
-								toggle: injected.toggle,
-							}),
-						);
-					return disposeHeader;
-				}
 				return () => {};
 			},
 			registerFactory: (def: {
@@ -189,80 +174,53 @@ test.each(["absent", "before", "after"])(
 			await fiber.await();
 			if (splitTiming === "after") {
 				provideSplit();
-				await vi.waitFor(() => expect(toggle).toBeTypeOf("function"));
+				await vi.waitFor(() =>
+					expect(
+						registeredSlots
+							.filter((slot) => slot.name === "conversation.chat.turnTail")
+							.every((slot) => slot.inject?.().canOpen()),
+					).toBe(withSplit),
+				);
 			}
 
 			// 2 is FiberState.ACTIVE
 			expect(fiber.state).toBe(2);
 
-			expect(registeredTabs).toEqual([
-				expect.objectContaining({
-					id: "dsh-client-git-diff",
-					kind: "gitbutler",
-				}),
-			]);
-
-			const tabSlots = registeredSlots
-				.filter((s) => s.name === "sidebar.right.pane.tab")
-				.map((s) => s.key);
-			expect(tabSlots).toEqual(["dsh-client-git-diff"]);
 			expect(registeredFactories.map((factory) => factory.name)).toEqual([
 				"gitdiff.review",
 			]);
+			expect(registeredEvents).toHaveLength(1);
 
 			const reviewCards = registeredSlots.filter(
 				(slot) => slot.name === "conversation.chat.turnTail",
 			);
 			expect(reviewCards).toHaveLength(1);
-			expect(registeredEvents).toHaveLength(1);
-
 			const toolViews = registeredSlots.filter(
 				(slot) => slot.name === "tool.call.toolview",
 			);
 			expect(toolViews).toHaveLength(1);
 			expect(toolViews[0].key).toBe("git_review_present");
 
-			const headerActions = registeredSlots.filter(
-				(slot) => slot.name === "sessionTabs.toolbar.actions",
-			);
-			expect(headerActions).toHaveLength(withSplit ? 1 : 0);
+			const injected = reviewCards[0].inject?.();
+			assert(injected);
+			expect(injected.canOpen()).toBe(withSplit);
+			injected.openReview(SessionId("owning-session"), scope);
 			if (withSplit) {
-				expect(headerActions[0].id).toBe("git-review");
-				assert(toggle);
-				assert(renderHeader);
-				expect(renderHeader()).toContain('class="dsh-tabs-icon-btn dsh-pin"');
-				expect(renderHeader()).toContain('<svg width="14" height="14"');
-				toggle();
-				// a toolbar pick starts over instead of stacking
 				expect(openOverlay).toHaveBeenCalledExactlyOnceWith(
 					SessionId("owning-session"),
 					{
 						kind: "slot",
 						slotName: "gitdiff.review",
-						title: "Workspace Review",
-						props: {},
+						title: "Review aaaaaaa",
+						props: { scope },
 						badge: "Review",
 					},
-					{ from: 0 },
 				);
-				overlays.set(SessionId("owning-session"), {
-					kind: "slot",
-					slotName: "gitdiff.review",
-					props: {},
-					title: "Review",
-				});
-				expect(renderHeader()).toContain(
-					'class="dsh-tabs-icon-btn dsh-pin is-pressed"',
-				);
-				expect(renderHeader()).toContain('aria-pressed="true"');
-				toggle();
-				expect(closeOverlay).toHaveBeenCalledExactlyOnceWith(
-					SessionId("owning-session"),
-				);
+			} else {
+				expect(openOverlay).not.toHaveBeenCalled();
 			}
 		} finally {
 			await fiber.dispose();
-			expect(disposeHeader).toHaveBeenCalledTimes(withSplit ? 1 : 0);
 		}
 	},
 );

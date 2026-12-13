@@ -40,6 +40,7 @@ export default defineConfig({
 					guide("dsh-client-hint-quote", "Keyboard quote hints"),
 					guide("dsh-client-favicon-notify", "Tab icon and notifications"),
 					guide("dsh-session-handoff", "Session handoff"),
+					guide("dsh-sidecar", "Sidecar card"),
 				],
 			},
 			{

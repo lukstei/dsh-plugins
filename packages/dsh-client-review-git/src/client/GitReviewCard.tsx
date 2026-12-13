@@ -7,21 +7,16 @@ import type {
 	PropsRuntime,
 } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
-import css, {
-	cssText,
-} from "@lukstei/util-review-ui/client/GitDiffPane.module.css";
-import { ReviewCard } from "@lukstei/util-review-ui/client/ReviewCard.tsx";
+import css, { cssText } from "@lukstei/dsh-util/client/GitDiffPane.module.css";
+import { isRecord } from "@lukstei/dsh-util/json";
 import {
 	GIT_REVIEW_TOOL,
 	presentedReviewScopeSchema,
 	reviewCommit,
-} from "@lukstei/util-review-ui/review";
-import type { PresentedReviewScope } from "@lukstei/util-review-ui/types";
-import {
-	type GitReviewEntry,
-	scopeBranchName,
-	scopeDescription,
-} from "./review-turn.ts";
+} from "@lukstei/dsh-util/review";
+import type { PresentedReviewScope } from "@lukstei/dsh-util/types";
+import { ReviewCard } from "./ReviewCard.tsx";
+import { type GitReviewEntry, scopeLocation } from "./review-turn.ts";
 
 /** Injected face: the session-tabs window opener and availability probe. */
 export interface GitReviewInjected {
@@ -46,10 +41,6 @@ export type GitReviewCardProps = (
 	  }
 ) &
 	InjectFace<GitReviewInjected>;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null;
-}
 
 function extractEntry(block: unknown, key: string): GitReviewEntry | null {
 	if (!isRecord(block) || block.kind !== "tool-result") return null;
@@ -145,8 +136,8 @@ export function GitReviewCard(props: GitReviewCardProps) {
 				<ReviewCard
 					key={review.id}
 					title={reviewCommit(review.scope).subject}
-					description={scopeDescription(review.scope)}
-					branchName={scopeBranchName(review.scope)}
+					commitSha={reviewCommit(review.scope).sha}
+					location={scopeLocation(review.scope)}
 					onOpen={onOpen(review.scope)}
 				/>
 			))}

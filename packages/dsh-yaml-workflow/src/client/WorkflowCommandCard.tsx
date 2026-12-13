@@ -8,7 +8,11 @@ import type { ChatNodeViewProps } from "@deepseek-ai/dsh-client-ui-chat/client";
 import type React from "react";
 import { useState } from "react";
 import { resolveGate } from "../boolean.ts";
-import type { WorkflowInvocation, WorkflowRun } from "../types.ts";
+import type {
+	WorkflowInvocation,
+	WorkflowRun,
+	WorkflowState,
+} from "../types.ts";
 import { CheckIcon, CopyIcon } from "./icons.tsx";
 import { WorkflowStyles } from "./WorkflowStyles.tsx";
 
@@ -99,6 +103,19 @@ export function resolveWorkflowCommand(
 	// edge case: resolved arguments cannot reconstruct historical mapped choices.
 	if (invocation.rawInput === undefined) return undefined;
 	return `/wf ${invocation.rawInput.trim()}`;
+}
+
+/**
+ * Purpose: Names the recorded step position for the aborted card copy.
+ * Contract:
+ * - Inputs: workflow state and the workflow's step count.
+ * - Outputs: "at step N of M" for an in-range index, "after the last step" for the
+ *   boundary a run folds at when its last wave finished (stepIndex === step count).
+ */
+function stepPosition(state: WorkflowState, stepCount: number): string {
+	return state.stepIndex >= stepCount
+		? "after the last step"
+		: `at step ${state.stepIndex + 1} of ${stepCount}`;
 }
 
 /**
@@ -246,8 +263,8 @@ export function WorkflowCommandCard({
 				{isAborted && (
 					<div className="dsh-wf-body" data-error="true">
 						{state.error
-							? `Workflow failed at step ${state.stepIndex + 1} of ${run.workflow.steps.length}: ${state.error}`
-							: `Workflow discarded at step ${state.stepIndex + 1} of ${run.workflow.steps.length}`}
+							? `Workflow failed ${stepPosition(state, run.workflow.steps.length)}: ${state.error}`
+							: `Workflow discarded ${stepPosition(state, run.workflow.steps.length)}`}
 					</div>
 				)}
 			</div>

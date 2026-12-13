@@ -3,10 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
 	formatJobDuration,
 	isJobLive,
+	JOB_PILL_ACTIVE_AFTER_MS,
+	JOB_PILL_ACTIVE_LINGER_MS,
 	jobDotState,
 	jobPillCopy,
 	jobRowMeta,
 	jobStateLabel,
+	nextJobActivityAt,
 	orderedJobs,
 } from "../src/client/jobs-view.ts";
 
@@ -106,17 +109,137 @@ describe("background jobs view logic", () => {
 	it("mirrors the subagent pill's label grammar and names the ongoing count", () => {
 		const live = job({ id: "a" });
 		const done = job({ id: "b", status: "completed", finishedAt: 2_000 });
-		expect(jobPillCopy([live])).toEqual({
+		expect(jobPillCopy([live], 3_500)).toEqual({
 			label: "1 job",
 			tooltip: "Background job running: pnpm build. Click to inspect.",
 		});
-		expect(jobPillCopy([live, done])).toEqual({
+		expect(jobPillCopy([live, done], 3_500)).toEqual({
 			label: "1/2 jobs",
 			tooltip: "1 active of 2 background jobs. Click to inspect.",
 		});
-		expect(jobPillCopy([done, done]).label).toBe("2 jobs");
-		expect(jobPillCopy([done, done]).tooltip).toBe(
+		expect(jobPillCopy([done, done], 10_000).label).toBe("2 jobs");
+		expect(jobPillCopy([done, done], 10_000).tooltip).toBe(
 			"2 background jobs finished. Click to inspect.",
 		);
+	});
+
+	it("holds a live job out of the count until the entry delay", () => {
+		const live = job({ id: "live", startedAt: 1_000 });
+		const done = job({
+			id: "done",
+			status: "completed",
+			startedAt: 0,
+			finishedAt: 100,
+		});
+
+		expect(
+			jobPillCopy([live, done], 1_000 + JOB_PILL_ACTIVE_AFTER_MS - 1).label,
+		).toBe("2 jobs");
+		expect(
+			jobPillCopy([live, done], 1_000 + JOB_PILL_ACTIVE_AFTER_MS).label,
+		).toBe("1/2 jobs");
+	});
+
+	it("keeps an announced job counted through the linger after it settles", () => {
+		const settled = job({
+			id: "settled",
+			status: "completed",
+			startedAt: 1_000,
+			finishedAt: 3_000,
+		});
+		const done = job({
+			id: "done",
+			status: "completed",
+			startedAt: 1_000,
+			finishedAt: 2_000,
+		});
+
+		expect(
+			jobPillCopy([settled, done], 3_000 + JOB_PILL_ACTIVE_LINGER_MS - 1).label,
+		).toBe("1/2 jobs");
+		expect(
+			jobPillCopy([settled, done], 3_000 + JOB_PILL_ACTIVE_LINGER_MS).label,
+		).toBe("2 jobs");
+	});
+
+	it("keeps counting a settle frame that arrives ahead of the clock sample", () => {
+		const settled = job({
+			id: "settled",
+			status: "completed",
+			startedAt: 1_000,
+			finishedAt: 1_800,
+		});
+		const short = job({
+			id: "short",
+			status: "completed",
+			startedAt: 0,
+			finishedAt: 100,
+		});
+
+		// The render that first sees the settled row can still hold a sample
+		// from before the settlement; the announced job must not drop out.
+		expect(jobPillCopy([settled, short], 1_500).label).toBe("1/2 jobs");
+	});
+
+	it("never announces a job that settled inside the entry delay", () => {
+		const short = job({
+			id: "short",
+			status: "completed",
+			startedAt: 1_000,
+			finishedAt: 1_000 + JOB_PILL_ACTIVE_AFTER_MS - 1,
+		});
+		const done = job({
+			id: "done",
+			status: "completed",
+			startedAt: 1_000,
+			finishedAt: 2_000,
+		});
+
+		expect(jobPillCopy([short, done], 3_500).label).toBe("2 jobs");
+	});
+
+	it("keeps the single-job tooltip truthful before the entry delay", () => {
+		const live = job({ id: "live", startedAt: 1_000 });
+		expect(jobPillCopy([live], 1_000).tooltip).toBe(
+			"Background job running: pnpm build. Click to inspect.",
+		);
+	});
+
+	it("keeps the multi-job tooltip neutral while a live job is inside the entry delay", () => {
+		const live = job({ id: "live", startedAt: 1_000 });
+		const short = job({
+			id: "short",
+			status: "completed",
+			startedAt: 0,
+			finishedAt: 100,
+		});
+
+		expect(jobPillCopy([live, short], 1_000)).toEqual({
+			label: "2 jobs",
+			tooltip: "2 background jobs. Click to inspect.",
+		});
+	});
+
+	it("reports the next instant the pill's count changes on its own", () => {
+		const live = job({ id: "live", startedAt: 1_000 });
+		expect(nextJobActivityAt([live], 1_000)).toBe(
+			1_000 + JOB_PILL_ACTIVE_AFTER_MS,
+		);
+		expect(nextJobActivityAt([live], 1_000 + JOB_PILL_ACTIVE_AFTER_MS)).toBe(
+			undefined,
+		);
+
+		const settled = job({
+			id: "settled",
+			status: "completed",
+			startedAt: 1_000,
+			finishedAt: 3_000,
+		});
+		expect(nextJobActivityAt([settled], 3_500)).toBe(
+			3_000 + JOB_PILL_ACTIVE_LINGER_MS,
+		);
+		expect(
+			nextJobActivityAt([settled], 3_000 + JOB_PILL_ACTIVE_LINGER_MS),
+		).toBe(undefined);
 	});
 });

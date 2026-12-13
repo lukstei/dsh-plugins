@@ -16,7 +16,11 @@ import {
 	isAbsoluteWorkspacePath,
 	parseFileAddress,
 } from "@deepseek-ai/dsh-util-workspace-path";
-import { sessionLinkId } from "@lukstei/util-review-ui/session-link";
+import {
+	captureLinks,
+	interceptMethod,
+} from "@lukstei/dsh-util/hack/method-override";
+import { sessionLinkId } from "@lukstei/dsh-util/session-link";
 import { normalizeLineRange, parseFileUri } from "./file-preview.ts";
 import { sessionTabsStore } from "./session-tabs-store.ts";
 
@@ -98,13 +102,6 @@ export function installNavigation(
 ): () => void {
 	const uiWorkspace = ctx.uiWorkspace;
 	const sidebarRight = ctx.sidebarRight;
-	const originalOpenSession = uiWorkspace.openSession;
-	const originalStartSession = uiWorkspace.startSession;
-	const originalOpenResource = sidebarRight.openResource;
-	const originalOpenTab = sidebarRight.openTab;
-	const originalOpenContent = sidebarRight.openContent;
-	const originalOpenResourceIn = sidebarRight.openResourceIn;
-	const originalOpenTabIn = sidebarRight.openTabIn;
 
 	const tabsShown = (): boolean =>
 		!sessionTabsStore.getSnapshot().native &&
@@ -124,21 +121,11 @@ export function installNavigation(
 		}
 		return hostId;
 	};
-	uiWorkspace.openSession = (target: SessionTarget) => {
-		const hostId = sidebarPane();
-		if (hostId !== undefined) {
-			sessionTabsStore.open(hostId, { kind: "session", target });
-			return;
-		}
-		sessionTabsStore.select(
-			typeof target === "string" ? target : target.childSessionId,
-		);
-	};
 
 	/** The native New Session without its main-view reveal: the workspace's blank session, shown in the tabs. */
 	const showBlank = async (
 		workspaceId: Parameters<typeof uiWorkspace.connectWorkspace>[0],
-		options: Parameters<typeof originalStartSession>[1],
+		options: Parameters<typeof uiWorkspace.startSession>[1],
 	): Promise<void> => {
 		const superseded = ctx.layout.beginNavigation();
 		const { agentPreset, ...draft } = options ?? {};
@@ -162,69 +149,96 @@ export function installNavigation(
 		}
 	};
 
-	let disposed = false;
-	const startSession = (
-		workspaceId?: Parameters<typeof originalStartSession>[0],
-		options?: Parameters<typeof originalStartSession>[1],
-	) => {
-		// edge case: a wrapper installed on top of this one keeps calling it after disposal
-		if (disposed || !tabsShown()) {
-			originalStartSession.call(uiWorkspace, workspaceId, options);
-			return;
-		}
-		const { items } = ctx.workspaces.list.getSnapshot();
-		const shown = sessionTabsStore.getSnapshot().selectedId;
-		const target =
-			workspaceId ??
-			items.find(
-				(item) => shown !== undefined && item.sessionIds.includes(shown),
-			)?.workspaceId ??
-			recentWorkspaceId(items, sessions.list.getSnapshot().byId);
-		if (target === undefined) {
-			originalStartSession.call(uiWorkspace, workspaceId, options);
-			return;
-		}
-		void showBlank(target, options).catch(reportNavigationError);
-	};
-	uiWorkspace.startSession = startSession;
-
-	sidebarRight.openResource = (address, options) => {
-		const hostId = sidebarPane();
-		if (hostId === undefined) {
-			originalOpenResource.call(sidebarRight, address, options);
-			return;
-		}
-		const parsed = parseFileAddress(address);
-		if (parsed === undefined) {
-			handOffToSidebar(sidebarRight, hostId, () =>
-				originalOpenResource.call(sidebarRight, address, options),
+	// Every wrapper below passes through after disposal, not just `startSession` as before: a
+	// later wrapper that captured one of these keeps calling it, and a disposed plugin must
+	// forward that call instead of rerouting it.
+	const restoreOpenSession = interceptMethod(
+		uiWorkspace,
+		"openSession",
+		() => (target: SessionTarget) => {
+			const hostId = sidebarPane();
+			if (hostId !== undefined) {
+				sessionTabsStore.open(hostId, { kind: "session", target });
+				return;
+			}
+			sessionTabsStore.select(
+				typeof target === "string" ? target : target.childSessionId,
 			);
-			return;
-		}
-		const rawParams: unknown = options?.params;
-		const line =
-			typeof rawParams === "object" && rawParams !== null && "line" in rawParams
-				? rawParams.line
-				: undefined;
-		const endLine =
-			typeof rawParams === "object" &&
-			rawParams !== null &&
-			"endLine" in rawParams
-				? rawParams.endLine
-				: undefined;
-		sessionTabsStore.open(hostId, {
-			kind: "file",
-			address,
-			ownerSessionId:
-				parsed.scope === "session" ? SessionId(parsed.sessionId) : hostId,
-			path: parsed.path,
-			fullPath:
-				parsed.scope === "absolute" || isAbsoluteWorkspacePath(parsed.path)
-					? parsed.path
-					: undefined,
-			...normalizeLineRange(line, endLine),
-		});
-	};
+		},
+	);
+
+	const restoreStartSession = interceptMethod(
+		uiWorkspace,
+		"startSession",
+		(originalStartSession) => (workspaceId, options) => {
+			if (!tabsShown()) {
+				originalStartSession.call(uiWorkspace, workspaceId, options);
+				return;
+			}
+			const { items } = ctx.workspaces.list.getSnapshot();
+			const shown = sessionTabsStore.getSnapshot().selectedId;
+			const target =
+				workspaceId ??
+				items.find(
+					(item) => shown !== undefined && item.sessionIds.includes(shown),
+				)?.workspaceId ??
+				recentWorkspaceId(items, sessions.list.getSnapshot().byId);
+			if (target === undefined) {
+				originalStartSession.call(uiWorkspace, workspaceId, options);
+				return;
+			}
+			void showBlank(target, options).catch(reportNavigationError);
+		},
+	);
+
+	// `openResourceIn` and `openTabIn` replay through the plain Sidebar methods, not through
+	// the wrappers installed on those same methods.
+	const originalOpenResource = sidebarRight.openResource;
+	const originalOpenTab = sidebarRight.openTab;
+
+	const restoreOpenResource = interceptMethod(
+		sidebarRight,
+		"openResource",
+		() => (address, options) => {
+			const hostId = sidebarPane();
+			if (hostId === undefined) {
+				originalOpenResource.call(sidebarRight, address, options);
+				return;
+			}
+			const parsed = parseFileAddress(address);
+			if (parsed === undefined) {
+				handOffToSidebar(sidebarRight, hostId, () =>
+					originalOpenResource.call(sidebarRight, address, options),
+				);
+				return;
+			}
+			const rawParams: unknown = options?.params;
+			const line =
+				typeof rawParams === "object" &&
+				rawParams !== null &&
+				"line" in rawParams
+					? rawParams.line
+					: undefined;
+			const endLine =
+				typeof rawParams === "object" &&
+				rawParams !== null &&
+				"endLine" in rawParams
+					? rawParams.endLine
+					: undefined;
+			sessionTabsStore.open(hostId, {
+				kind: "file",
+				address,
+				ownerSessionId:
+					parsed.scope === "session" ? SessionId(parsed.sessionId) : hostId,
+				path: parsed.path,
+				fullPath:
+					parsed.scope === "absolute" || isAbsoluteWorkspacePath(parsed.path)
+						? parsed.path
+						: undefined,
+				...normalizeLineRange(line, endLine),
+			});
+		},
+	);
 
 	/** A pane cannot show pages or transient content, so they always go to the Sidebar. */
 	const handedOff =
@@ -237,63 +251,70 @@ export function installNavigation(
 					original.apply(sidebarRight, args),
 				);
 		};
-	sidebarRight.openTab = handedOff(originalOpenTab);
-	sidebarRight.openContent = handedOff(originalOpenContent);
+
+	const restoreOpenTab = interceptMethod(sidebarRight, "openTab", (original) =>
+		handedOff(original),
+	);
+	const restoreOpenContent = interceptMethod(
+		sidebarRight,
+		"openContent",
+		(original) => handedOff(original),
+	);
 
 	// A tab's own menu action names its session; leaving the tabs mounts that session's Sidebar,
 	// so replay through the on-screen face, whose store readiness is the one it reports.
-	sidebarRight.openResourceIn = (targetId, address, options) => {
-		if (!tabsShown()) {
-			originalOpenResourceIn.call(sidebarRight, targetId, address, options);
-			return;
-		}
-		handOffToSidebar(sidebarRight, targetId, () =>
-			originalOpenResource.call(sidebarRight, address, options),
-		);
-	};
-	sidebarRight.openTabIn = (targetId, kind, options) => {
-		if (!tabsShown()) {
-			originalOpenTabIn.call(sidebarRight, targetId, kind, options);
-			return;
-		}
-		handOffToSidebar(sidebarRight, targetId, () =>
-			originalOpenTab.call(sidebarRight, kind, options),
-		);
-	};
+	const restoreOpenResourceIn = interceptMethod(
+		sidebarRight,
+		"openResourceIn",
+		(originalOpenResourceIn) => (targetId, address, options) => {
+			if (!tabsShown()) {
+				originalOpenResourceIn.call(sidebarRight, targetId, address, options);
+				return;
+			}
+			handOffToSidebar(sidebarRight, targetId, () =>
+				originalOpenResource.call(sidebarRight, address, options),
+			);
+		},
+	);
+	const restoreOpenTabIn = interceptMethod(
+		sidebarRight,
+		"openTabIn",
+		(originalOpenTabIn) => (targetId, kind, options) => {
+			if (!tabsShown()) {
+				originalOpenTabIn.call(sidebarRight, targetId, kind, options);
+				return;
+			}
+			handOffToSidebar(sidebarRight, targetId, () =>
+				originalOpenTab.call(sidebarRight, kind, options),
+			);
+		},
+	);
 
 	// Markdown renders session and file:// links as plain anchors; open them in the app
-	const openDocumentLink = (event: MouseEvent) => {
-		const target = event.target;
-		if (
-			event.button !== 0 ||
-			event.metaKey ||
-			event.ctrlKey ||
-			event.shiftKey ||
-			event.altKey ||
-			!(target instanceof Element)
-		) {
-			return;
-		}
-		const anchor = target.closest<HTMLAnchorElement>("a[href]");
-		if (anchor === null) return;
+	const openDocumentLink = (
+		anchor: HTMLAnchorElement,
+		event: MouseEvent,
+	): boolean => {
 		const sessionId = sessionLinkId(anchor.href);
 		if (sessionId !== undefined) {
+			// Cancel before routing: a throw from the route must not fall through to the browser
 			event.preventDefault();
 			try {
 				uiWorkspace.openSession(sessionId);
 			} catch (error) {
 				reportNavigationError(error);
 			}
-			return;
+			return true;
 		}
 		const fileLink = parseFileUri(anchor.href);
-		if (fileLink === undefined) return;
+		if (fileLink === undefined) return false;
 		const hostId = sidebarPane();
 		const ownerSessionId =
 			hostId === undefined
 				? getActiveSessionId()
 				: resolveOverlayOwnerSessionId(hostId);
-		if (ownerSessionId === undefined) return;
+		if (ownerSessionId === undefined) return false;
+		// Cancel before the store write for the same reason as above
 		event.preventDefault();
 		const address = fileAddressFor(
 			ownerSessionId,
@@ -309,7 +330,7 @@ export function installNavigation(
 				line: fileLink.line,
 				endLine: fileLink.endLine,
 			});
-			return;
+			return true;
 		}
 		sidebarRight.openResource(
 			address,
@@ -317,29 +338,19 @@ export function installNavigation(
 				? { params: { line: fileLink.line } }
 				: undefined,
 		);
+		return true;
 	};
 
-	if (typeof document !== "undefined") {
-		document.addEventListener("click", openDocumentLink, true);
-	}
+	const restoreLinks = captureLinks(globalThis.document, openDocumentLink);
 
 	return () => {
-		uiWorkspace.openSession = originalOpenSession;
-		disposed = true;
-		// edge case: the service proxy wraps reads, so only the own property tells whether this wrapper is current
-		if (
-			Object.getOwnPropertyDescriptor(uiWorkspace, "startSession")?.value ===
-			startSession
-		) {
-			uiWorkspace.startSession = originalStartSession;
-		}
-		sidebarRight.openResource = originalOpenResource;
-		sidebarRight.openTab = originalOpenTab;
-		sidebarRight.openContent = originalOpenContent;
-		sidebarRight.openResourceIn = originalOpenResourceIn;
-		sidebarRight.openTabIn = originalOpenTabIn;
-		if (typeof document !== "undefined") {
-			document.removeEventListener("click", openDocumentLink, true);
-		}
+		restoreLinks();
+		restoreOpenTabIn();
+		restoreOpenResourceIn();
+		restoreOpenContent();
+		restoreOpenTab();
+		restoreOpenResource();
+		restoreStartSession();
+		restoreOpenSession();
 	};
 }

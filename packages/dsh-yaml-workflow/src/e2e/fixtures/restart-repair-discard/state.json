@@ -1,0 +1,28 @@
+{
+	"latestRun": {
+		"workflow": {
+			"name": "Interrupted Flow",
+			"args": {},
+			"steps": [
+				{
+					"kind": "prompt",
+					"name": "First",
+					"prompt": "Do the first thing"
+				}
+			]
+		},
+		"invocation": {
+			"targetPath": "flow.yaml",
+			"resolvedArgs": {},
+			"runId": "restart-run"
+		},
+		"state": {
+			"stepIndex": 0,
+			"status": "aborted"
+		}
+	},
+	"lastResult": {
+		"kind": "success",
+		"text": "Workflow discarded at step 1/1"
+	}
+}

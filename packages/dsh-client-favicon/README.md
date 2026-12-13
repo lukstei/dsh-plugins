@@ -70,6 +70,8 @@ Client-side only (`dsh.client`; the host entry is a no-op with no `inject`). Cli
 
 Provides the client service `faviconBadge`.
 
+Code import (no mount): [`@lukstei/dsh-util`](../dsh-util/README.md) (`client-sessions`, the guarded client `ctx.sessions`).
+
 Used by: [`dsh-client-kanban`](../dsh-client-kanban/README.md) (optional `faviconBadge` consumer; its review count only reaches the favicon when this is mounted).
 
 -----

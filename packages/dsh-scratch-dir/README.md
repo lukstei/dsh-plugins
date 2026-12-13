@@ -52,10 +52,10 @@ Behavior, on each `agent/created`:
 - Creates `<workingDirectory>/.agents/scratch/<sessionId>` (recursive).
 - Creates `.agents/scratch/.gitignore` containing `*` if it does not exist (`wx` flag; an existing file is left alone). Scratch files stay out of git.
 - Adds the system prompt section described under [Model Experience](#model-experience).
-- Rejects a session id that would resolve outside `.agents/scratch` (parent directory must equal the scratch root). No directory and no prompt section; a warning is logged.
+- Rejects a session id that is not a single path segment, so it can never resolve outside `.agents/scratch`. No directory and no prompt section; a warning is logged.
 - Any filesystem error is logged as a warning and the agent starts without the section.
 
-Exported helper `scratchDirectory(cwd, sessionId)` returns the directory or `undefined` for an unsafe id. [`@lukstei/dsh-session-handoff`](../dsh-session-handoff/README.md) imports it.
+Exported helper `scratchDirectory(cwd, sessionId)` returns the directory or `undefined` for an unsafe id; it delegates to `scratchDirectory(root, id)` in `@lukstei/dsh-util/scratch`, which also exports the `SCRATCH_ROOT` constant the other scratch readers share. [`@lukstei/dsh-session-handoff`](../dsh-session-handoff/README.md) imports it.
 
 ### Plugin dependencies
 

@@ -262,8 +262,12 @@ function host(
 	return { ctx, search: new KanbanSearch(ctx), ...provided };
 }
 
-const parse = (sessionIds: string[]) =>
-	searchRequestSchema.parse({ query: "pool teardown", sessionIds });
+const parse = (sessionIds: string[], role?: "user" | "assistant") =>
+	searchRequestSchema.parse({
+		query: "pool teardown",
+		sessionIds,
+		...(role === undefined ? {} : { role }),
+	});
 
 test("keeps only typed prompts and reply text, paging past false candidates", async () => {
 	const logs = {
@@ -318,6 +322,36 @@ test("reads an unchanged log once and a changed one again", async () => {
 	revisions.set("one", "r2");
 	await run();
 	expect(observeSession).toHaveBeenCalledTimes(2);
+	await ctx.fiber.dispose();
+});
+
+test("keeps only messages of the selected role and narrows the index candidates", async () => {
+	const logs = {
+		both: [
+			prompt(1, "please fix the pool teardown"),
+			reply(2, { type: "text", text: "pool teardown is fixed" }),
+		],
+	};
+	const searchSessions = vi
+		.fn<SessionQueryEngine["searchSessions"]>()
+		.mockResolvedValue({ items: candidates("both") });
+	const { ctx, search } = host(logs, searchSessions);
+	const run = (role?: "user" | "assistant") =>
+		search.search(parse(["both"], role), new AbortController().signal);
+	expect((await run("user")).items).toEqual([
+		{ sessionId: "both", snippet: "please fix the pool teardown" },
+	]);
+	expect(searchSessions.mock.calls.at(-1)?.[0].eventFilters).toEqual([
+		{ kind: "type", values: ["user/message"] },
+		{ kind: "surface", values: ["current", "shadowed"] },
+	]);
+	expect((await run("assistant")).items).toEqual([
+		{ sessionId: "both", snippet: "pool teardown is fixed" },
+	]);
+	expect(searchSessions.mock.calls.at(-1)?.[0].eventFilters).toEqual([
+		{ kind: "type", values: ["assistant/message"] },
+		{ kind: "surface", values: ["current", "shadowed"] },
+	]);
 	await ctx.fiber.dispose();
 });
 
@@ -403,6 +437,39 @@ test("an excerpt covers a matched phrase longer than the usual excerpt", async (
 		new AbortController().signal,
 	);
 	expect(items.map((item) => item.snippet)).toEqual([`${phrase}…`]);
+	await ctx.fiber.dispose();
+});
+
+test("searchEvents lists only the selected role's matches", async () => {
+	const { ctx, search } = host(
+		{
+			one: [
+				prompt(1, "pool teardown 1"),
+				reply(2, { type: "text", text: "pool teardown 2" }),
+			],
+		},
+		async () => ({ items: [] }),
+	);
+	const run = (role: "user" | "assistant") =>
+		search.searchEvents(
+			searchEventsRequestSchema.parse({
+				query: "pool teardown",
+				sessionId: "one",
+				role,
+			}),
+			new AbortController().signal,
+		);
+	expect(await run("assistant")).toEqual({
+		items: [
+			{
+				seq: 2,
+				type: "assistant/message",
+				time: 200,
+				snippet: "pool teardown 2",
+			},
+		],
+	});
+	expect((await run("user")).items.map((item) => item.seq)).toEqual([1]);
 	await ctx.fiber.dispose();
 });
 

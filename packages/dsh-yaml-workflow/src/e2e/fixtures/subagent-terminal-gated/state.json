@@ -32,8 +32,7 @@
 			"status": "completed",
 			"outputs": {
 				"gated_out": "Preserved unconsumed terminal finding"
-			},
-			"pauseReason": "gate"
+			}
 		}
 	},
 	"lastResult": {

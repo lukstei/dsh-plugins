@@ -11,22 +11,23 @@ import {
 	isAbsoluteWorkspacePath,
 	workspaceTitleOf,
 } from "@deepseek-ai/dsh-util-workspace-path";
-import { cssText } from "@lukstei/util-review-ui/client/GitDiffPane.module.css";
-import { ReviewCard } from "@lukstei/util-review-ui/client/ReviewCard.tsx";
+import { cssText } from "@lukstei/dsh-util/client/GitDiffPane.module.css";
 import {
 	branchLabel,
 	presentedReviewScopeSchema,
 	reviewCommit,
 	reviewTargetSchema,
 	shortSha,
-} from "@lukstei/util-review-ui/review";
+} from "@lukstei/dsh-util/review";
 import type {
 	PresentedReviewScope,
+	ReviewLocation,
 	ReviewTarget,
-} from "@lukstei/util-review-ui/types";
+} from "@lukstei/dsh-util/types";
 import { useState } from "react";
 import type { GitReviewInjected } from "./GitReviewCard.tsx";
-import { scopeBranchName, scopeDescription } from "./review-turn.ts";
+import { ReviewCard } from "./ReviewCard.tsx";
+import { scopeDescription, scopeLocation } from "./review-turn.ts";
 
 export type GitReviewRowProps = PropsRuntime<"tool.call.toolview"> &
 	InjectFace<GitReviewInjected> & {
@@ -157,14 +158,15 @@ export function GitReviewRow(props: GitReviewRowProps) {
 			: target === undefined
 				? undefined
 				: shortSha(target.commit);
-	const cardDescription =
+	const cardLocation: ReviewLocation =
 		scope !== undefined
-			? scopeDescription(scope)
-			: target === undefined
-				? ""
-				: repositoryLabel(target.repository);
-	const cardBranchName =
-		scope === undefined ? undefined : scopeBranchName(scope);
+			? scopeLocation(scope)
+			: {
+					kind: "repository",
+					name: target === undefined ? "" : repositoryLabel(target.repository),
+				};
+	const cardCommitSha =
+		scope === undefined ? undefined : reviewCommit(scope).sha;
 
 	const hasOpener =
 		canOpen !== undefined ? canOpen() : openReview !== undefined;
@@ -220,8 +222,8 @@ export function GitReviewRow(props: GitReviewRowProps) {
 						<style>{cssText}</style>
 						<ReviewCard
 							title={cardTitle}
-							description={cardDescription}
-							branchName={cardBranchName}
+							commitSha={cardCommitSha}
+							location={cardLocation}
 							onOpen={onOpen}
 						/>
 					</div>

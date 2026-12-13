@@ -22,7 +22,7 @@ export function advance(
 	return { kind: "typed", typed: next };
 }
 
-/** Hotkey: F3. */
+/** Hotkey: F4. */
 export function isHotkey(e: Pick<KeyboardEvent, "key">): boolean {
-	return e.key === "F3";
+	return e.key === "F4";
 }

@@ -9,6 +9,7 @@ import type { SessionEventLike } from "@deepseek-ai/dsh-api-session-controller/c
 import type { ChatNode } from "@deepseek-ai/dsh-client-ui-chat/client";
 import type { ConversationNodeDefinition } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import { SessionId } from "@deepseek-ai/dsh-session/types";
+import { isRecord, parseJson } from "@lukstei/dsh-util/json";
 import { useSyncExternalStore } from "react";
 import { foldWorkflowState, WORKFLOW_EVENT_NAME } from "../fold.ts";
 import type { WorkflowPayload, WorkflowRun } from "../types.ts";
@@ -168,22 +169,16 @@ export const workflowStateDefinition: ConversationNodeDefinition<WorkflowRun> =
 					data?.name === WORKFLOW_EVENT_NAME &&
 					typeof data.args === "string"
 				) {
-					try {
-						const payload = JSON.parse(data.args) as WorkflowPayload;
-						if (
-							payload.action === "init" &&
-							typeof payload.runId === "string"
-						) {
-							return { id: payload.runId, role: "start" };
-						}
-						if (
-							(payload.action === "state" || payload.action === "output") &&
-							typeof payload.runId === "string"
-						) {
-							return { id: payload.runId, role: "update" };
-						}
-					} catch {
-						return null;
+					const payload = parseJson(data.args) as WorkflowPayload | undefined;
+					if (payload === undefined) return null;
+					if (payload.action === "init" && typeof payload.runId === "string") {
+						return { id: payload.runId, role: "start" };
+					}
+					if (
+						(payload.action === "state" || payload.action === "output") &&
+						typeof payload.runId === "string"
+					) {
+						return { id: payload.runId, role: "update" };
 					}
 				}
 			}
@@ -198,7 +193,7 @@ export const workflowStateDefinition: ConversationNodeDefinition<WorkflowRun> =
 				);
 			}
 			const data = match.event.data as { readonly args: string };
-			const payload = JSON.parse(data.args) as WorkflowPayload;
+			const payload = parseJson(data.args) as WorkflowPayload;
 			setWorkflowState(payload.sessionId, run, context.id, match.event.seq);
 			return run;
 		},
@@ -207,7 +202,7 @@ export const workflowStateDefinition: ConversationNodeDefinition<WorkflowRun> =
 			const run = foldWorkflowState(events, context.id);
 			if (run) {
 				const data = match.event.data as { readonly args: string };
-				const payload = JSON.parse(data.args) as WorkflowPayload;
+				const payload = parseJson(data.args) as WorkflowPayload;
 				setWorkflowState(payload.sessionId, run, context.id, match.event.seq);
 				return run;
 			}
@@ -243,16 +238,10 @@ export const workflowStepDefinition: ConversationNodeDefinition<WorkflowStepChat
 					data?.name === WORKFLOW_EVENT_NAME &&
 					typeof data.args === "string"
 				) {
-					try {
-						const payload = JSON.parse(data.args) as WorkflowPayload;
-						if (
-							payload.action === "step" &&
-							typeof payload.runId === "string"
-						) {
-							return { id: payload.id, role: "start" };
-						}
-					} catch {
-						return null;
+					const payload = parseJson(data.args) as WorkflowPayload | undefined;
+					if (payload === undefined) return null;
+					if (payload.action === "step" && typeof payload.runId === "string") {
+						return { id: payload.id, role: "start" };
 					}
 				}
 			}
@@ -262,7 +251,7 @@ export const workflowStepDefinition: ConversationNodeDefinition<WorkflowStepChat
 			const data = match.event.data as {
 				readonly args: string;
 			};
-			const payload = JSON.parse(data.args) as Extract<
+			const payload = parseJson(data.args) as Extract<
 				WorkflowPayload,
 				{ action: "step" }
 			>;
@@ -279,11 +268,10 @@ export const workflowStepDefinition: ConversationNodeDefinition<WorkflowStepChat
 				readonly args?: string;
 			};
 			if (data?.args && typeof data.args === "string") {
-				try {
-					const payload = JSON.parse(data.args) as Extract<
-						WorkflowPayload,
-						{ action: "step" }
-					>;
+				const payload = parseJson(data.args) as
+					| Extract<WorkflowPayload, { action: "step" }>
+					| undefined;
+				if (payload !== undefined) {
 					return {
 						stepIndex: payload.stepIndex,
 						label: payload.label,
@@ -291,8 +279,6 @@ export const workflowStepDefinition: ConversationNodeDefinition<WorkflowStepChat
 						sessionId: payload.sessionId,
 						runId: payload.runId,
 					};
-				} catch {
-					// retain state on parse failure
 				}
 			}
 			return context.state;
@@ -327,16 +313,10 @@ export const workflowPrintDefinition: ConversationNodeDefinition<WorkflowPrintCh
 					data?.name === WORKFLOW_EVENT_NAME &&
 					typeof data.args === "string"
 				) {
-					try {
-						const payload = JSON.parse(data.args) as WorkflowPayload;
-						if (
-							payload.action === "print" &&
-							typeof payload.runId === "string"
-						) {
-							return { id: payload.id, role: "start" };
-						}
-					} catch {
-						return null;
+					const payload = parseJson(data.args) as WorkflowPayload | undefined;
+					if (payload === undefined) return null;
+					if (payload.action === "print" && typeof payload.runId === "string") {
+						return { id: payload.id, role: "start" };
 					}
 				}
 			}
@@ -344,7 +324,7 @@ export const workflowPrintDefinition: ConversationNodeDefinition<WorkflowPrintCh
 		},
 		start(_context, match) {
 			const data = match.event.data as { readonly args: string };
-			const payload = JSON.parse(data.args) as Extract<
+			const payload = parseJson(data.args) as Extract<
 				WorkflowPayload,
 				{ action: "print" }
 			>;
@@ -486,15 +466,9 @@ function workflowRequestEvent(event: SessionEventLike):
 		event.data.args === undefined
 	)
 		return undefined;
-	let payload: unknown;
-	try {
-		payload = JSON.parse(event.data.args);
-	} catch {
-		return undefined;
-	}
+	const payload = parseJson(event.data.args);
 	if (
-		typeof payload !== "object" ||
-		payload === null ||
+		!isRecord(payload) ||
 		!("action" in payload) ||
 		!("runId" in payload) ||
 		typeof payload.runId !== "string"

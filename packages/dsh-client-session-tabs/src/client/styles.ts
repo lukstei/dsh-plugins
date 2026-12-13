@@ -1,4 +1,12 @@
 /** Styles for the Session Tabs plugin. */
+import { installStyles } from "@lukstei/dsh-util/client/styles.ts";
+
+/**
+ * Pane width from which the side panel docks. The workspace measures itself
+ * against it, and the card, the workspace's direction and the toolbar button
+ * all read that one answer, so layout and dismissal cannot disagree.
+ */
+export const DOCK_MIN_WIDTH = 1100;
 
 export const SESSION_TABS_CSS = `
 .dsh-tabs-root {
@@ -9,6 +17,261 @@ export const SESSION_TABS_CSS = `
   height: 100%;
   overflow: hidden;
   background: var(--dsw-alias-bg-base);
+}
+
+/* The workspace holds the pane, and the card beside it while the card docks. Its
+ * presentation is the measured one: from ${DOCK_MIN_WIDTH}px the card docks into
+ * a row of its own, below that it is a pop-up outside this box. */
+.dsh-tabs-workspace {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dsh-tabs-workspace[data-presentation="docked"] {
+  flex-direction: row;
+}
+
+/* The side panel card. Docked, it takes a column of its own, so the transcript
+ * and the composer make room and nothing is covered. */
+.dsh-tabs-panel {
+  box-sizing: border-box;
+  flex: none;
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  max-height: calc(100% - 24px);
+  margin: 12px 8px;
+  padding: 6px 8px;
+  border-radius: var(--dsw-radius-lg);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-elevation-panel);
+}
+
+/* Floating: a pop-up over the session, portaled to the page body and placed by
+ * CSS anchor positioning against the toolbar button, as DSH's dropdowns are. It
+ * takes no room from the workspace. MenuSurface supplies the menu material, so
+ * the card carries no background of its own. */
+.dsh-tabs-panel[data-presentation="overlay"] {
+  position: fixed;
+  position-anchor: --dsh-tabs-panel;
+  top: max(12px, calc(anchor(bottom) + 8px));
+  right: max(12px, anchor(right));
+  z-index: 1100;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(520px, calc(100dvh - 96px));
+  margin: 0;
+  background: none;
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+  box-shadow: var(--dsw-elevation-prominent);
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+/* The card's scrollport: the card itself holds the material and the shadow in
+ * place, so its content scrolls inside it. */
+.dsh-tabs-panel-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dsh-tabs-panel-section {
+  position: relative;
+  padding: 4px 0 6px;
+}
+
+/* Only a section that shows something counts: a section with nothing to show takes
+ * no room, and the hairline sits above every section but the first one shown. */
+.dsh-tabs-panel-section:not(:has(> .dsh-tabs-panel-body > [data-slot] > [data-slot-item]:not(:empty))) {
+  display: none;
+}
+
+.dsh-tabs-panel-section:nth-child(n + 2 of .dsh-tabs-panel-section:has(> .dsh-tabs-panel-body > [data-slot] > [data-slot-item]:not(:empty))) {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+/* No section shows an item, so the card has nothing to hold and disappears with them. */
+.dsh-tabs-panel:not(:has([data-slot-item]:not(:empty))) {
+  display: none;
+}
+
+.dsh-tabs-panel-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 0 6px;
+}
+
+/* Secondary ink at medium weight, as the native panel's section titles. */
+.dsh-tabs-panel-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Trailing content of a section title, such as a control: it keeps its own size at
+ * the row's end while a long title truncates first, and takes no room until a
+ * plugin registers something under the section's id. */
+.dsh-tabs-panel-head-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-inline-start: auto;
+  min-height: 24px;
+}
+
+.dsh-tabs-panel-head-actions:has(> [data-slot]:empty) {
+  display: none;
+}
+
+/* Rows. Sections mark their rows with the native panel's parts and these rules lay
+ * them out, so one section component serves this panel and the native one:
+ *
+ *   [data-session-panel-row]      the row: one 28px line
+ *     [data-row-part='body']      the icon and the text; a <button> body is the action
+ *       [data-row-part='icon']    a 16px glyph in the row ink
+ *       [data-row-part='content'] one line of text, clipped with an ellipsis
+ *       [data-row-part='lines']   in a two-line row, wraps content and detail
+ *         [data-row-part='detail'] a second line in smaller tertiary type
+ *     [data-row-part='trailing'] a value or control after the text */
+.dsh-tabs-panel :where([data-session-panel-row]) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 6px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+}
+
+.dsh-tabs-panel :where([data-session-panel-row] > [data-row-part="body"]) {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 28px;
+}
+
+.dsh-tabs-panel :where([data-session-panel-row] > button[data-row-part="body"]) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* The row's action takes presses across the whole line, not only on its text. */
+.dsh-tabs-panel :where([data-session-panel-row] > button[data-row-part="body"])::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: '';
+}
+
+.dsh-tabs-panel :where([data-session-panel-row] > button[data-row-part="body"]:focus-visible) {
+  outline: none;
+}
+
+.dsh-tabs-panel :where([data-session-panel-row]:has(> button[data-row-part="body"]:focus-visible)) {
+  outline: var(--dsw-focus-ring-width) solid
+    var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.dsh-tabs-panel :where([data-session-panel-row] [data-row-part="icon"]) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.dsh-tabs-panel :where([data-session-panel-row] [data-row-part="icon"]) svg {
+  width: 16px;
+  height: 16px;
+}
+
+.dsh-tabs-panel :where([data-session-panel-row] [data-row-part="content"]) {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-tabs-panel :where([data-session-panel-row] > [data-row-part="body"]:has([data-row-part="detail"])) {
+  align-items: flex-start;
+  height: auto;
+  padding: 4px 0;
+}
+
+.dsh-tabs-panel :where([data-session-panel-row] > [data-row-part="body"]:has([data-row-part="detail"]) > [data-row-part="icon"]) {
+  height: 20px;
+}
+
+.dsh-tabs-panel :where([data-session-panel-row] [data-row-part="lines"]) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dsh-tabs-panel :where([data-session-panel-row] [data-row-part="detail"]) {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-tabs-panel :where([data-session-panel-row] > [data-row-part="trailing"]) {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+@media (hover: hover) {
+  .dsh-tabs-panel :where([data-session-panel-row]:hover:has(> button[data-row-part="body"])) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.dsh-tabs-panel :where([data-session-panel-row]:has(> button[data-row-part="body"]:active)) {
+  background: var(--dsw-alias-interactive-bg-active);
 }
 
 .dsh-tabs-toolbar-row {
@@ -24,10 +287,6 @@ export const SESSION_TABS_CSS = `
   user-select: none;
   container-type: inline-size;
   container-name: tabs-toolbar;
-}
-
-[data-slot-factory="sessionTabs.title"] {
-  display: contents;
 }
 
 .dsh-tabs-title {
@@ -72,6 +331,14 @@ export const SESSION_TABS_CSS = `
   max-height: 20px;
 }
 
+/* A crumb button is a 20px box around a narrow glyph, so its own air already reads as spacing;
+ * the 8px gap the row leaves in front of the segment then looked wider than the 4px it keeps
+ * behind the button. Pull the box back by the surplus, so the button sits evenly between its
+ * neighbours. The segments and the separator keep their own margins: only the button moves. */
+.dsh-tabs-crumbs .dsh-tabs-icon-btn.dsh-pin {
+  margin-inline-start: -4px;
+}
+
 .dsh-tabs-crumb-seg:has(.dsh-tabs-icon-btn) {
   gap: 4px;
 }
@@ -109,6 +376,11 @@ export const SESSION_TABS_CSS = `
 .dsh-tabs-crumb-sep {
   flex: none;
   color: var(--dsw-alias-label-caption);
+  /* The '/' paints from ascender to descender, so its ink centre sits ~0.075em below the
+   * line box's centre while the caps are centred on it. Lift the glyph onto the crumb line so
+   * the separator is not the only mark in the row that reads low. In em: the row inherits the
+   * content font size, and the ink offset scales with it. */
+  transform: translateY(-0.075em);
 }
 
 .dsh-tabs-crumb {
@@ -131,12 +403,116 @@ export const SESSION_TABS_CSS = `
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* Copy controls: the whole text is the button, and the glyph waits at zero opacity so revealing
+ * it on hover never changes the title's width. The hover surface is the review card's commit
+ * message surface; the inline padding is cancelled by the negative margin, so the text and the
+ * separators around it stay where they are. */
+.dsh-tabs-copy {
+  background: none;
+  border: 0;
+  padding: 1px 4px;
+  margin-inline: -4px;
+  border-radius: var(--dsw-radius-xs, 4px);
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 100ms ease;
+}
+
+@media (hover: hover) {
+  .dsh-tabs-copy:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+/* Keyboard parity for the pointer hover surface the copy glyph lives in. */
+.dsh-tabs-copy:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* The current crumb keeps the text line; the ellipsis moves into the text span because the
+ * button lays the glyph out beside it. */
+.dsh-tabs-crumbs .dsh-tabs-crumb.dsh-tabs-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.dsh-tabs-copy-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-tabs-copy-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--dsw-alias-label-caption);
+  opacity: 0;
+}
+
+.dsh-tabs-copy:hover .dsh-tabs-copy-icon,
+.dsh-tabs-copy:focus-visible .dsh-tabs-copy-icon,
+.dsh-tabs-copy[data-copied="true"] .dsh-tabs-copy-icon {
+  opacity: 1;
+}
+
+/* The short session id rides in the title's own line, right after the text, so it stays near the
+ * title instead of being pushed to the far right of the row. It is out of the layout until the
+ * title is hovered, so the idle toolbar keeps the title's whole room. It inherits the title's type
+ * size on purpose: a smaller size centres its glyphs but lifts its baseline above the title's, so
+ * the digits would sit visibly high. Tabular numerals keep the row stable across sessions. */
+.dsh-tabs-session-id {
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding-inline: 2px;
+  /* the title's copy padding is cancelled by a negative margin; the id sits inside the row and
+   * must not pull its neighbours in */
+  margin-inline: 0;
+  color: var(--dsw-alias-label-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-tabs-session-id:hover {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* Hovering the title strip reveals the id. The target is the whole segment, not the title button,
+ * so the pointer stays on the reveal while it travels from the title onto the id to click it.
+ * Keyboard focus opens the same door, which is how the id stays reachable without a pointer. */
+.dsh-tabs-crumb-seg:last-child:hover .dsh-tabs-session-id,
+.dsh-tabs-crumb-seg:last-child:focus-within .dsh-tabs-session-id {
+  display: inline-flex;
+}
+
+/* Edge case: a narrow toolbar keeps the title, which truncates, and drops the secondary id. */
+@container tabs-toolbar (max-width: 480px) {
+  .dsh-tabs-session-id,
+  .dsh-tabs-crumb-seg:last-child:hover .dsh-tabs-session-id,
+  .dsh-tabs-crumb-seg:last-child:focus-within .dsh-tabs-session-id {
+    display: none;
+  }
+}
+
 .dsh-tabs-toolbar-actions {
   flex: none;
   display: flex;
   align-items: center;
   gap: 2px;
   margin-inline-start: auto;
+}
+
+/* The floating card anchors to this button. One session-tabs workspace is
+ * mounted at a time, so one document-wide anchor name is enough. */
+.dsh-tabs-icon-btn[data-session-panel-toggle] {
+  anchor-name: --dsh-tabs-panel;
 }
 
 .dsh-tabs-pane {
@@ -152,8 +528,9 @@ export const SESSION_TABS_CSS = `
   scroll-padding-top: 8px;
 }
 
-/* The pane has no toggle for the native Session panel, so its docked card on
-   wide panes is hidden; jobs and subagents live in the toolbar pills. */
+/* The pane draws its own side panel from the same section list, so the native
+   Session panel's card inside the pane stays hidden; jobs and subagents live in
+   the toolbar pills. */
 .dsh-tabs-pane [data-session-panel] {
   display: none;
 }
@@ -387,7 +764,9 @@ export const SESSION_TABS_CSS = `
   gap: 8px;
   min-height: 36px;
   height: 36px;
-  padding: 0 8px 0 12px;
+  /* Same inline inset as the toolbar row: both rows share a column, so their last control has
+   * to end on one edge (the toolbar's 28px buttons put their 14px glyph 19px inside it). */
+  padding: 0 12px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   background: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, var(--dsw-alias-bg-base));
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
@@ -434,14 +813,16 @@ export const SESSION_TABS_CSS = `
   font-weight: 500;
 }
 
-/* Close and the copy actions share one hit box, so no icon button in the row drifts in size. */
+/* Close and the copy actions share one hit box, so no icon button in the row drifts in size.
+ * 28px like the toolbar's actions: same surface, same target, and the 14px glyphs end on the
+ * same line in both rows. */
 .dsh-tabs-overlay-close,
 .dsh-tabs-overlay-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: none;
   border-radius: var(--dsw-radius-xs);
@@ -477,7 +858,8 @@ export const SESSION_TABS_CSS = `
 }
 
 .dsh-tabs-overlay-mode {
-  height: 24px;
+  /* matches the 28px icon boxes it sits between, so the mode toggle shares their line */
+  height: 28px;
   padding: 0 8px;
   border: none;
   border-radius: var(--dsw-radius-xs);
@@ -686,12 +1068,5 @@ export const SESSION_TABS_CSS = `
 `;
 
 export function registerSessionTabsStyles(pluginId: string): () => void {
-	if (typeof document === "undefined") return () => {};
-	const styleEl = document.createElement("style");
-	styleEl.setAttribute("data-plugin", pluginId);
-	styleEl.textContent = SESSION_TABS_CSS;
-	document.head.appendChild(styleEl);
-	return () => {
-		styleEl.remove();
-	};
+	return installStyles(SESSION_TABS_CSS, pluginId);
 }

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import assert from "node:assert/strict";
 import { SessionId } from "@deepseek-ai/dsh-session/types";
-import type { PresentedReviewScope } from "@lukstei/util-review-ui/types";
+import type { PresentedReviewScope } from "@lukstei/dsh-util/types";
 import { act, type ComponentProps, type ComponentType } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -99,7 +99,8 @@ test("shows the commit message and its branch, then opens the scope", async () =
 	const openReview = vi.fn();
 	await act(async () => render(openReview, [anchoredReview]));
 	assert.match(container.textContent, /Reject outer shell evaluation/);
-	assert.match(container.textContent, /1234567 · feature\/auth/);
+	// the separator sits inside the hash control; its spacing is CSS, not text
+	assert.match(container.textContent, /1234567·feature\/auth/);
 	await act(async () => card().click());
 	expect(openReview).toHaveBeenCalledExactlyOnceWith(
 		SessionId("session-1"),
@@ -111,7 +112,7 @@ test("falls back to the repository name for a commit without a branch anchor", a
 	const openReview = vi.fn();
 	await act(async () => render(openReview, [bareReview]));
 	assert.match(container.textContent, /Reject outer shell evaluation/);
-	assert.match(container.textContent, /1234567 · dsh-plugins/);
+	assert.match(container.textContent, /1234567·dsh-plugins/);
 	await act(async () => card().click());
 	expect(openReview).toHaveBeenCalledExactlyOnceWith(
 		SessionId("session-1"),
@@ -127,6 +128,18 @@ test("offers the branch name for copying on an anchored card", async () => {
 		branchCopy.getAttribute("aria-label"),
 		"Copy branch name: feature/auth",
 	);
+});
+
+test("offers the full commit hash for copying on every card", async () => {
+	await act(async () => render(() => {}, [anchoredReview, bareReview]));
+	const hashCopies = container.querySelectorAll("[data-commit-sha-copy]");
+	assert.equal(hashCopies.length, 2);
+	for (const hashCopy of hashCopies) {
+		assert.equal(
+			hashCopy.getAttribute("aria-label"),
+			`Copy commit hash: ${commit.sha}`,
+		);
+	}
 });
 
 test("has no branch copy control on a commit card without a branch anchor", async () => {

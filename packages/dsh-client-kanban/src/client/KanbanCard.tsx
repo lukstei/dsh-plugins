@@ -1,21 +1,23 @@
 import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
+import {
+	type SessionAlert,
+	sessionAlertLabel,
+} from "@lukstei/dsh-util/client/session-activity.ts";
+import { formatAge } from "@lukstei/dsh-util/time";
 import type { KanbanLane } from "../types.ts";
-import { KanbanStatusDot } from "./KanbanStatusDot.tsx";
 import { SessionLinks } from "./SessionLinks.tsx";
 import {
-	formatKanbanAlertLabel,
-	formatRelativeTime,
 	getKanbanSessionTitle,
 	getSessionTurnStart,
 	isKanbanTransitionAllowed,
-	type KanbanSessionAlert,
 } from "./store.ts";
 
 export interface KanbanCardProps {
 	readonly session: SessionSummary;
 	readonly lane: KanbanLane;
-	readonly alert?: KanbanSessionAlert;
+	readonly alert?: SessionAlert;
 	readonly isSelected: boolean;
 	readonly onSelect: (id: SessionId) => void;
 	readonly onOpenLink: (ownerId: SessionId, id: SessionId) => void;
@@ -55,8 +57,7 @@ export function KanbanCard({
 		record !== null &&
 		record.pinnedAt !== undefined;
 
-	const alertLabel =
-		alert !== undefined ? formatKanbanAlertLabel(alert) : undefined;
+	const alertLabel = alert !== undefined ? sessionAlertLabel(alert) : undefined;
 
 	const handleDragStart = (e: React.DragEvent) => {
 		e.dataTransfer.setData("text/plain", session.id);
@@ -119,17 +120,17 @@ export function KanbanCard({
 				<div>
 					{alert ? (
 						<span className="dsh-kanban-badge-alert-pill">
-							<KanbanStatusDot state="alert" />
+							<SessionActivityDot state="alert" />
 							{alertLabel}
 						</span>
 					) : session.running || lane === "active" ? (
 						<span className="dsh-kanban-badge-running">
-							<KanbanStatusDot state="active" />
+							<SessionActivityDot state="active" />
 							Running...
 						</span>
 					) : (
 						<>
-							<span>{formatRelativeTime(getSessionTurnStart(session))}</span>
+							<span>{formatAge(getSessionTurnStart(session))}</span>
 							{lane === "todo" && !session.blank && (
 								<span className="dsh-kanban-badge-hold">On hold</span>
 							)}

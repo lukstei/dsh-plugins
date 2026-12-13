@@ -7,12 +7,18 @@ import type {
 	WorkspaceId,
 	WorkspaceView,
 } from "@deepseek-ai/dsh-api-workspace-controller/client";
-import type {
-	SessionStatus,
-	SessionStatusSnapshot,
-} from "@deepseek-ai/dsh-client-ui-session-status/client";
+import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session-status/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { workspaceTitleOf } from "@deepseek-ai/dsh-util-workspace-path";
+import {
+	classifySessionLane,
+	type SessionAlert,
+	sessionAlertOf,
+} from "@lukstei/dsh-util/client/session-activity.ts";
+import {
+	activeSubagentParentIds,
+	subagentChain,
+} from "@lukstei/dsh-util/hack/subagent-hierarchy";
 import { type KanbanLane, type KanbanRecord, ONE_WEEK_MS } from "../types.ts";
 import type { SidebarViewMode } from "./sidebar-mode.ts";
 
@@ -174,37 +180,6 @@ export function getSessionTurnEnd(
 }
 
 /**
- * Purpose: Classify a live session into one of the four Kanban lanes.
- * Contract:
- * - Inputs: Session running/blank status, KanbanRecord, optional boolean indicating pending user interaction, and optional boolean indicating active subagent.
- * - Outputs: "review" if pending interaction, "active" if running or has active subagent, "done" if completed, "review" if explicitly placed there, "todo" if blank or held, otherwise "review".
- * - Throws / Errors: Never throws.
- */
-export function classifyKanbanSession(
-	session: Pick<SessionSummary, "running" | "blank">,
-	record: KanbanRecord,
-	hasPendingInteraction = false,
-	hasActiveSubagent = false,
-): KanbanLane {
-	if (hasPendingInteraction) {
-		return "review";
-	}
-	if (session.running || hasActiveSubagent) {
-		return "active";
-	}
-	if (record.doneAt !== undefined) {
-		return "done";
-	}
-	if (record.reviewAt !== undefined) {
-		return "review";
-	}
-	if (session.blank || record.heldAt !== undefined) {
-		return "todo";
-	}
-	return "review";
-}
-
-/**
  * Purpose: Determine whether a Kanban session draft should be seeded into localStorage.
  * Contract:
  * - Inputs: Session summary (running and blank flags), KanbanRecord, and optional running flag from sessionStatus.
@@ -221,60 +196,6 @@ export function shouldSeedKanbanDraft(
 	// edge case: DSH keeps session.blank true during the first executing turn until entries are committed
 	if (session.running || isRunning) return false;
 	return session.blank;
-}
-
-export type KanbanSessionAlert = "question" | "permission" | "error";
-
-/**
- * Purpose: Determine whether a session requires immediate user attention (question, permission request, or non-finish stop reason).
- * Contract:
- * - Inputs: Optional SessionStatus for the session, and optional session summary.
- * - Outputs: KanbanSessionAlert ("question" | "permission" | "error") if urgent action is required, or undefined.
- * - Throws / Errors: Never throws.
- */
-export function getKanbanSessionAlert(
-	status?: SessionStatus,
-	_session?: SessionSummary,
-): KanbanSessionAlert | undefined {
-	if (status && status.pendingInteraction) {
-		const interaction = status.pendingInteraction;
-		// edge case: ACP permission requests are published under kind 'question' with 'acp-permission:' question IDs
-		const hasAcpPermissionQuestion = (
-			interaction as { questions?: readonly { readonly id?: string }[] }
-		).questions?.some((q) => q.id?.startsWith("acp-permission:"));
-		if (
-			interaction.kind === "approval" ||
-			interaction.key?.startsWith("acp-permission:") ||
-			hasAcpPermissionQuestion
-		) {
-			return "permission";
-		}
-		if (interaction.kind === "question") {
-			return "question";
-		}
-		if (interaction.kind !== "plan-review") {
-			return "error";
-		}
-	}
-	return undefined;
-}
-
-/**
- * Purpose: Format a concise user-facing label for a KanbanSessionAlert.
- * Contract:
- * - Inputs: KanbanSessionAlert ("question" | "permission" | "error").
- * - Outputs: Formatted label string ("Question", "Permission", or "Stopped").
- * - Throws / Errors: Never throws.
- */
-export function formatKanbanAlertLabel(alert: KanbanSessionAlert): string {
-	switch (alert) {
-		case "permission":
-			return "Permission";
-		case "question":
-			return "Question";
-		case "error":
-			return "Stopped";
-	}
 }
 
 /**
@@ -330,7 +251,7 @@ function compareKanbanSessionOrder(
 export function compareKanbanSessionPriority(
 	a: SessionSummary,
 	b: SessionSummary,
-	alertMap?: ReadonlyMap<SessionId, KanbanSessionAlert | undefined>,
+	alertMap?: ReadonlyMap<SessionId, SessionAlert | undefined>,
 	runningMap?: ReadonlyMap<SessionId, boolean>,
 ): number {
 	const alertA = alertMap ? alertMap.get(a.id) : undefined;
@@ -395,34 +316,6 @@ export function isKanbanTransitionAllowed(
 }
 
 /**
- * Purpose: Extract the set of parent session IDs that currently have active running subagents.
- * Contract:
- * - Inputs: Record or dictionary of session summaries keyed by session ID.
- * - Outputs: Set of parent SessionIds whose child subagent sessions are running.
- * - Throws / Errors: Never throws.
- */
-export function extractActiveSubagentParentIds(
-	sessionsById: Readonly<
-		Record<
-			string,
-			Pick<SessionSummary, "origin" | "parentId" | "running"> | null | undefined
-		>
-	>,
-): Set<SessionId> {
-	const activeSubagentParentIds = new Set<SessionId>();
-	for (const summary of Object.values(sessionsById)) {
-		if (
-			summary?.origin === "subagent" &&
-			summary.parentId !== undefined &&
-			summary.running
-		) {
-			activeSubagentParentIds.add(summary.parentId);
-		}
-	}
-	return activeSubagentParentIds;
-}
-
-/**
  * Purpose: Group session summaries by workspace according to workspace memberships and directory matching.
  * Contract:
  * - Inputs: Readonly array of workspaces, readonly array of session summaries, and optional sort comparator.
@@ -479,43 +372,74 @@ export interface KanbanBoard {
 	readonly liveSessionIds: ReadonlySet<SessionId>;
 	readonly workspaceGroups: readonly WorkspaceGroup[];
 	readonly getLane: (sessionId: SessionId) => KanbanLane;
-	readonly getAlert: (sessionId: SessionId) => KanbanSessionAlert | undefined;
+	readonly getAlert: (sessionId: SessionId) => SessionAlert | undefined;
 	readonly partition: (
 		workspaceId?: WorkspaceId | "ungrouped" | null,
 	) => PartitionedKanbanSessions;
 }
 
 /**
+ * A subagent has no row of its own, so its request also counts for every session above it,
+ * up to the one that started the delegation. The synthesized status is a board policy: the
+ * board reads unread and failed flags off the same map, so the ancestor keeps its own
+ * values and only borrows the pending interaction.
+ */
+function addSubagentRequestsToAncestors(
+	sessionsById: SessionListState["byId"],
+	statuses: SessionStatusSnapshot,
+): SessionStatusSnapshot {
+	const result = new Map(statuses);
+	for (const [id, status] of statuses) {
+		if (sessionAlertOf(status) === undefined) continue;
+		for (const ancestorId of subagentChain(sessionsById, id).slice(1)) {
+			const own = result.get(ancestorId);
+			if (sessionAlertOf(own) === undefined) {
+				result.set(ancestorId, {
+					running: false,
+					completionUnread: false,
+					completionFailed: false,
+					...own,
+					pendingInteraction: status.pendingInteraction,
+				});
+			}
+		}
+	}
+	return result;
+}
+
+/**
  * Purpose: Derive complete reactive Kanban board state from session and workspace snapshots.
  * Contract:
  * - Inputs: Session list snapshot, workspaces list, optional session status snapshot, optional timestamp now, and when the user opened each session.
- * - Outputs: KanbanBoard interface containing active session, workspaces, counts, sidebar groupings, lane classifier, and partitioner.
+ * - Outputs: KanbanBoard interface containing active session, workspaces, counts, sidebar groupings, lane classifier, and partitioner. A subagent's pending request also alerts every session above it.
  * - Throws / Errors: Never throws.
  */
 export function deriveKanbanBoard(
 	sessionList: Pick<SessionListState, "ids" | "byId">,
 	workspaces: readonly WorkspaceView[],
-	sessionStatus?: SessionStatusSnapshot,
+	ownStatus: SessionStatusSnapshot = new Map(),
 	now: number = Date.now(),
 	opened: ReadonlyMap<SessionId, number> = new Map(),
 ): KanbanBoard {
+	const sessionStatus = addSubagentRequestsToAncestors(
+		sessionList.byId,
+		ownStatus,
+	);
 	const activeSessionId = sessionList.ids.find((id) => {
 		const s = sessionList.byId[id];
 		return s !== undefined && (s.retainedBy.mainView ?? 0) > 0;
 	});
 
-	const activeSubagentParentIds = extractActiveSubagentParentIds(
-		sessionList.byId,
-	);
+	const activeSubagentParents = activeSubagentParentIds(sessionList.byId);
 
 	const isPendingInteraction = (id: SessionId): boolean => {
-		const status = sessionStatus?.get(id);
+		const status = sessionStatus.get(id);
 		return status !== undefined && status.pendingInteraction !== undefined;
 	};
 
 	const visibleSummaries: SessionSummary[] = [];
 	const laneBySessionId = new Map<SessionId, KanbanLane>();
-	const alertBySessionId = new Map<SessionId, KanbanSessionAlert | undefined>();
+	const alertBySessionId = new Map<SessionId, SessionAlert | undefined>();
 	const runningBySessionId = new Map<SessionId, boolean>();
 
 	for (const id of sessionList.ids) {
@@ -524,21 +448,21 @@ export function deriveKanbanBoard(
 		const record = summary.projectionValues?.kanban;
 		if (isSessionVisibleInKanban(record, summary, now)) {
 			visibleSummaries.push(summary);
-			const lane = classifyKanbanSession(
+			const lane = classifySessionLane(
 				summary,
-				record as KanbanRecord,
+				record,
 				isPendingInteraction(id),
-				activeSubagentParentIds.has(id),
+				activeSubagentParents.has(id),
 			);
 			laneBySessionId.set(id, lane);
-			const status = sessionStatus?.get(id);
-			alertBySessionId.set(id, getKanbanSessionAlert(status, summary));
+			const status = sessionStatus.get(id);
+			alertBySessionId.set(id, sessionAlertOf(status));
 			runningBySessionId.set(
 				id,
 				Boolean(
 					summary.running ||
 						status?.running === true ||
-						activeSubagentParentIds.has(id),
+						activeSubagentParents.has(id),
 				),
 			);
 		}
@@ -629,19 +553,18 @@ export function deriveKanbanBoard(
 		const record = summary.projectionValues?.kanban;
 		if (!record) {
 			if (isPendingInteraction(sessionId)) return "review";
-			const status =
-				sessionStatus === undefined ? undefined : sessionStatus.get(sessionId);
+			const status = sessionStatus.get(sessionId);
 			return summary.running ||
 				(status !== undefined && status.running === true) ||
-				activeSubagentParentIds.has(sessionId)
+				activeSubagentParents.has(sessionId)
 				? "active"
 				: "todo";
 		}
-		return classifyKanbanSession(
+		return classifySessionLane(
 			summary,
 			record,
 			isPendingInteraction(sessionId),
-			activeSubagentParentIds.has(sessionId),
+			activeSubagentParents.has(sessionId),
 		);
 	};
 
@@ -705,33 +628,9 @@ export function deriveKanbanBoard(
 		workspaceGroups,
 		getLane,
 		getAlert: (sessionId: SessionId) =>
-			getKanbanSessionAlert(
-				sessionStatus === undefined ? undefined : sessionStatus.get(sessionId),
-				sessionList.byId[sessionId],
-			),
+			sessionAlertOf(sessionStatus.get(sessionId)),
 		partition,
 	};
-}
-
-/**
- * Purpose: Format a millisecond timestamp as a human-readable relative duration string.
- * Contract:
- * - Inputs: Number timestamp in ms and optional reference timestamp now (defaulting to Date.now()).
- * - Outputs: Short relative time string (e.g. \"just now\", \"5m ago\", \"2h ago\", \"3d ago\").
- * - Throws / Errors: Never throws.
- */
-export function formatRelativeTime(
-	timestamp: number,
-	now: number = Date.now(),
-): string {
-	const diffSec = Math.max(0, Math.floor((now - timestamp) / 1000));
-	if (diffSec < 60) return "just now";
-	const diffMin = Math.floor(diffSec / 60);
-	if (diffMin < 60) return `${diffMin}m ago`;
-	const diffHours = Math.floor(diffMin / 60);
-	if (diffHours < 24) return `${diffHours}h ago`;
-	const diffDays = Math.floor(diffHours / 24);
-	return `${diffDays}d ago`;
 }
 
 export const KANBAN_SELECTED_WORKSPACE_KEY = "dsh-kanban-selected-workspace";

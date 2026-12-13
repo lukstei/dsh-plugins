@@ -1,23 +1,22 @@
 /** Shared strict Remote contract for scoped Kanban content search and status filling. */
-import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import {
 	createTypertRemoteInfo,
 	type RemoteResult,
 } from "@deepseek-ai/dsh-typert-protocol";
+import { sessionIdSchema } from "@lukstei/dsh-util/hack/session-id-schema";
 import { z } from "zod";
 
 export const SEARCH_RESULT_LIMIT = 50;
 export const PER_SESSION_EVENT_LIMIT = 5;
 
-// edge case: SessionId is a branded string without a separate runtime representation
-const sessionIdSchema = z
-	.string()
-	.min(1)
-	.transform((id) => id as SessionId);
+const searchRoleSchema = z.enum(["user", "assistant"]);
+
+export type KanbanSearchRole = z.infer<typeof searchRoleSchema>;
 
 export const searchRequestSchema = z.strictObject({
 	query: z.string().trim().min(1),
 	sessionIds: z.array(sessionIdSchema),
+	role: searchRoleSchema.optional(),
 });
 
 export const searchResultSchema = z.strictObject({
@@ -30,6 +29,7 @@ export const searchResultSchema = z.strictObject({
 export const searchEventsRequestSchema = z.strictObject({
 	query: z.string().trim().min(1),
 	sessionId: sessionIdSchema,
+	role: searchRoleSchema.optional(),
 	// edge case: matches are listed newest first, so the cursor is the last sequence already returned
 	cursor: z.number().int().nonnegative().optional(),
 });

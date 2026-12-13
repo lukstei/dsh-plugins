@@ -1,9 +1,10 @@
 import type { PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
+import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
+import { sessionAlertLabel } from "@lukstei/dsh-util/client/session-activity.ts";
 import { CloseSessionButton } from "./CloseSessionButton.tsx";
 import type { KanbanPaneInjected } from "./KanbanPane.tsx";
-import { KanbanStatusDot } from "./KanbanStatusDot.tsx";
 import type { createNavigation } from "./navigation.ts";
-import { formatKanbanAlertLabel, getKanbanSessionTitle } from "./store.ts";
+import { getKanbanSessionTitle } from "./store.ts";
 import { useKanban, useStore } from "./use-kanban.ts";
 
 type StatusStores = Pick<
@@ -35,7 +36,7 @@ export function KanbanTitleStatus({
 					review: "In Review",
 					done: "Done",
 				}[lane]
-			: formatKanbanAlertLabel(alert);
+			: sessionAlertLabel(alert);
 	return (
 		<span
 			className="dsh-kanban-pane-status"
@@ -43,7 +44,7 @@ export function KanbanTitleStatus({
 			aria-label={label}
 			title={label}
 		>
-			<KanbanStatusDot state={alert === undefined ? lane : "alert"} />
+			<SessionActivityDot state={alert === undefined ? lane : "alert"} />
 		</span>
 	);
 }

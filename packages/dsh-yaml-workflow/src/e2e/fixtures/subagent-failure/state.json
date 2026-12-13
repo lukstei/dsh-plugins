@@ -28,12 +28,23 @@
 		},
 		"state": {
 			"stepIndex": 0,
-			"status": "aborted",
-			"error": "Subagent failed unexpectedly"
+			"status": "paused",
+			"waveProgress": {
+				"0": {
+					"failed": {
+						"_": {
+							"stopReason": "error",
+							"message": "Subagent failed unexpectedly"
+						}
+					}
+				}
+			},
+			"pauseReason": "failed",
+			"error": "1 of 1 subagent step(s) failed: Step 1 of 2: Failing Subagent (error: Subagent failed unexpectedly)"
 		}
 	},
 	"lastResult": {
 		"kind": "error",
-		"text": "Workflow execution failed at step 1/2: Subagent failed unexpectedly"
+		"text": "Workflow execution failed at step 1/2: 1 of 1 subagent step(s) failed: Step 1 of 2: Failing Subagent (error: Subagent failed unexpectedly). Fix the cause, then press Retry or run /wf-resume"
 	}
 }

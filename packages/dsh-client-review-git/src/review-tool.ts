@@ -1,4 +1,4 @@
-import type {} from "@deepseek-ai/dsh-agent";
+import type { Agent } from "@deepseek-ai/dsh-agent";
 import type {} from "@deepseek-ai/dsh-session/types";
 import { defineTool, type ToolExecution } from "@deepseek-ai/dsh-tools";
 import { workspaceTitleOf } from "@deepseek-ai/dsh-util-workspace-path";
@@ -7,11 +7,11 @@ import {
 	reviewCommit,
 	reviewTargetSchema,
 	shortSha,
-} from "@lukstei/util-review-ui/review";
+} from "@lukstei/dsh-util/review";
 import type {
 	PresentedReviewScope,
 	ReviewTarget,
-} from "@lukstei/util-review-ui/types";
+} from "@lukstei/dsh-util/types";
 
 /** Callback options for presentation tool lifecycle. */
 export interface GitReviewToolOptions {
@@ -20,7 +20,7 @@ export interface GitReviewToolOptions {
 	 * instead of leaving a card whose Review button can only fail.
 	 */
 	resolveTarget: (
-		sessionId: string,
+		agent: Agent,
 		target: ReviewTarget,
 		signal: AbortSignal,
 	) => Promise<PresentedReviewScope>;
@@ -55,7 +55,7 @@ export function createGitReviewTool(options: GitReviewToolOptions) {
 				type: "string",
 				required: true,
 				description:
-					"Absolute path, or a path relative to the session working directory, of a file or directory inside the repository. Use `.` for the session's own repository.",
+					"Absolute path, or a path relative to your working directory, of a file or directory inside the repository. Use `.` for your own repository.",
 			},
 			commit: {
 				type: "string",
@@ -124,11 +124,7 @@ export function createGitReviewTool(options: GitReviewToolOptions) {
 			const target = reviewTargetSchema.parse(args);
 			let scope: PresentedReviewScope;
 			try {
-				scope = await options.resolveTarget(
-					exec.agent.session.id,
-					target,
-					exec.signal,
-				);
+				scope = await options.resolveTarget(exec.agent, target, exec.signal);
 			} catch (error) {
 				// edge case: a cancelled resolve is a cancellation, not a review failure
 				exec.signal.throwIfAborted();

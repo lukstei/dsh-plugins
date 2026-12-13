@@ -1,7 +1,7 @@
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { Story } from "@ladle/react";
 import { GitDiffPane } from "../GitDiffPane.tsx";
-import { createMockApi } from "./fixtures.ts";
+import { createMockApi, presentScope } from "./fixtures.ts";
 
 export const FullReviewWorkspace: Story = () => {
 	const api = createMockApi();
@@ -22,6 +22,7 @@ export const FullReviewWorkspace: Story = () => {
 				sessionId={"session-demo" as SessionId}
 				useSessions={(select) => select({ byId: {} } as never)}
 				api={api}
+				scope={presentScope}
 			/>
 		</div>
 	);

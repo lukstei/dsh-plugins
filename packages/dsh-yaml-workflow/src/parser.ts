@@ -24,6 +24,7 @@ import {
 	type StepOutputDef,
 	type StepOutputsMap,
 	type SubagentConfig,
+	type SubagentStep,
 	type WorkflowArg,
 	type WorkflowDocument,
 	type WorkflowFile,
@@ -203,9 +204,27 @@ export function normalizeSubagentConfig(
 		provider: config?.provider ?? "spawn",
 		...(config?.llmProvider ? { llmProvider: config.llmProvider } : {}),
 		...(config?.preset ? { preset: config.preset } : {}),
+		...(config?.with ? { with: config.with } : {}),
 		...(model ? { model } : {}),
 		...(config?.thinking ? { thinking: config.thinking } : {}),
 	};
+}
+
+/**
+ * Purpose: Resolves a templated shorthand (already interpolated) into a SubagentConfig, keeping the step's own runner provider and `with`.
+ * CONTRACT:
+ * - Inputs: interpolated shorthand, the step's parse-time config.
+ * - Throws: on invalid shorthand.
+ */
+export function resolveRawSubagent(
+	interpolatedShorthand: string,
+	stepConfig: SubagentConfig,
+): SubagentConfig {
+	return normalizeSubagentConfig({
+		...parseSubagentShorthand(interpolatedShorthand),
+		...(stepConfig.provider ? { provider: stepConfig.provider } : {}),
+		...(stepConfig.with ? { with: stepConfig.with } : {}),
+	});
 }
 
 /**
@@ -243,6 +262,7 @@ export function interpolateSubagentConfig(
 					preset: interpolateTemplate(config.preset, resolvedArgs, outputs),
 				}
 			: {}),
+		...(config.with ? { with: config.with } : {}),
 		...(model && model !== INHERIT_MODEL ? { model } : {}),
 		...(config.thinking
 			? {
@@ -439,17 +459,31 @@ export function preprocessWorkflow(file: WorkflowFile): WorkflowDocument {
 				const gate = extractStepGate(record.gate);
 
 				if (record.subagent !== undefined && record.subagent !== false) {
-					const rawSubagent =
-						typeof record.subagent === "string" &&
-						record.subagent.includes("{{")
-							? record.subagent
+					const stepObject =
+						typeof record.subagent === "object" && record.subagent !== null
+							? // type-safe: schema validation guarantees a SubagentStepSchema object
+								(record.subagent as SubagentStep)
 							: undefined;
+					const rawTemplate =
+						typeof record.subagent === "string"
+							? record.subagent
+							: stepObject?.model;
+					const rawSubagent = rawTemplate?.includes("{{")
+						? rawTemplate
+						: undefined;
 					const parsedConfig =
 						typeof record.subagent === "string"
 							? parseSubagentShorthand(record.subagent)
-							: typeof record.subagent === "object" && record.subagent !== null
-								? // type-safe: schema validation guarantees valid SubagentConfig object
-									(record.subagent as SubagentConfig)
+							: stepObject
+								? {
+										...(stepObject.model && !rawSubagent
+											? parseSubagentShorthand(stepObject.model)
+											: {}),
+										...(stepObject.provider
+											? { provider: stepObject.provider }
+											: {}),
+										...(stepObject.with ? { with: stepObject.with } : {}),
+									}
 								: undefined;
 					const subagentConfig = normalizeSubagentConfig(parsedConfig);
 					return {

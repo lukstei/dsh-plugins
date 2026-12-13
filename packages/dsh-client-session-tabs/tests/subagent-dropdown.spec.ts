@@ -23,7 +23,10 @@ const ui = vi.hoisted(() => ({
 		promptAttempted: false,
 		openState: "open",
 	},
-	statusState: new Map<string, { running?: boolean }>(),
+	statusState: new Map<
+		string,
+		{ running?: boolean; pendingInteraction?: { kind: string } }
+	>(),
 	conversationState: {
 		activeTargets: new Set(),
 	},
@@ -568,5 +571,70 @@ describe("Toolbar Subagent Indicator and Dropdown", () => {
 				([, props]) => (props as { state?: string })?.state === "review",
 			),
 		).toBe(true);
+	});
+
+	const dotStates = () => {
+		const menuCall = ui.jsx.mock.calls.find(([type]) => type === "Menu");
+		if (!menuCall) throw new Error("menuCall is missing");
+		const { items } = menuCall[1] as {
+			items: Array<{ id: string; icon: { props: { state: string } } }>;
+		};
+		// rows render their dots first, the pill's own dot comes last
+		const pill = ui.renderSlot.mock.calls.at(-1)?.[1].state;
+		return {
+			pill,
+			rows: Object.fromEntries(
+				items.map((item) => [item.id, item.icon.props.state]),
+			),
+		};
+	};
+
+	it("turns the pill and the asking row red while one subagent waits for the user", () => {
+		ui.sessionsState.byId = { "sub-1": subagent1, "sub-2": subagent2 };
+		ui.statusState.set("sub-2", {
+			running: true,
+			pendingInteraction: { kind: "approval" },
+		});
+
+		renderPane();
+
+		expect(dotStates()).toEqual({
+			pill: "alert",
+			rows: { "sub-1": "active", "sub-2": "alert" },
+		});
+	});
+
+	it("turns red when a nested subagent waits for the user", () => {
+		ui.sessionsState.byId = {
+			"sub-1": subagent1,
+			nested: createSummary({
+				id: "nested" as SessionId,
+				parentId: subagent1.id,
+				origin: "subagent",
+				displayTitle: "Nested Worker",
+			}),
+		};
+		ui.statusState.set("nested", {
+			pendingInteraction: { kind: "question" },
+		});
+
+		renderPane();
+
+		expect(dotStates()).toEqual({ pill: "alert", rows: { "sub-1": "alert" } });
+	});
+
+	it("stays out of red for a pending plan review", () => {
+		ui.sessionsState.byId = { "sub-1": subagent1 };
+		ui.statusState.set("sub-1", {
+			running: true,
+			pendingInteraction: { kind: "plan-review" },
+		});
+
+		renderPane();
+
+		expect(dotStates()).toEqual({
+			pill: "active",
+			rows: { "sub-1": "active" },
+		});
 	});
 });

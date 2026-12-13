@@ -10,13 +10,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { COMMIT_PAGE_SIZE } from "@lukstei/util-review-ui/types";
 import { afterAll, afterEach, test, vi } from "vitest";
 import {
 	compare,
-	listCommits,
 	readFileContents,
 	readRepository,
+	repositoryFor,
 	resolveCommitReview,
 } from "../git-service.ts";
 
@@ -325,22 +324,9 @@ test("plain Git uses the remote default without a working GitButler installation
 	);
 	assert(feature && feature.base !== null);
 	assert.equal(feature.kind, "git");
-	assert.deepEqual(
-		(
-			await compare(
-				cwd,
-				{ kind: "branch", branch: feature.ref, base: feature.base },
-				signal,
-			)
-		).diffs,
-		[{ path: "feature.txt", status: "added", addedLines: 1, deletedLines: 0 }],
-	);
-	assert.deepEqual(
-		(await listCommits(cwd, feature.ref, feature.base, 0, signal)).commits.map(
-			(commit) => commit.subject,
-		),
-		["Feature"],
-	);
+	assert.deepEqual((await compare(cwd, feature.ref, signal)).diffs, [
+		{ path: "feature.txt", status: "added", addedLines: 1, deletedLines: 0 },
+	]);
 });
 
 test("plain Git suppresses GitButler setup required errors", async () => {
@@ -443,11 +429,7 @@ test("a tag cannot replace the canonical lower stack branch", async () => {
 	assert(branch);
 	assert.equal(branch.base, "refs/heads/lower");
 	assert(branch.base);
-	const diff = await compare(
-		cwd,
-		{ kind: "branch", branch: branch.ref, base: branch.base },
-		signal,
-	);
+	const diff = await compare(cwd, branch.ref, signal);
 	assert.deepEqual(
 		diff.diffs.map((file) => file.path),
 		["upper.txt"],
@@ -470,20 +452,10 @@ test("a local origin/main branch cannot replace the recorded remote default", as
 	);
 	assert(branch);
 	assert(branch.base);
-	const diff = await compare(
-		cwd,
-		{ kind: "branch", branch: branch.ref, base: branch.base },
-		signal,
-	);
+	const diff = await compare(cwd, branch.ref, signal);
 	assert.deepEqual(
 		diff.diffs.map((file) => file.path),
 		["feature.txt"],
-	);
-	assert.deepEqual(
-		(await listCommits(cwd, branch.ref, branch.base, 0, signal)).commits.map(
-			(commit) => commit.subject,
-		),
-		["Feature"],
 	);
 });
 
@@ -533,7 +505,7 @@ test("configured GitButler targets require a unique ref identity while stack bas
 	assert.equal(missingBase.base, null);
 });
 
-test("branch diff uses merge base; commit diff includes only that commit; root commit works", async () => {
+test("commit diff includes only that commit and a root commit works", async () => {
 	const { cwd, git, signal } = fixture();
 	const root = git("rev-parse", "HEAD");
 	git("switch", "-c", "feature");
@@ -548,23 +520,14 @@ test("branch diff uses merge base; commit diff includes only that commit; root c
 	writeFileSync(join(cwd, "base-only.txt"), "base\n");
 	git("add", ".");
 	git("commit", "-m", "Base advanced");
-	const branch = await compare(
-		cwd,
-		{ kind: "branch", branch: "feature", base: config.branch },
-		signal,
-	);
-	const commit = await compare(cwd, { kind: "commit", commit: tip }, signal);
-	const initial = await compare(cwd, { kind: "commit", commit: root }, signal);
+	const commit = await compare(cwd, tip, signal);
+	const initial = await compare(cwd, root, signal);
 	assert.deepEqual(
-		[branch, commit, initial].map((view) => ({
+		[commit, initial].map((view) => ({
 			paths: view.diffs.map((file) => file.path),
 			summary: view.summary,
 		})),
 		[
-			{
-				paths: ["one.txt", "two.txt"],
-				summary: { files: 2, added: 2, deleted: 0 },
-			},
 			{ paths: ["two.txt"], summary: { files: 1, added: 1, deleted: 0 } },
 			{ paths: ["initial.txt"], summary: { files: 1, added: 1, deleted: 0 } },
 		],
@@ -583,211 +546,10 @@ test("merge commit compares to its first parent", async () => {
 	git("commit", "-m", "Feature");
 	git("merge", "--no-ff", "side", "-m", "Merge");
 	const merge = git("rev-parse", "HEAD");
-	const view = await compare(cwd, { kind: "commit", commit: merge }, signal);
+	const view = await compare(cwd, merge, signal);
 	assert.deepEqual(
 		view.diffs.map((file) => file.path),
 		["side.txt"],
-	);
-});
-test("paginates history and rejects invalid offsets and Git option injection", async () => {
-	const { cwd, git, signal } = fixture();
-	git("switch", "-c", "feature");
-	for (let index = 0; index < COMMIT_PAGE_SIZE + 1; index++)
-		git("commit", "--allow-empty", "-m", `Commit ${index}`);
-	const first = await listCommits(cwd, "feature", config.branch, 0, signal);
-	const second = await listCommits(
-		cwd,
-		"feature",
-		config.branch,
-		COMMIT_PAGE_SIZE,
-		signal,
-	);
-	assert.deepEqual(
-		[
-			first.commits.length,
-			first.hasMore,
-			second.commits.length,
-			second.hasMore,
-		],
-		[COMMIT_PAGE_SIZE, true, 1, false],
-	);
-	assert.equal(first.commits[0].subject, `Commit ${COMMIT_PAGE_SIZE}`);
-	await assert.rejects(
-		listCommits(cwd, "main", config.branch, -1, signal),
-		/Invalid commit offset/,
-	);
-	await assert.rejects(
-		compare(
-			cwd,
-			{ kind: "branch", branch: "--output=oops", base: config.branch },
-			signal,
-		),
-	);
-});
-test("commit history excludes target ancestry after the target advances and is merged", async () => {
-	const { cwd, git, signal } = fixture();
-	git("switch", "-c", "feature");
-	git("commit", "--allow-empty", "-m", "Feature work");
-	git("switch", "main");
-	git("commit", "--allow-empty", "-m", "Target work");
-	git("update-ref", "refs/remotes/origin/main", "HEAD");
-	config.branch = "origin/main";
-	git("switch", "feature");
-	git("merge", "--no-ff", "main", "-m", "Merge target");
-	const page = await listCommits(cwd, "feature", config.branch, 0, signal);
-	assert.deepEqual(page.commits.map((commit) => commit.subject).sort(), [
-		"Feature work",
-		"Merge target",
-	]);
-	assert.equal(page.hasMore, false);
-	assert.deepEqual(await listCommits(cwd, "main", config.branch, 0, signal), {
-		commits: [],
-		hasMore: false,
-	});
-	git("update-ref", "refs/remotes/origin/main", "feature");
-	assert.deepEqual(
-		await listCommits(cwd, "feature", config.branch, 0, signal),
-		{
-			commits: [],
-			hasMore: false,
-		},
-	);
-});
-test("reports missing merge bases instead of changing comparison semantics", async () => {
-	const { cwd, git, signal } = fixture();
-	git("switch", "--orphan", "unrelated");
-	git("commit", "--allow-empty", "-m", "Unrelated root");
-	await assert.rejects(
-		compare(
-			cwd,
-			{ kind: "branch", branch: "unrelated", base: config.branch },
-			signal,
-		),
-		/merge-base/,
-	);
-});
-test("managed commit pagination includes only the selected GitButler branch", async () => {
-	const { cwd, signal } = fixture();
-	const commits = Array.from({ length: COMMIT_PAGE_SIZE + 1 }, (_, index) => ({
-		commitId: index.toString(16).padStart(40, "0"),
-		message: `Own ${index}\n\nBody`,
-		authorName: "Author",
-		createdAt: "2026-10-25T12:00:00Z",
-	}));
-	config.stacks.push({
-		branches: [
-			{ name: "feature", commits },
-			{ name: "lower", commits: [{ ...commits[0], message: "Lower branch" }] },
-			{ name: "empty", commits: [] },
-		],
-	});
-	const first = await listCommits(
-		cwd,
-		"refs/heads/feature",
-		config.branch,
-		0,
-		signal,
-	);
-	const second = await listCommits(
-		cwd,
-		"feature",
-		config.branch,
-		COMMIT_PAGE_SIZE,
-		signal,
-	);
-	assert.deepEqual(
-		[
-			first.commits.length,
-			first.hasMore,
-			second.commits.length,
-			second.hasMore,
-		],
-		[COMMIT_PAGE_SIZE, true, 1, false],
-	);
-	assert.equal(first.commits[0].subject, "Own 0");
-	assert.equal(second.commits[0].subject, `Own ${COMMIT_PAGE_SIZE}`);
-	assert.deepEqual(await listCommits(cwd, "empty", config.branch, 0, signal), {
-		commits: [],
-		hasMore: false,
-	});
-});
-test("stacked branch diff excludes lower branch additions and retains its own deletions", async () => {
-	const { cwd, git, signal } = fixture();
-	git("switch", "-c", "lower");
-	writeFileSync(join(cwd, "introduced.txt"), "keep\nremove\n");
-	writeFileSync(join(cwd, "lower-only.txt"), "lower only\n");
-	git("add", ".");
-	git("commit", "-m", "Lower adds files");
-	git("switch", "-c", "upper");
-	writeFileSync(join(cwd, "introduced.txt"), "keep\n");
-	git("add", ".");
-	git("commit", "-m", "Upper removes a line");
-	git("switch", "-c", "empty");
-	config.stacks.push({
-		branches: [
-			{ name: "empty", commits: [] },
-			{ name: "upper", commits: [] },
-			{ name: "lower", commits: [] },
-		],
-	});
-	assert.deepEqual(
-		(await readRepository(cwd, signal)).branches
-			.map(({ label, base }) => ({ label, base }))
-			.sort((a, b) => a.label.localeCompare(b.label)),
-		[
-			{ label: "empty", base: "refs/heads/upper" },
-			{ label: "lower", base: "refs/heads/main" },
-			{ label: "upper", base: "refs/heads/lower" },
-		],
-	);
-	const view = await compare(
-		cwd,
-		{ kind: "branch", branch: "refs/heads/upper", base: "refs/heads/lower" },
-		signal,
-	);
-	assert.deepEqual(
-		{
-			target: view.target,
-			summary: view.summary,
-			files: view.diffs.map((file) => ({
-				path: file.path,
-				status: file.status,
-				addedLines: file.addedLines,
-				deletedLines: file.deletedLines,
-			})),
-		},
-		{
-			target: "refs/heads/lower",
-			summary: { files: 1, added: 0, deleted: 1 },
-			files: [
-				{
-					path: "introduced.txt",
-					status: "modified",
-					addedLines: 0,
-					deletedLines: 1,
-				},
-			],
-		},
-	);
-	assert.deepEqual(
-		(
-			await compare(
-				cwd,
-				{ kind: "branch", branch: "empty", base: "upper" },
-				signal,
-			)
-		).summary,
-		{ files: 0, added: 0, deleted: 0 },
-	);
-	assert.deepEqual(
-		(
-			await compare(
-				cwd,
-				{ kind: "branch", branch: "lower", base: config.branch },
-				signal,
-			)
-		).summary,
-		{ files: 2, added: 3, deleted: 0 },
 	);
 });
 test("repository comparisons ignore relative and prefix configuration from nested cwd", async () => {
@@ -802,13 +564,9 @@ test("repository comparisons ignore relative and prefix configuration from neste
 	const tip = git("rev-parse", "HEAD");
 	const read = () =>
 		Promise.all([
-			compare(
-				join(cwd, "nested"),
-				{ kind: "branch", branch: "feature", base: config.branch },
-				signal,
-			),
-			compare(join(cwd, "nested"), { kind: "commit", commit: tip }, signal),
-			compare(join(cwd, "nested"), { kind: "commit", commit: initial }, signal),
+			compare(join(cwd, "nested"), tip, signal),
+			compare(join(cwd, "nested"), "feature", signal),
+			compare(join(cwd, "nested"), initial, signal),
 		]);
 	const expected = await read();
 	assert.deepEqual(
@@ -833,24 +591,15 @@ test("Git newline-only commits preserve which side has no final newline", async 
 	writeFileSync(join(cwd, "initial.txt"), "initial");
 	git("add", ".");
 	git("commit", "-m", "Remove newline");
-	const removed = await compare(
-		cwd,
-		{ kind: "branch", branch: "feature", base: config.branch },
-		signal,
-	);
+	const removed = await compare(cwd, git("rev-parse", "HEAD"), signal);
 	writeFileSync(join(cwd, "initial.txt"), "initial\n");
 	git("add", ".");
 	git("commit", "-m", "Restore newline");
-	const added = await compare(
-		cwd,
-		{ kind: "commit", commit: git("rev-parse", "HEAD") },
-		signal,
-	);
+	const added = await compare(cwd, git("rev-parse", "HEAD"), signal);
 	assert.deepEqual(
 		await Promise.all(
 			[removed, added].map(async (view) => {
 				const contents = await readFileContents(
-					cwd,
 					view.snapshot,
 					"initial.txt",
 					signal,
@@ -893,11 +642,7 @@ test("full source uses pinned merge-base and tip revisions, even after the branc
 	git("add", ".");
 	git("commit", "-m", "Middle change");
 	const tip = git("rev-parse", "HEAD");
-	const view = await compare(
-		cwd,
-		{ kind: "branch", branch: "feature", base: config.branch },
-		signal,
-	);
+	const view = await compare(cwd, tip, signal);
 	assert.deepEqual(view.snapshot, {
 		kind: "revision",
 		repository: git("rev-parse", "--show-toplevel"),
@@ -909,25 +654,15 @@ test("full source uses pinned merge-base and tip revisions, even after the branc
 	git("commit", "-m", "Branch moved");
 	writeFileSync(join(cwd, "initial.txt"), "uncommitted\n");
 	assert.deepEqual(
-		await readFileContents(cwd, view.snapshot, "initial.txt", signal),
+		await readFileContents(view.snapshot, "initial.txt", signal),
 		{ kind: "text", before: original, after: changed },
 	);
 	await assert.rejects(
-		readFileContents(cwd, view.snapshot, "untracked.txt", signal),
+		readFileContents(view.snapshot, "untracked.txt", signal),
 		/belong to this comparison/,
 	);
 	await assert.rejects(
 		readFileContents(
-			cwd,
-			{ ...view.snapshot, repository: "/another" },
-			"initial.txt",
-			signal,
-		),
-		/another repository/,
-	);
-	await assert.rejects(
-		readFileContents(
-			cwd,
 			{ ...view.snapshot, after: "--output=oops" },
 			"initial.txt",
 			signal,
@@ -937,10 +672,10 @@ test("full source uses pinned merge-base and tip revisions, even after the branc
 test("full source distinguishes absent, empty, binary, invalid UTF-8, and root files", async () => {
 	const { cwd, git, signal } = fixture();
 	const root = git("rev-parse", "HEAD");
-	const initial = await compare(cwd, { kind: "commit", commit: root }, signal);
+	const initial = await compare(cwd, root, signal);
 	assert.equal(initial.snapshot.before, null);
 	assert.deepEqual(
-		await readFileContents(cwd, initial.snapshot, "initial.txt", signal),
+		await readFileContents(initial.snapshot, "initial.txt", signal),
 		{ kind: "text", before: null, after: "initial\n" },
 	);
 	git("switch", "-c", "feature");
@@ -951,32 +686,30 @@ test("full source distinguishes absent, empty, binary, invalid UTF-8, and root f
 	writeFileSync(join(cwd, "bom.txt"), "\ufefftext\n");
 	git("add", ".");
 	git("commit", "-m", "File kinds");
-	const view = await compare(
-		cwd,
-		{ kind: "branch", branch: "feature", base: config.branch },
-		signal,
-	);
+	const view = await compare(cwd, git("rev-parse", "HEAD"), signal);
 	assert.deepEqual(
-		await readFileContents(cwd, view.snapshot, "initial.txt", signal),
+		await readFileContents(view.snapshot, "initial.txt", signal),
 		{ kind: "text", before: "initial\n", after: null },
 	);
+	assert.deepEqual(await readFileContents(view.snapshot, "empty.txt", signal), {
+		kind: "text",
+		before: null,
+		after: "",
+	});
+	assert.deepEqual(await readFileContents(view.snapshot, "bom.txt", signal), {
+		kind: "text",
+		before: null,
+		after: "\ufefftext\n",
+	});
 	assert.deepEqual(
-		await readFileContents(cwd, view.snapshot, "empty.txt", signal),
-		{ kind: "text", before: null, after: "" },
-	);
-	assert.deepEqual(
-		await readFileContents(cwd, view.snapshot, "bom.txt", signal),
-		{ kind: "text", before: null, after: "\ufefftext\n" },
-	);
-	assert.deepEqual(
-		await readFileContents(cwd, view.snapshot, "binary.dat", signal),
+		await readFileContents(view.snapshot, "binary.dat", signal),
 		{
 			kind: "unavailable",
 			message: "Files containing NUL bytes cannot be displayed or annotated.",
 		},
 	);
 	assert.deepEqual(
-		await readFileContents(cwd, view.snapshot, "invalid.txt", signal),
+		await readFileContents(view.snapshot, "invalid.txt", signal),
 		{ kind: "unavailable", message: "Only UTF-8 text files can be displayed." },
 	);
 });
@@ -1155,26 +888,39 @@ test("still reviews a presented commit after its branch is deleted", async () =>
 	);
 	assert.equal(scope.kind, "branch");
 	git("branch", "-D", "feature");
-	const view = await compare(cwd, { kind: "commit", commit: sha }, signal);
+	const view = await compare(cwd, sha, signal);
 	assert.deepEqual(
 		view.diffs.map((file) => file.path),
 		["feature.txt"],
 	);
 });
 
-test("a deleted branch lists no commits and explains the comparison", async () => {
-	const { cwd, signal } = fixture();
-	const ref = "refs/heads/gone";
-	assert.deepEqual(await listCommits(cwd, ref, "refs/heads/main", 0, signal), {
-		commits: [],
-		hasMore: false,
-	});
-	await assert.rejects(
-		compare(
-			cwd,
-			{ kind: "branch", branch: ref, base: "refs/heads/main" },
-			signal,
-		),
-		/Branch "gone" no longer exists/,
+test("repositoryFor resolves relative, file, nested and absolute arguments to the repository root", async () => {
+	const { cwd, git, signal } = fixture();
+	git("switch", "-c", "feature");
+	mkdirSync(join(cwd, "nested", "deeper"), { recursive: true });
+	writeFileSync(join(cwd, "nested", "deeper", "file.txt"), "content\n");
+	const root = realpathSync(cwd);
+	assert.equal(await repositoryFor(cwd, ".", signal), root);
+	assert.equal(await repositoryFor(cwd, "nested", signal), root);
+	assert.equal(
+		await repositoryFor(cwd, "nested/deeper/file.txt", signal),
+		root,
 	);
+	assert.equal(await repositoryFor(cwd, root, signal), root);
+	assert.equal(
+		await repositoryFor(join(cwd, "nested"), "deeper/file.txt", signal),
+		root,
+	);
+});
+
+test("repositoryFor rejects a path outside a repository and a missing path", async () => {
+	const { cwd, signal } = fixture();
+	const outside = mkdtempSync(join(tmpdir(), "dsh-git-diff-outside-"));
+	temporary.push(outside);
+	await assert.rejects(
+		repositoryFor(cwd, outside, signal),
+		/No Git repository at/,
+	);
+	await assert.rejects(repositoryFor(cwd, "missing", signal), /ENOENT/);
 });

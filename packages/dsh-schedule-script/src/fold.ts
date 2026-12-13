@@ -1,4 +1,6 @@
 import type { SessionEvent } from "@deepseek-ai/dsh-session";
+import { skillInvoked } from "@lukstei/dsh-util/folds";
+import { parseJson } from "@lukstei/dsh-util/json";
 import { SCHEDULE_SCRIPT_SKILL_NAME } from "./skill.ts";
 import {
 	SCHEDULE_SCRIPT_EVENT_NAME,
@@ -19,26 +21,15 @@ export function foldScheduleScriptEvent(
 	event: SessionEvent,
 ): ScheduleScriptSummary {
 	if (event.type === "tool/call") {
-		if (event.data.name === "skill") {
-			try {
-				const raw =
-					(event.data as { arguments?: unknown; args?: unknown }).arguments ??
-					(event.data as { arguments?: unknown; args?: unknown }).args;
-				const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
-				if (
-					parsed &&
-					typeof parsed === "object" &&
-					(parsed as { name?: string }).name === SCHEDULE_SCRIPT_SKILL_NAME
-				) {
-					if (state.skillInvoked) return state;
-					return {
-						...state,
-						skillInvoked: true,
-					};
-				}
-			} catch {
-				// ignore malformed arguments
-			}
+		if (
+			event.data.name === "skill" &&
+			skillInvoked(event.data.arguments, SCHEDULE_SCRIPT_SKILL_NAME)
+		) {
+			if (state.skillInvoked) return state;
+			return {
+				...state,
+				skillInvoked: true,
+			};
 		}
 		return state;
 	}
@@ -51,7 +42,7 @@ export function foldScheduleScriptEvent(
 	}
 
 	try {
-		const payload = JSON.parse(event.data.args) as ScheduleScriptEventPayload;
+		const payload = parseJson(event.data.args) as ScheduleScriptEventPayload;
 		if (payload.action === "skill") {
 			return {
 				...state,

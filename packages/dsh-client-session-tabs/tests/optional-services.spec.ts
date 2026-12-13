@@ -59,6 +59,9 @@ function paneContext() {
 	const registered: string[] = [];
 	const injected = new Map<string, () => unknown>();
 	ctx.provide("slots", {
+		entriesOfSlot: () => [],
+		getVersion: () => 0,
+		subscribe: () => () => {},
 		registerFactory: () => () => {},
 		inject: (_key: string, callback: () => void) => {
 			callback();

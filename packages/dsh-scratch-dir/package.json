@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-scratch-dir",
-	"version": "0.2.3-alpha.4.1",
+	"version": "0.2.3-alpha.4.2",
 	"description": "Scratch directory provisioner for DSH sessions",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -23,6 +23,9 @@
 		"test": "node --experimental-test-module-mocks --test --test-reporter=dot",
 		"verify": "pnpm --silent run check && pnpm --silent run build && pnpm --silent run typecheck && pnpm --silent run test",
 		"prepack": "pnpm run build"
+	},
+	"dependencies": {
+		"@lukstei/dsh-util": "workspace:*"
 	},
 	"peerDependencies": {
 		"@deepseek-ai/cordis": "*",

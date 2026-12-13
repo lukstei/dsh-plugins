@@ -68,18 +68,15 @@ try {
 		compilerOptions: options,
 		include: ["src"],
 	});
-	const shared = join(stage, "packages", "review-ui");
+	const shared = join(stage, "packages", "dsh-util");
 	mkdirSync(join(shared, "src"), { recursive: true });
+	cpSync(join(root, "../dsh-util/src/types.ts"), join(shared, "src/types.ts"));
 	cpSync(
-		join(root, "../util-review-ui/src/types.ts"),
-		join(shared, "src/types.ts"),
-	);
-	cpSync(
-		join(root, "../util-review-ui/src/review.ts"),
+		join(root, "../dsh-util/src/review.ts"),
 		join(shared, "src/review.ts"),
 	);
 	json(join(shared, "package.json"), {
-		name: "@lukstei/util-review-ui",
+		name: "@lukstei/dsh-util",
 		version: "0.1.0",
 		type: "module",
 		exports: { "./types": "./src/types.ts", "./review": "./src/review.ts" },
@@ -103,14 +100,18 @@ try {
 			...options,
 			paths: {
 				"@deepseek-ai/dsh-typert-protocol": ["../protocol/src/index.d.ts"],
-				"@lukstei/util-review-ui/types": ["../review-ui/src/types.ts"],
-				"@lukstei/util-review-ui/review": ["../review-ui/src/review.ts"],
+				"@lukstei/dsh-util/types": ["../dsh-util/src/types.ts"],
+				"@lukstei/dsh-util/review": ["../dsh-util/src/review.ts"],
 			},
 		},
 		include: ["src"],
 	});
 	mkdirSync(join(pkg, "src"), { recursive: true });
-	for (const file of ["workspace-review-service.ts", "git-service.ts"]) {
+	for (const file of [
+		"workspace-review-service.ts",
+		"git-service.ts",
+		"diff.ts",
+	]) {
 		cpSync(join(root, "src", file), join(pkg, "src", file));
 	}
 	writeFileSync(
@@ -124,15 +125,15 @@ try {
 				"@deepseek-ai/dsh-typert-protocol": [
 					"packages/protocol/src/index.d.ts",
 				],
-				"@lukstei/util-review-ui/types": ["packages/review-ui/src/types.ts"],
-				"@lukstei/util-review-ui/review": ["packages/review-ui/src/review.ts"],
+				"@lukstei/dsh-util/types": ["packages/dsh-util/src/types.ts"],
+				"@lukstei/dsh-util/review": ["packages/dsh-util/src/review.ts"],
 			},
 		},
 		files: [],
 		references: [
 			{ path: "packages/git-diff" },
 			{ path: "packages/protocol" },
-			{ path: "packages/review-ui" },
+			{ path: "packages/dsh-util" },
 		],
 	});
 	const artifacts = new WorkspaceTypertGenerator(stage).generate(

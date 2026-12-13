@@ -11,8 +11,9 @@ import type { Context, Logger } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { SessionEventMap } from "@deepseek-ai/dsh-session/types";
 import type { SubagentActivationSpec } from "@deepseek-ai/dsh-subagent";
-import { test, vi } from "vitest";
+import { describe, it, test, vi } from "vitest";
 import { DshWorkflowEffectContext, SubagentStepError } from "./effects.ts";
+import type { SubagentConfig } from "./types.ts";
 
 vi.mock("node:fs/promises", { spy: true });
 
@@ -70,6 +71,7 @@ test("watchAbort triggers controller abort on turn/end with aborted reason", () 
 		ctx: mockCtx as unknown as Context,
 		agent: agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	const controller = new AbortController();
@@ -108,6 +110,7 @@ test("resolveWorkflowFile: finds direct file, with auto extension, in cwd, in .a
 			} as unknown as Context,
 			agent: agent as unknown as Agent,
 			modelShortcuts: {},
+			subagentWith: ["agents-md", "skills"],
 		});
 
 		// 1. Direct file in cwd
@@ -151,6 +154,7 @@ test("readWorkflow reads content from resolved file path", async () => {
 			} as unknown as Context,
 			agent: agent as unknown as Agent,
 			modelShortcuts: {},
+			subagentWith: ["agents-md", "skills"],
 		});
 
 		const file = path.join(testDir, "read-test.yaml");
@@ -173,6 +177,7 @@ test("listWorkflowFiles: scans and sorts workflow files recursively in local sco
 			} as unknown as Context,
 			agent: agent as unknown as Agent,
 			modelShortcuts: {},
+			subagentWith: ["agents-md", "skills"],
 		});
 
 		const wfDir = path.join(testDir, ".agents/wf");
@@ -202,6 +207,7 @@ test("dispatchPrompt creates user message with workflow notice and summary", asy
 		ctx: {} as unknown as Context,
 		agent: agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	await effects.dispatchPrompt({
@@ -241,6 +247,7 @@ test("dispatchSubagent delegates to subagents service with delivery caller and o
 		ctx: mockCtx as unknown as Context,
 		agent: agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	const res = await effects.dispatchSubagent({
@@ -286,6 +293,7 @@ test("dispatchSubagent passes agentOptions when model or thinking is configured"
 		// type-safe: test agent mock with stubbed session and event log
 		agent: agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	await effects.dispatchSubagent({
@@ -327,6 +335,7 @@ test("dispatchSubagent passes provider to agentOptions when llmProvider is confi
 		// type-safe: test agent mock with stubbed session and event log
 		agent: agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	await effects.dispatchSubagent({
@@ -374,6 +383,7 @@ test("dispatchSubagent passes outputSchema and returns structured data", async (
 		ctx: mockCtx as unknown as Context,
 		agent: agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	const schema = {
@@ -426,6 +436,7 @@ test("dispatchSubagent pauses workflow when subagent is aborted", async () => {
 		ctx: mockCtx as unknown as Context,
 		agent: agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	const controller = new AbortController();
@@ -443,11 +454,14 @@ test("dispatchSubagent pauses workflow when subagent is aborted", async () => {
 	assert.deepEqual(controller.signal.reason, { kind: "pause" });
 });
 
-test("logInfo calls logger when present", () => {
+test("logInfo and logWarn call the logger when present", () => {
 	const logged: string[] = [];
 	const logger = {
 		info(msg: string) {
-			logged.push(msg);
+			logged.push(`info: ${msg}`);
+		},
+		warn(msg: string) {
+			logged.push(`warn: ${msg}`);
 		},
 	} as unknown as Logger;
 
@@ -456,20 +470,24 @@ test("logInfo calls logger when present", () => {
 		ctx: {} as unknown as Context,
 		agent: agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 		log: logger,
 	});
 
 	effectsWithLog.logInfo("System info");
+	effectsWithLog.logWarn("System warning");
 
-	assert.deepEqual(logged, ["System info"]);
+	assert.deepEqual(logged, ["info: System info", "warn: System warning"]);
 
 	// Without logger: should not throw
 	const effectsNoLog = new DshWorkflowEffectContext({
 		ctx: {} as unknown as Context,
 		agent: agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 	effectsNoLog.logInfo("System info");
+	effectsNoLog.logWarn("System warning");
 });
 
 test("resolveOutputPath and checkFileWritten validation", async () => {
@@ -482,6 +500,7 @@ test("resolveOutputPath and checkFileWritten validation", async () => {
 			} as unknown as Context,
 			agent: agent as unknown as Agent,
 			modelShortcuts: {},
+			subagentWith: ["agents-md", "skills"],
 		});
 
 		// 1. Workspace base
@@ -497,6 +516,22 @@ test("resolveOutputPath and checkFileWritten validation", async () => {
 			scratchPath,
 			path.resolve(testDir, ".agents/scratch", agent.id, "notes.txt"),
 		);
+		assert.equal(
+			effects.resolveOutputPath("artifacts/report.md", "scratch"),
+			path.resolve(testDir, ".agents/scratch", agent.id, "artifacts/report.md"),
+		);
+
+		// 2b. Scratch output escapes are refused, not resolved.
+		for (const escaping of [
+			"/tmp/escape.md",
+			"../escape.md",
+			"a/../../escape.md",
+		]) {
+			assert.throws(
+				() => effects.resolveOutputPath(escaping, "scratch"),
+				/resolves outside the session scratch directory/,
+			);
+		}
 
 		// 3. checkFileWritten: non-existent file
 		assert.equal(await effects.checkFileWritten(wsPath), false);
@@ -532,6 +567,33 @@ test("resolveOutputPath and checkFileWritten validation", async () => {
 	}
 });
 
+test("scratch paths refuse a session id that is not one path segment", async () => {
+	const testDir = await mkdtemp(path.join(tmpdir(), "dsh-effects-unsafe-id-"));
+	try {
+		const { agent } = createMockDshAgent(testDir);
+		agent.id = "..";
+		const effects = new DshWorkflowEffectContext({
+			ctx: {
+				workingDirectory: { get: () => agent.session.header.cwd },
+			} as unknown as Context,
+			agent: agent as unknown as Agent,
+			modelShortcuts: {},
+			subagentWith: ["agents-md", "skills"],
+		});
+
+		assert.throws(
+			() => effects.resolveOutputPath("notes.txt", "scratch"),
+			/is not a session id/,
+		);
+		await assert.rejects(
+			effects.ensureScratchDirectory(),
+			/is not a session id/,
+		);
+	} finally {
+		await rm(testDir, { recursive: true, force: true });
+	}
+});
+
 test("ensureScratchDirectory creates base, .gitignore, and session directories", async () => {
 	const testDir = await mkdtemp(path.join(tmpdir(), "dsh-effects-scratch-"));
 	try {
@@ -542,6 +604,7 @@ test("ensureScratchDirectory creates base, .gitignore, and session directories",
 			} as unknown as Context,
 			agent: agent as unknown as Agent,
 			modelShortcuts: {},
+			subagentWith: ["agents-md", "skills"],
 		});
 
 		for (const code of ["EACCES", "ENOTDIR", "EIO"]) {
@@ -573,6 +636,7 @@ test("recordOutput and getCapturedOutput record and retrieve outputs from sessio
 		ctx: {} as unknown as Context,
 		agent: agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	// Initially no captured output
@@ -669,6 +733,7 @@ test("validateSubagentRoute validates subagent provider, agentOptions, presets, 
 			},
 		} as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	// 1. Success on valid route
@@ -774,6 +839,7 @@ steps:
 			} as unknown as Context,
 			agent: agent as unknown as Agent,
 			modelShortcuts: {},
+			subagentWith: ["agents-md", "skills"],
 		});
 
 		assert.equal(await effects.resolveWorkflowFile("moved.yaml"), movedWfFile);
@@ -837,6 +903,7 @@ test("dispatchPrompt fails when the waited-for turn ended in error", async () =>
 		ctx: {} as Context,
 		agent: agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	await assert.rejects(
@@ -855,6 +922,7 @@ test("dispatchPrompt fails when the last turn hit max-tokens", async () => {
 		ctx: {} as Context,
 		agent: agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	await assert.rejects(
@@ -873,6 +941,7 @@ test("dispatchPrompt fails when the turn was blocked before it ran", async () =>
 		ctx: {} as Context,
 		agent: agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	await assert.rejects(
@@ -894,6 +963,7 @@ test("dispatchPrompt ignores a max-tokens turn that a later turn completed", asy
 		ctx: {} as Context,
 		agent: agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	await effects.dispatchPrompt({
@@ -911,6 +981,7 @@ test("dispatchPrompt does not treat an aborted turn as a step failure", async ()
 		ctx: {} as Context,
 		agent: agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	await effects.dispatchPrompt({
@@ -939,6 +1010,7 @@ test.each(["error", "max-tokens", "refusal"] as const)(
 			ctx: { subagents: mockSubagents } as unknown as Context,
 			agent: createMockDshAgent("/tmp").agent as unknown as Agent,
 			modelShortcuts: {},
+			subagentWith: ["agents-md", "skills"],
 		});
 
 		await assert.rejects(
@@ -975,6 +1047,7 @@ test("dispatchSubagent continues a stored child session", async () => {
 		ctx: { subagents: mockSubagents } as unknown as Context,
 		agent: createMockDshAgent("/tmp").agent as unknown as Agent,
 		modelShortcuts: {},
+		subagentWith: ["agents-md", "skills"],
 	});
 
 	await effects.dispatchSubagent({
@@ -1004,6 +1077,7 @@ test("canContinueSubagent follows the provider's continuable support", () => {
 			} as unknown as Context,
 			agent: createMockDshAgent("/tmp").agent as unknown as Agent,
 			modelShortcuts: {},
+			subagentWith: ["agents-md", "skills"],
 		});
 
 	assert.equal(
@@ -1022,4 +1096,408 @@ test("canContinueSubagent follows the provider's continuable support", () => {
 	);
 	// The configured provider must be resolved, not a constant.
 	assert.deepEqual(lookups, ["spawn", "spawn", "spawn", "custom"]);
+});
+
+describe("dispatchSubagent capability defaults", () => {
+	const doc = {
+		name: "base",
+		content:
+			"- id: instr\n  name: '@deepseek-ai/dsh-agent-instructions'\n- id: ts\n  name: '@deepseek-ai/dsh-tool-skill'\n- id: keep\n  name: '@deepseek-ai/dsh-tool-fs'\n",
+	};
+
+	async function run(
+		subagentWith: Array<"agents-md" | "skills">,
+		config: SubagentConfig,
+		{
+			inherits = false,
+			agentPresetCapability = true,
+			composedPreset,
+			content = doc.content,
+			defaultId = "base",
+			registry = true,
+			readFails = false,
+			readFailsFor = [],
+			documents = {},
+			resume,
+		}: {
+			inherits?: boolean;
+			agentPresetCapability?: boolean;
+			composedPreset?: string;
+			content?: string;
+			defaultId?: string | null;
+			registry?: boolean;
+			readFails?: boolean;
+			readFailsFor?: readonly string[];
+			documents?: Readonly<Record<string, string>>;
+			resume?: {
+				readonly childId: string;
+				readonly presetId: string;
+				readonly presetBase?: string;
+				readonly presetDropped?: readonly ("agents-md" | "skills")[];
+			};
+		} = {},
+	) {
+		let started: SubagentActivationSpec | undefined;
+		const registered: Array<{
+			id: string;
+			plugins: Array<{ name: string }>;
+		}> = [];
+		const warnings: string[] = [];
+		const readIds: string[] = [];
+		const ids = new Set<string>();
+		const presets = {
+			defaultId: defaultId ?? undefined,
+			readDocument: (agentPreset: string) => {
+				readIds.push(agentPreset);
+				return readFails || readFailsFor.includes(agentPreset)
+					? Promise.reject(new Error("preset unavailable"))
+					: Promise.resolve({
+							...doc,
+							content: documents[agentPreset] ?? content,
+						});
+			},
+			register: (def: { id: string; plugins: Array<{ name: string }> }) => {
+				ids.add(def.id);
+				registered.push(def);
+				return Promise.resolve(() => Promise.resolve());
+			},
+			list: () => Promise.resolve([...ids].map((id) => ({ id }))),
+			composedPreset: () => composedPreset,
+		};
+		const ctx = {
+			subagents: {
+				getProvider: () => ({
+					capabilities: { agentPreset: agentPresetCapability },
+					inheritsParentContext: inherits,
+				}),
+				startActivation: (spec: SubagentActivationSpec) => {
+					started = spec;
+					return Promise.resolve({
+						result: Promise.resolve({
+							stopReason: "completed",
+							output: [{ type: "text", text: "ok" }],
+						}),
+					});
+				},
+			},
+			get: (name: string) =>
+				name === "agentPresets" && registry ? presets : undefined,
+		};
+		const { agent } = createMockDshAgent("/tmp");
+		const logger = {
+			info: () => {},
+			warn: (message: string) => warnings.push(message),
+			error: () => {},
+			debug: () => {},
+		} as unknown as Logger;
+		const effects = new DshWorkflowEffectContext({
+			ctx: ctx as unknown as Context,
+			agent: agent as unknown as Agent,
+			modelShortcuts: {},
+			subagentWith,
+			log: logger,
+		});
+		await effects.dispatchSubagent({
+			type: "subagent",
+			stepLabel: "s",
+			promptText: "p",
+			config,
+			...(resume === undefined
+				? {}
+				: {
+						resumeChildId: resume.childId,
+						resumePresetId: resume.presetId,
+						...(resume.presetBase === undefined
+							? {}
+							: { resumePresetBase: resume.presetBase }),
+						...(resume.presetDropped === undefined
+							? {}
+							: { resumePresetDropped: resume.presetDropped }),
+					}),
+		});
+		return { started, registered, warnings, readIds };
+	}
+
+	it("starts on a preset without agents-md and skills by default", async () => {
+		const { started, registered, warnings } = await run([], {
+			provider: "spawn",
+		});
+		assert.match(started?.agentPreset ?? "", /^base~/);
+		assert.deepEqual(
+			registered[0].plugins.map((p) => p.name),
+			["@deepseek-ai/dsh-tool-fs"],
+		);
+		assert.deepEqual(warnings, []);
+	});
+
+	it("derives from the runner's composed preset when the step names none", async () => {
+		const { started } = await run(
+			[],
+			{ provider: "spawn" },
+			{ composedPreset: "session" },
+		);
+		assert.match(started?.agentPreset ?? "", /^session~/);
+	});
+
+	it("uses the step's own preset as the base", async () => {
+		const { started } = await run([], {
+			provider: "spawn",
+			preset: "reviewer",
+		});
+		assert.match(started?.agentPreset ?? "", /^reviewer~/);
+	});
+
+	it("keeps what the step lists in `with`, overriding the config default", async () => {
+		const { registered } = await run([], {
+			provider: "spawn",
+			with: ["skills"],
+		});
+		assert.deepEqual(
+			registered[0].plugins.map((p) => p.name),
+			["@deepseek-ai/dsh-tool-skill", "@deepseek-ai/dsh-tool-fs"],
+		);
+	});
+
+	it("keeps what the config default lists", async () => {
+		const { started, registered } = await run(["agents-md", "skills"], {
+			provider: "spawn",
+		});
+		assert.equal(started?.agentPreset, undefined);
+		assert.equal(registered.length, 0);
+	});
+
+	it("does not touch fork subagents, which inherit the parent context", async () => {
+		const { started, registered, warnings } = await run(
+			[],
+			{ provider: "fork" },
+			// the shipped fork provider declares both no preset support and an inherited context
+			{ inherits: true, agentPresetCapability: false },
+		);
+		assert.equal(started?.agentPreset, undefined);
+		assert.equal(registered.length, 0);
+		assert.deepEqual(warnings, []);
+	});
+
+	it("treats an inherited context as a fork even when the provider accepts presets", async () => {
+		const { started, warnings } = await run(
+			[],
+			{ provider: "fork" },
+			{ inherits: true, agentPresetCapability: true },
+		);
+		assert.equal(started?.agentPreset, undefined);
+		assert.deepEqual(warnings, []);
+	});
+
+	it("warns when the base preset has no row for a requested capability", async () => {
+		const { started, warnings } = await run(
+			[],
+			{ provider: "spawn" },
+			{ content: "- id: keep\n  name: '@deepseek-ai/dsh-tool-fs'\n" },
+		);
+		assert.equal(started?.agentPreset, "base");
+		assert.equal(warnings.length, 2);
+		assert.match(warnings[0], /'agents-md' matched no plugin row in base/);
+		assert.match(warnings[1], /'skills' matched no plugin row in base/);
+	});
+
+	it("warns when no base preset can be determined", async () => {
+		const { started, warnings } = await run(
+			[],
+			{ provider: "spawn" },
+			{ defaultId: null },
+		);
+		assert.equal(started?.agentPreset, undefined);
+		assert.equal(warnings.length, 1);
+		assert.match(warnings[0], /no base preset to derive from/);
+	});
+
+	it("warns when the preset registry is unavailable", async () => {
+		const { started, warnings } = await run(
+			[],
+			{ provider: "spawn" },
+			{ registry: false },
+		);
+		assert.equal(started?.agentPreset, undefined);
+		assert.equal(warnings.length, 1);
+		assert.match(warnings[0], /'agentPresets' is unavailable/);
+	});
+
+	it("restores the recorded derived preset id instead of deriving a new one", async () => {
+		const { started, registered } = await run(
+			[],
+			{ provider: "spawn" },
+			{ resume: { childId: "child-1", presetId: "base~old-1" } },
+		);
+		assert.equal(started?.childId, "child-1");
+		assert.equal(started?.agentPreset, "base~old-1");
+		assert.equal(registered.length, 1);
+		assert.equal(registered[0].id, "base~old-1");
+	});
+
+	it("restores on the recorded base and capability set, not the step's", async () => {
+		const { started, registered, readIds } = await run(
+			[],
+			{ provider: "spawn" },
+			{
+				resume: {
+					childId: "child-1",
+					presetId: "session~old-1",
+					presetBase: "session",
+					presetDropped: ["agents-md"],
+				},
+			},
+		);
+		assert.equal(started?.childId, "child-1");
+		assert.equal(started?.agentPreset, "session~old-1");
+		assert.deepEqual(readIds, ["session"]);
+		assert.deepEqual(
+			registered[0].plugins.map((plugin) => plugin.name),
+			["@deepseek-ai/dsh-tool-skill", "@deepseek-ai/dsh-tool-fs"],
+			"skills survive because the recorded composition only dropped agents-md",
+		);
+	});
+
+	it("falls back to a fresh child on the recorded capabilities when the restore fails", async () => {
+		const { started, registered, warnings } = await run(
+			[],
+			{ provider: "spawn" },
+			{
+				readFailsFor: ["gone"],
+				resume: {
+					childId: "child-1",
+					presetId: "gone~old-1",
+					presetBase: "gone",
+					presetDropped: ["skills"],
+				},
+			},
+		);
+		assert.equal(
+			started?.childId,
+			undefined,
+			"a fresh child must not reuse the failed child id",
+		);
+		assert.match(started?.agentPreset ?? "", /^base~/);
+		assert.equal(registered.length, 1);
+		assert.equal(
+			JSON.stringify(registered[0].plugins).includes(
+				"@deepseek-ai/dsh-tool-skill",
+			),
+			false,
+			"the fallback still drops the recorded capability",
+		);
+		assert.equal(warnings.length, 1);
+		assert.match(warnings[0], /could not restore derived preset 'gone~old-1'/);
+	});
+
+	it("does not record a stable default preset as a derived preset", async () => {
+		const presets = {
+			defaultId: "lukas",
+			readDocument: () =>
+				Promise.resolve({
+					name: "Minimal",
+					content: "- id: keep\n  name: '@deepseek-ai/dsh-tool-fs'\n",
+				}),
+			register: () => Promise.reject(new Error("must not register")),
+			list: () => Promise.resolve([]),
+			composedPreset: () => undefined,
+		};
+		const ctx = {
+			subagents: {
+				getProvider: () => ({
+					capabilities: { agentPreset: true },
+					inheritsParentContext: false,
+				}),
+				startActivation: () =>
+					Promise.resolve({
+						childId: "child-1",
+						result: Promise.resolve({
+							stopReason: "error",
+							output: [],
+							diagnostic: "boom",
+						}),
+					}),
+			},
+			get: (name: string) => (name === "agentPresets" ? presets : undefined),
+		};
+		const effects = new DshWorkflowEffectContext({
+			ctx: ctx as unknown as Context,
+			agent: createMockDshAgent("/tmp").agent as unknown as Agent,
+			modelShortcuts: {},
+			subagentWith: [],
+		});
+		let failure: SubagentStepError | undefined;
+		await assert.rejects(
+			effects.dispatchSubagent({
+				type: "subagent",
+				stepLabel: "s",
+				promptText: "p",
+				config: {},
+			}),
+			(error: unknown) => {
+				if (!(error instanceof SubagentStepError)) return false;
+				failure = error;
+				return true;
+			},
+		);
+		assert.equal(failure?.presetId, undefined);
+		assert.equal(failure?.presetBase, undefined);
+		assert.equal(failure?.presetDropped, undefined);
+	});
+
+	it("retries a failed release instead of dropping the derived presets", async () => {
+		let fail = true;
+		let attempts = 0;
+		const presets = {
+			defaultId: "base",
+			readDocument: () =>
+				Promise.resolve({ name: "base", content: doc.content }),
+			register: () =>
+				Promise.resolve(async () => {
+					attempts++;
+					if (fail) {
+						fail = false;
+						throw new Error("unregister failed");
+					}
+				}),
+			list: () => Promise.resolve([]),
+			composedPreset: () => "base",
+		};
+		const ctx = {
+			subagents: {
+				getProvider: () => ({
+					capabilities: { agentPreset: true },
+					inheritsParentContext: false,
+				}),
+				startActivation: () =>
+					Promise.resolve({
+						childId: "child-1",
+						result: Promise.resolve({
+							stopReason: "completed",
+							output: [{ type: "text", text: "ok" }],
+						}),
+					}),
+			},
+			get: (name: string) => (name === "agentPresets" ? presets : undefined),
+		};
+		const effects = new DshWorkflowEffectContext({
+			ctx: ctx as unknown as Context,
+			agent: createMockDshAgent("/tmp").agent as unknown as Agent,
+			modelShortcuts: {},
+			subagentWith: [],
+		});
+		await effects.dispatchSubagent({
+			type: "subagent",
+			stepLabel: "s",
+			promptText: "p",
+			config: {},
+		});
+		await assert.rejects(
+			effects.releaseRunResources(),
+			/Failed to unregister derived agent presets/,
+		);
+		await effects.releaseRunResources();
+		assert.equal(attempts, 2, "the second call retried the same registration");
+		await effects.releaseRunResources();
+		assert.equal(attempts, 2, "a released instance is not released twice");
+	});
 });

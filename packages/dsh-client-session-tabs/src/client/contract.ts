@@ -44,6 +44,8 @@ export type TabOverlay =
 			readonly contents?: string;
 			/** A Markdown window showing its source instead of the rendered document. */
 			readonly source?: boolean;
+			/** Last scroll position, kept so the window reopens where the user left it. */
+			readonly scrollTop?: number;
 	  };
 
 /** What `ISessionTabs.open` can layer over the shown session. */
@@ -54,7 +56,10 @@ export type OverlayTarget =
 			/** Defaults to the session's display title. */
 			readonly title?: string;
 	  }
-	| Omit<Extract<TabOverlay, { kind: "file" }>, "title" | "contents" | "source">
+	| Omit<
+			Extract<TabOverlay, { kind: "file" }>,
+			"title" | "contents" | "source" | "scrollTop"
+	  >
 	| FactoryOverlay;
 
 /** What the workspace shows after a close. */
@@ -171,6 +176,29 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
 	interface SlotMap {
 		"sessionTabs.pane": { kind: "single"; scope: "session" };
 		"sessionTabs.toolbar.actions": { kind: "list"; scope: "session" };
+		/**
+		 * Sections of the side panel, shaped like the native
+		 * `conversation.session.panel.section` so one component serves both.
+		 * The panel draws the registration's `label` as the section title; a
+		 * section with nothing to show renders nothing.
+		 */
+		"sessionTabs.panel.section": {
+			kind: "list";
+			scope: "session";
+			owner: {
+				presentation: "docked" | "overlay";
+				dismissOverlay: () => void;
+			};
+		};
+		/**
+		 * Trailing content in a section's title row, keyed by the section's `id`
+		 * and shaped like the native `conversation.session.panel.section.actions`
+		 * so one contribution serves both panels.
+		 */
+		"sessionTabs.panel.section.actions": {
+			kind: "keyed";
+			scope: "session";
+		};
 		"sessionTabs.title.prefix": {
 			kind: "list";
 			scope: "session";
@@ -192,7 +220,7 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
 		"sessionTabs.subagent.status": {
 			kind: "single";
 			scope: "session";
-			owner: { state: "active" | "review" };
+			owner: { state: "active" | "review" | "alert" };
 		};
 		"sessionTabs.overlay": {
 			kind: "single";

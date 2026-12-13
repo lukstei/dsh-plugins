@@ -5,6 +5,8 @@
  */
 
 import type { SessionEvent } from "@deepseek-ai/dsh-session";
+import { skillInvoked } from "@lukstei/dsh-util/folds";
+import { parseJson } from "@lukstei/dsh-util/json";
 import { WORKFLOW_SKILL_NAME } from "./skill.ts";
 import type {
 	WorkflowInitPayloadData,
@@ -32,13 +34,15 @@ function isValidInitPayload(
 /**
  * Purpose: Pure fold over session command/run events to derive the latest workflow run.
  * Contract:
- * - Inputs: events array in chronological log order, optional targetRunId string.
+ * - Inputs: events array in chronological log order, optional targetRunId string, and an
+ *   optional session id that limits the fold to runs that session recorded.
  * - Outputs: latest WorkflowRun if a workflow was initiated, or null.
  * - Throws: None.
  */
 export function foldWorkflowState(
 	events: readonly { readonly type: string; readonly data?: unknown }[],
 	targetRunId?: string,
+	ownedBySessionId?: string,
 ): WorkflowRun | null {
 	let current: WorkflowRun | null = null;
 
@@ -54,8 +58,17 @@ export function foldWorkflowState(
 			continue;
 
 		try {
-			const payload = JSON.parse(cmd.args) as WorkflowPayload;
+			const payload = parseJson(cmd.args) as WorkflowPayload;
 			if (!payload.runId) {
+				continue;
+			}
+			// edge case: a seeded session (fork provider) replays its parent's wf-events, which
+			// name the parent session. A missing id is a pre-field log and stays attributed here.
+			if (
+				ownedBySessionId !== undefined &&
+				payload.sessionId !== undefined &&
+				payload.sessionId !== ownedBySessionId
+			) {
 				continue;
 			}
 			if (targetRunId && payload.runId !== targetRunId) {
@@ -149,16 +162,11 @@ export function foldWorkflowEvent(
 ): WorkflowRunSummary {
 	if (event.type === "tool/call") {
 		if (state.skillInvoked) return state;
-		if (event.data.name === "skill") {
-			try {
-				const parsed = JSON.parse(event.data.arguments);
-				if (parsed.name === WORKFLOW_SKILL_NAME) {
-					return { ...state, skillInvoked: true };
-				}
-			} catch {
-				// ignore malformed arguments
-			}
-		}
+		if (
+			event.data.name === "skill" &&
+			skillInvoked(event.data.arguments, WORKFLOW_SKILL_NAME)
+		)
+			return { ...state, skillInvoked: true };
 		return state;
 	}
 
@@ -182,7 +190,7 @@ export function foldWorkflowEvent(
 	}
 
 	try {
-		const payload = JSON.parse(event.data.args) as WorkflowPayload;
+		const payload = parseJson(event.data.args) as WorkflowPayload;
 		if (!payload.runId) return state;
 
 		if (isValidInitPayload(payload)) {

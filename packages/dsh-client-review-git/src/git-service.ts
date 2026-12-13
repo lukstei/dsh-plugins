@@ -1,28 +1,24 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { lstat, readFile, readlink, realpath, stat } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { stat } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
-import { createUnifiedDiff } from "@lukstei/util-review-ui/client/diff.ts";
-import { snapshotSchema } from "@lukstei/util-review-ui/review";
-import {
-	COMMIT_PAGE_SIZE,
-	type GitCommit,
-	type GitCommitPage,
-	type GitComparison,
-	type GitDiffView,
-	type GitFileContents,
-	type GitFileDiff,
-	type GitRepository,
-	type GitSnapshot,
-	MAX_BRANCH_AGE_MS,
-	type PresentedReviewScope,
-	type ReviewTarget,
-} from "@lukstei/util-review-ui/types";
+import { snapshotSchema } from "@lukstei/dsh-util/review";
+import type {
+	GitCommit,
+	GitDiffView,
+	GitFileContents,
+	GitFileDiff,
+	GitRepository,
+	GitSnapshot,
+	PresentedReviewScope,
+	ReviewTarget,
+} from "@lukstei/dsh-util/types";
 import { z } from "zod";
 
 const execute = promisify(execFile);
+/** A branch whose tip is older than this is not offered as a review baseline. */
+const MAX_BRANCH_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const targetSchema = z.object({ branch: z.string().min(1) });
 const statusSchema = z.object({
 	stacks: z.array(
@@ -131,34 +127,25 @@ async function resolveCommit(
 	).trim();
 }
 
-async function refExists(
-	cwd: string,
-	ref: string,
+/**
+ * Resolve a repository argument to the root Git reports.
+ * @param base - directory a relative argument is resolved against (the agent's cwd).
+ * @param repository - absolute path, or a path relative to `base`, of a file or directory inside the repository.
+ * @param signal - cancellation for the filesystem and Git reads.
+ * @returns the repository root, so every later read runs at the same directory.
+ * @throws when the path does not exist or is not inside a Git repository.
+ */
+export async function repositoryFor(
+	base: string,
+	repository: string,
 	signal: AbortSignal,
-): Promise<boolean> {
-	try {
-		await resolveCommit(cwd, ref, signal);
-		return true;
-	} catch (error) {
-		signal.throwIfAborted();
-		// edge case: a presented review can outlive its branch (deleted, merged, renamed).
-		if (error instanceof Error && "code" in error && error.code === 128)
-			return false;
-		throw error;
-	}
-}
-
-async function head(cwd: string, signal: AbortSignal): Promise<string | null> {
-	try {
-		return (
-			await git(cwd, ["rev-parse", "--verify", "--quiet", "HEAD"], signal)
-		).trim();
-	} catch (error) {
-		// edge case: an unborn branch has an index but no HEAD commit.
-		if (error instanceof Error && "code" in error && error.code === 1)
-			return null;
-		throw error;
-	}
+): Promise<string> {
+	let cwd = repository.trim() === "" ? base : resolve(base, repository);
+	const info = await stat(cwd);
+	if (info.isFile()) cwd = dirname(cwd);
+	const root = await repositoryRoot(cwd, signal);
+	if (root === null) throw new Error(`No Git repository at ${cwd}`);
+	return root;
 }
 
 async function targetBranch(cwd: string, signal: AbortSignal): Promise<string> {
@@ -594,61 +581,6 @@ export async function resolveCommitReview(
 	};
 }
 
-export async function listCommits(
-	cwd: string,
-	branch: string,
-	base: string,
-	offset: number,
-	signal: AbortSignal,
-): Promise<GitCommitPage> {
-	assert(Number.isSafeInteger(offset) && offset >= 0, "Invalid commit offset");
-	const butler = await inspectButler(cwd, signal);
-	const name = branch.startsWith("refs/heads/")
-		? branch.slice("refs/heads/".length)
-		: branch;
-	if (butler.kind === "ready") {
-		const owned = butler.stacks
-			.flatMap((stack) => stack.branches)
-			.find((item) => item.name === name);
-		if (owned !== undefined)
-			return {
-				commits: owned.commits
-					.slice(offset, offset + COMMIT_PAGE_SIZE)
-					.map((commit) => ({
-						sha: commit.commitId,
-						subject: commit.message.split("\n")[0],
-						author: commit.authorName,
-						date: commit.createdAt,
-					})),
-				hasMore: owned.commits.length > offset + COMMIT_PAGE_SIZE,
-			};
-	}
-	// A stale review can name a branch that no longer exists: nothing to list.
-	if (!(await refExists(cwd, branch, signal)))
-		return { commits: [], hasMore: false };
-	const [sha, baseline] = await Promise.all([
-		resolveCommit(cwd, branch, signal),
-		resolveCommit(cwd, base, signal),
-	]);
-	const log = await git(
-		cwd,
-		[
-			"log",
-			`--format=${commitFormat}`,
-			`--skip=${offset}`,
-			`--max-count=${COMMIT_PAGE_SIZE + 1}`,
-			`${baseline}..${sha}`,
-			"--",
-		],
-		signal,
-	);
-	const entries = log.trimEnd().split("\n").filter(Boolean);
-	return {
-		commits: entries.slice(0, COMMIT_PAGE_SIZE).map(parseCommitRecord),
-		hasMore: entries.length > COMMIT_PAGE_SIZE,
-	};
-}
-
 function revisionArgs(snapshot: GitSnapshot): string[] {
 	return snapshot.before === null
 		? ["diff-tree", "--root", "--no-commit-id", "-r", snapshot.after]
@@ -720,335 +652,27 @@ function summary(diffs: GitFileDiff[]) {
 	};
 }
 
-function digest(value: string | Buffer): string {
-	return createHash("sha256").update(value).digest("hex");
-}
-
-async function worktreeFile(repository: string, path: string) {
-	const filename = resolve(repository, path);
-	const inside = relative(repository, filename);
-	assert(
-		inside !== "" &&
-			!isAbsolute(inside) &&
-			inside !== ".." &&
-			!inside.startsWith(`..${sep}`),
-		"File must stay inside the repository",
-	);
-	const parent = relative(
-		await realpath(repository),
-		await realpath(dirname(filename)),
-	);
-	assert(
-		!isAbsolute(parent) && parent !== ".." && !parent.startsWith(`..${sep}`),
-		"File parent must stay inside the repository",
-	);
-	const stat = await lstat(filename);
-	// edge case: display a symlink's stored target text, never the target file's contents.
-	if (stat.isSymbolicLink())
-		return {
-			contents: await readlink(filename, { encoding: "buffer" }),
-			mode: stat.mode,
-		};
-	if (!stat.isFile()) return { contents: null, mode: stat.mode };
-	return { contents: await readFile(filename), mode: stat.mode };
-}
-
-function gitBlobId(content: Buffer, indexId: string): string {
-	// edge case: the object format decides the hash, and the index id length reveals it.
-	return createHash(indexId.length === 64 ? "sha256" : "sha1")
-		.update(`blob ${content.length}\0`)
-		.update(content)
-		.digest("hex");
-}
-
-function countChangedLines(before: Buffer, after: Buffer) {
-	// edge case: git reports binary files as `-`, which the model stores as zero.
-	if (before.includes(0) || after.includes(0))
-		return { addedLines: 0, deletedLines: 0 };
-	// Rows after the two file-header rows always start with " ", "+", "-" or "@@".
-	const rows = createUnifiedDiff(
-		"file",
-		before.toString("utf8"),
-		after.toString("utf8"),
-	)
-		.split("\n")
-		.slice(2);
-	return {
-		addedLines: rows.filter((r) => r.startsWith("+")).length,
-		deletedLines: rows.filter((r) => r.startsWith("-")).length,
-	};
-}
-
-async function countAgainstIndex(
-	repository: string,
-	indexId: string,
-	after: Buffer,
-	signal: AbortSignal,
-) {
-	try {
-		return countChangedLines(await blob(repository, indexId, signal), after);
-	} catch {
-		signal.throwIfAborted();
-		// edge case: a blob over the read cap must not fail the whole view; show the file uncounted.
-		return { addedLines: 0, deletedLines: 0 };
-	}
-}
-
-function indexMode(mode: number): string {
-	if ((mode & 0o170000) === 0o120000) return "120000";
-	return mode & 0o111 ? "100755" : "100644";
-}
-
-async function tracksFileMode(repository: string, signal: AbortSignal) {
-	try {
-		const { stdout } = await runGit(
-			repository,
-			["config", "--bool", "--get", "core.fileMode"],
-			signal,
-		);
-		return stdout.trim() !== "false";
-	} catch (error) {
-		signal.throwIfAborted();
-		// edge case: exit code 1 means the key is unset, and git then tracks the executable bit.
-		if (error instanceof Error && "code" in error && error.code === 1)
-			return true;
-		throw error;
-	}
-}
-
-/**
- * Tracked worktree changes against the index, computed without `git diff`.
- * Compares raw bytes, so a file a clean filter or autocrlf would normalise can show as changed.
- */
-async function unstagedTrackedChanges(
-	repository: string,
-	signal: AbortSignal,
-): Promise<GitFileDiff[]> {
-	const [listing, fileMode] = await Promise.all([
-		git(repository, ["ls-files", "-v", "--stage", "-z"], signal),
-		tracksFileMode(repository, signal),
-	]);
-	const entries = listing
-		.split("\0")
-		.filter(Boolean)
-		.map((record) => {
-			const tab = record.indexOf("\t");
-			const [tag, mode, id] = record.slice(0, tab).split(" ");
-			return { tag, mode, id, path: record.slice(tab + 1) };
-		})
-		// edge case: git diff ignores skip-worktree (`S`) and assume-unchanged (lowercase) entries,
-		// and submodule entries are directories in the worktree.
-		.filter(
-			(entry) =>
-				entry.tag === entry.tag.toUpperCase() &&
-				entry.tag !== "S" &&
-				entry.mode !== "160000",
-		);
-	const diffs: GitFileDiff[] = [];
-	const batch = 64;
-	for (let i = 0; i < entries.length; i += batch) {
-		signal.throwIfAborted();
-		const found = await Promise.all(
-			entries.slice(i, i + batch).map(async (entry) => {
-				const path = entry.path;
-				let file: Awaited<ReturnType<typeof worktreeFile>>;
-				try {
-					file = await worktreeFile(repository, path);
-				} catch (error) {
-					if (
-						error instanceof Error &&
-						"code" in error &&
-						(error.code === "ENOENT" || error.code === "ENOTDIR")
-					)
-						file = { contents: null, mode: 0 };
-					else
-						return {
-							path,
-							status: "modified" as const,
-							addedLines: 0,
-							deletedLines: 0,
-						};
-				}
-				if (file.contents === null)
-					return {
-						path,
-						status: "deleted" as const,
-						...(await countAgainstIndex(
-							repository,
-							entry.id,
-							Buffer.alloc(0),
-							signal,
-						)),
-					};
-				if (gitBlobId(file.contents, entry.id) === entry.id) {
-					const modeChanged = fileMode && indexMode(file.mode) !== entry.mode;
-					return modeChanged
-						? {
-								path,
-								status: "modified" as const,
-								addedLines: 0,
-								deletedLines: 0,
-							}
-						: null;
-				}
-				return {
-					path,
-					status: "modified" as const,
-					...(await countAgainstIndex(
-						repository,
-						entry.id,
-						file.contents,
-						signal,
-					)),
-				};
-			}),
-		);
-		for (const file of found) if (file !== null) diffs.push(file);
-	}
-	return diffs;
-}
-
-async function workingChanges(
-	repository: string,
-	kind: "staged" | "unstaged",
-	signal: AbortSignal,
-) {
-	const index = await git(repository, ["ls-files", "--stage", "-z"], signal);
-	const conflicts = await git(
-		repository,
-		["ls-files", "--unmerged", "-z"],
-		signal,
-	);
-	assert.equal(
-		conflicts,
-		"",
-		"Unresolved index conflicts cannot be displayed as a two-sided diff",
-	);
-	const before =
-		kind === "staged" ? await head(repository, signal) : digest(index);
-	const args =
-		kind === "staged"
-			? ["diff", "--cached", ...(before === null ? [] : [before])]
-			: [];
-	// edge case: `git diff` on the worktree runs repo-configured clean filters, so compare in Node.
-	const diffs =
-		kind === "staged"
-			? await fileMetadata(repository, args, signal)
-			: await unstagedTrackedChanges(repository, signal);
-	const contents = new Map<string, Buffer | null>();
-	const identities: [string, number, string | null][] = [];
-	if (kind === "unstaged") {
-		const untracked = (
-			await git(
-				repository,
-				["ls-files", "--others", "--exclude-standard", "-z"],
-				signal,
-			)
-		)
-			.split("\0")
-			.filter(Boolean);
-		const untrackedPaths = new Set(untracked);
-		for (const path of untracked)
-			diffs.push({ path, status: "added", addedLines: 0, deletedLines: 0 });
-		await Promise.all(
-			diffs.map(async (file) => {
-				if (file.status === "deleted") {
-					contents.set(file.path, null);
-					return;
-				}
-				const value = await worktreeFile(repository, file.path);
-				contents.set(file.path, value.contents);
-				identities.push([
-					file.path,
-					value.mode,
-					value.contents === null ? null : digest(value.contents),
-				]);
-				const supportsLineCounting =
-					value.contents !== null && !value.contents.includes(0);
-				if (untrackedPaths.has(file.path) && supportsLineCounting) {
-					file.addedLines =
-						value.contents.length === 0
-							? 0
-							: value.contents.toString("utf8").split("\n").length -
-								(value.contents.at(-1) === 10 ? 1 : 0);
-				}
-			}),
-		);
-	}
-	assert.equal(
-		await git(repository, ["ls-files", "--stage", "-z"], signal),
-		index,
-		"Index changed; refresh the comparison",
-	);
-	const snapshot: GitSnapshot = {
-		kind,
-		repository,
-		before,
-		after:
-			kind === "staged"
-				? digest(index)
-				: digest(
-						JSON.stringify([
-							diffs,
-							identities.sort(([a], [b]) => a.localeCompare(b)),
-						]),
-					),
-	};
-	return { snapshot, diffs, index, contents };
-}
-
 export async function compare(
 	cwd: string,
-	comparison: GitComparison,
+	commit: string,
 	signal: AbortSignal,
 ): Promise<GitDiffView> {
 	const repository = (
 		await git(cwd, ["rev-parse", "--show-toplevel"], signal)
 	).trim();
-	if (comparison.kind === "staged" || comparison.kind === "unstaged") {
-		const { snapshot, diffs } = await workingChanges(
+	const after = await resolveCommit(repository, commit, signal);
+	const parents = (
+		await git(
 			repository,
-			comparison.kind,
+			["rev-list", "--parents", "-n", "1", after, "--"],
 			signal,
-		);
-		return {
-			target:
-				comparison.kind === "staged" ? "HEAD → Index" : "Index → Working tree",
-			snapshot,
-			diffs,
-			summary: summary(diffs),
-		};
-	}
-	let before: string | null;
-	let after: string;
-	let target: string;
-	if (comparison.kind === "branch") {
-		if (!(await refExists(repository, comparison.branch, signal)))
-			throw new Error(
-				`Branch "${comparison.branch.replace(/^refs\/heads\//, "")}" no longer exists; pick a single commit instead.`,
-			);
-		const branch = await resolveCommit(repository, comparison.branch, signal);
-		const base = await resolveCommit(repository, comparison.base, signal);
-		before = (
-			await git(repository, ["merge-base", base, branch], signal)
-		).trim();
-		after = branch;
-		target = comparison.base;
-	} else {
-		after = await resolveCommit(repository, comparison.commit, signal);
-		const parents = (
-			await git(
-				repository,
-				["rev-list", "--parents", "-n", "1", after, "--"],
-				signal,
-			)
 		)
-			.trim()
-			.split(" ");
-		// edge case: root commits have no parent; merge commits compare to their first parent.
-		before = parents.length === 1 ? null : parents[1];
-		target = before === null ? "Initial commit" : before;
-	}
+	)
+		.trim()
+		.split(" ");
+	// edge case: root commits have no parent; merge commits compare to their first parent.
+	const before = parents.length === 1 ? null : parents[1];
+	const target = before === null ? "Initial commit" : before;
 	const snapshot: GitSnapshot = { kind: "revision", repository, before, after };
 	const diffs = await fileMetadata(repository, revisionArgs(snapshot), signal);
 	return { target, snapshot, diffs, summary: summary(diffs) };
@@ -1097,77 +721,25 @@ async function revisionFile(
 }
 
 export async function readFileContents(
-	cwd: string,
 	snapshot: GitSnapshot,
 	path: string,
 	signal: AbortSignal,
 ): Promise<GitFileContents> {
 	snapshotSchema.parse(snapshot);
-	const repository = (
-		await git(cwd, ["rev-parse", "--show-toplevel"], signal)
-	).trim();
-	assert.equal(
+	// The snapshot names its own repository root; the diff membership check below is the real guard.
+	const diffs = await fileMetadata(
 		snapshot.repository,
-		repository,
-		"Comparison belongs to another repository",
+		revisionArgs(snapshot),
+		signal,
 	);
-	let before: Buffer | null;
-	let after: Buffer | null;
-	if (snapshot.kind === "revision") {
-		const diffs = await fileMetadata(
-			repository,
-			revisionArgs(snapshot),
-			signal,
-		);
-		assert(
-			diffs.some((file) => file.path === path),
-			"File must belong to this comparison",
-		);
-		[before, after] = await Promise.all([
-			revisionFile(repository, snapshot.before, path, signal),
-			revisionFile(repository, snapshot.after, path, signal),
-		]);
-	} else {
-		// smell: stateless fingerprints rescan changed files per read; per-file identities would reduce work for large reviews.
-		const current = await workingChanges(repository, snapshot.kind, signal);
-		assert.deepEqual(
-			current.snapshot,
-			snapshot,
-			"Contents changed; refresh the comparison",
-		);
-		const file = current.diffs.find((file) => file.path === path);
-		assert(file, "File must belong to this comparison");
-		const entry = current.index
-			.split("\0")
-			.find((entry) => entry.slice(entry.indexOf("\t") + 1) === path);
-		let staged: Buffer | null = null;
-		if (entry !== undefined) {
-			const [mode, object] = entry.slice(0, entry.indexOf("\t")).split(" ");
-			if (mode === "160000")
-				return {
-					kind: "unavailable",
-					message: "Submodule change; no text display or line comments.",
-				};
-			staged = await blob(repository, object, signal);
-		}
-		if (snapshot.kind === "staged") {
-			before = await revisionFile(repository, snapshot.before, path, signal);
-			after = staged;
-		} else {
-			before = staged;
-			const content = current.contents.get(path);
-			assert(
-				content !== undefined,
-				"Working-tree content must belong to this comparison",
-			);
-			if (content === null && file.status !== "deleted")
-				return {
-					kind: "unavailable",
-					message: "Only files and symlinks can be displayed.",
-				};
-			after = content;
-		}
-	}
+	assert(
+		diffs.some((file) => file.path === path),
+		"File must belong to this comparison",
+	);
+	const [before, after] = await Promise.all([
+		revisionFile(snapshot.repository, snapshot.before, path, signal),
+		revisionFile(snapshot.repository, snapshot.after, path, signal),
+	]);
 	if (
 		[before, after]
 			.filter((content) => content !== null)

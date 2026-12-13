@@ -9,6 +9,10 @@ import {
 	type Mock,
 	vi,
 } from "vitest";
+import {
+	JOB_PILL_ACTIVE_AFTER_MS,
+	JOB_PILL_ACTIVE_LINGER_MS,
+} from "../src/client/jobs-view.ts";
 import { sessionTabsStore } from "../src/client/session-tabs-store.ts";
 
 interface EffectSlot {
@@ -263,6 +267,69 @@ describe("Session jobs pill", () => {
 		expect(pillText()).toBe("1 job");
 		expect(menuProps().items[0].icon.props.state).toBe("error");
 		expect(rowMeta(0)).toBe("bash · 22s · exit code: 2");
+	});
+
+	it("keeps a short job out of the count, then counts it through the linger", () => {
+		const done = job({
+			id: "bash-2",
+			status: "completed",
+			finishedAt: 90_000,
+		});
+		ui.rows = [job({ id: "bash-1", startedAt: 100_000 }), done];
+
+		render();
+		expect(pillText()).toBe("2 jobs");
+
+		vi.advanceTimersByTime(JOB_PILL_ACTIVE_AFTER_MS);
+		render();
+		expect(pillText()).toBe("1/2 jobs");
+
+		ui.rows = [
+			job({
+				id: "bash-1",
+				status: "completed",
+				startedAt: 100_000,
+				finishedAt: 100_500,
+			}),
+			done,
+		];
+		render();
+		expect(pillText()).toBe("1/2 jobs");
+
+		vi.advanceTimersByTime(JOB_PILL_ACTIVE_LINGER_MS);
+		render();
+		expect(pillText()).toBe("2 jobs");
+	});
+
+	it("samples the real clock on the first frame after a session switch", () => {
+		let rosterSession: SessionId = sessionId;
+		let rosterRows: readonly JobView[] = [];
+		const source = {
+			getSnapshot: () => ({
+				rows: { [rosterSession]: rosterRows },
+				observed: {},
+			}),
+			subscribe: () => () => {},
+		};
+
+		// The pill stays mounted across sessions; its `now` state is old when the
+		// next session's roster arrives.
+		renderWith(source, sessionId);
+		vi.setSystemTime(new Date(400_000));
+		rosterSession = otherSessionId;
+		rosterRows = [
+			job({ id: "bash-1", startedAt: 100_000 }),
+			job({ id: "bash-2", status: "completed", startedAt: 0, finishedAt: 100 }),
+		];
+		renderWith(source, otherSessionId);
+
+		expect(pillText()).toBe("1/2 jobs");
+	});
+
+	it("arms no boundary timer while the roster holds a single job", () => {
+		ui.rows = [job({ id: "bash-1", startedAt: 100_000 })];
+		render();
+		expect(vi.getTimerCount()).toBe(0);
 	});
 
 	it("opens the session's native view when a job row is chosen", () => {

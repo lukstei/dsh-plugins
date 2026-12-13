@@ -172,6 +172,10 @@ test("fills missing statuses of sidebar-relevant sessions in one request, then r
 	const listeners = new Set<() => void>();
 
 	ctx.provide("sessions", {
+		create: async () => "session-created" as SessionId,
+		using: async () => undefined,
+		retain: () => ({ release: () => {} }),
+		refreshProjections: async () => {},
 		search: async () => ({
 			ok: true as const,
 			value: { items: [], hasMore: false },
@@ -303,6 +307,10 @@ function createClientHarness(options: {
 	ctx.provide("remote.workspaceFiles", {});
 	const listeners = new Set<() => void>();
 	ctx.provide("sessions", {
+		create: async () => "session-created" as SessionId,
+		using: async () => undefined,
+		retain: () => ({ release: () => {} }),
+		refreshProjections: async () => {},
 		search: async () => ({
 			ok: true as const,
 			value: { items: [], hasMore: false },

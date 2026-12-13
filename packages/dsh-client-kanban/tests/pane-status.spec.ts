@@ -5,13 +5,13 @@ import type {
 import type { WorkspaceSnapshot } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session-status/client";
 import { SessionId } from "@deepseek-ai/dsh-session/types";
+import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
 import { describe, expect, it, vi } from "vitest";
 import { CloseSessionButton } from "../src/client/CloseSessionButton.tsx";
 import {
 	KanbanPaneStatus,
 	KanbanTitleStatus,
 } from "../src/client/KanbanPaneStatus.tsx";
-import { KanbanStatusDot } from "../src/client/KanbanStatusDot.tsx";
 
 const ui = vi.hoisted(() => ({ jsx: vi.fn() }));
 vi.mock("react", () => ({
@@ -22,9 +22,11 @@ vi.mock("react", () => ({
 }));
 vi.mock("react/jsx-dev-runtime", () => ({
 	jsxDEV: (type: unknown, props: unknown) => {
-		if (type === KanbanStatusDot) {
+		if (type === SessionActivityDot) {
 			// edge case: JSX test instrumentation receives untyped props at its boundary
-			return KanbanStatusDot(props as Parameters<typeof KanbanStatusDot>[0]);
+			return SessionActivityDot(
+				props as Parameters<typeof SessionActivityDot>[0],
+			);
 		}
 		if (type === KanbanTitleStatus) {
 			return KanbanTitleStatus(
@@ -116,7 +118,7 @@ describe("Kanban pane indicator", () => {
 			}
 			expect(ui.jsx.mock.calls.map(([, props]) => props)).toEqual([
 				{
-					className: `dsh-kanban-badge-dot is-${state}`,
+					className: `dsh-activity-dot is-${state}`,
 					"aria-hidden": "true",
 				},
 				expect.objectContaining({

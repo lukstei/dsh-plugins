@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/client";
 import { type Button, Menu } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
 import type { ComponentProps, MouseEvent } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KanbanIcon } from "../src/client/KanbanIcon.tsx";
-import { KanbanStatusDot } from "../src/client/KanbanStatusDot.tsx";
 import {
 	KanbanTransitionDropdown,
 	type KanbanTransitionDropdownProps,
@@ -101,7 +101,7 @@ describe("KanbanTransitionDropdown", () => {
 		expect(iconCall?.[1]).toEqual({ size: 18, strokeWidth: 1 });
 
 		const dotCall = ui.jsx.mock.calls.find(
-			([type]) => type === KanbanStatusDot,
+			([type]) => type === SessionActivityDot,
 		);
 		expect(dotCall).toBeDefined();
 		expect(dotCall?.[1]).toEqual({ state: "review" });
@@ -246,7 +246,7 @@ describe("KanbanTransitionDropdown", () => {
 		renderDropdown();
 
 		const dotCall = ui.jsx.mock.calls.find(
-			([type]) => type === KanbanStatusDot,
+			([type]) => type === SessionActivityDot,
 		);
 		expect(dotCall).toBeDefined();
 		expect(dotCall?.[1]).toEqual({ state: "done" });
@@ -262,9 +262,9 @@ describe("KanbanTransitionDropdown", () => {
 	});
 
 	it("styles done indicator dot with muted gray instead of green success color", () => {
-		expect(KANBAN_CSS).toContain(".dsh-kanban-badge-dot.is-done");
+		expect(KANBAN_CSS).toContain(".dsh-activity-dot.is-done");
 		expect(KANBAN_CSS).toMatch(
-			/\.dsh-kanban-badge-dot\.is-done\s*\{[^}]*background:\s*var\(--dsw-alias-label-tertiary,\s*#94a3b8\);/,
+			/\.dsh-activity-dot\.is-done\s*\{[^}]*background:\s*var\(--dsw-alias-label-tertiary,\s*#94a3b8\);/,
 		);
 	});
 });

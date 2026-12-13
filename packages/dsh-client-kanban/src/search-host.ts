@@ -11,7 +11,7 @@ import {
 } from "@deepseek-ai/dsh-session";
 import type { SessionPersistenceRevision } from "@deepseek-ai/dsh-session-persistence";
 import type {} from "@deepseek-ai/dsh-session-projection-cache";
-import type {} from "@deepseek-ai/dsh-session-query";
+import type { SessionEventMetadataFilter } from "@deepseek-ai/dsh-session-query";
 import type {} from "@deepseek-ai/dsh-session-store";
 import { TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import type {} from "@deepseek-ai/dsh-typert-registry";
@@ -20,6 +20,7 @@ import { findPhrase } from "./phrase.ts";
 import {
 	type fillStatusRequestSchema,
 	type fillStatusResultSchema,
+	type KanbanSearchRole,
 	PER_SESSION_EVENT_LIMIT,
 	SEARCH_RESULT_LIMIT,
 	type searchEventsRequestSchema,
@@ -36,10 +37,10 @@ declare module "@deepseek-ai/cordis" {
 }
 
 // edge case: compacted messages are shadowed in model history but stay in the transcript
-const SEARCH_EVENT_FILTERS = [
-	{ kind: "type", values: ["user/message", "assistant/message"] },
-	{ kind: "surface", values: ["current", "shadowed"] },
-] as const;
+const SEARCH_SURFACE_FILTER = {
+	kind: "surface",
+	values: ["current", "shadowed"],
+} as const;
 
 // edge case: the largest page the search provider accepts by default
 const CANDIDATE_PAGE = 100;
@@ -54,6 +55,25 @@ interface Message {
 	readonly type: "user/message" | "assistant/message";
 	readonly time: number;
 	readonly text: string;
+}
+
+const messageType = (role: KanbanSearchRole): Message["type"] =>
+	`${role}/message`;
+
+/** Event predicates that keep only the selected role's messages, or both roles. */
+function searchEventFilters(
+	role: KanbanSearchRole | undefined,
+): readonly SessionEventMetadataFilter[] {
+	return [
+		{
+			kind: "type",
+			values:
+				role === undefined
+					? (["user/message", "assistant/message"] as const)
+					: [messageType(role)],
+		},
+		SEARCH_SURFACE_FILTER,
+	];
 }
 
 /** What the user typed or was told: injected context, tool calls and reasoning are left out. */
@@ -75,10 +95,15 @@ function conversationMessages(events: readonly SessionEvent[]): Message[] {
 	});
 }
 
-/** Messages containing the query, newest first, each with an excerpt around its first occurrence. */
-function* matching(messages: readonly Message[], query: string) {
+/** Messages of the selected role containing the query, newest first, each with an excerpt around its first occurrence. */
+function* matching(
+	messages: readonly Message[],
+	query: string,
+	role: KanbanSearchRole | undefined,
+) {
 	for (let index = messages.length - 1; index >= 0; index -= 1) {
 		const { seq, type, time, text } = messages[index];
+		if (role !== undefined && type !== messageType(role)) continue;
 		const [first] = findPhrase(text, query);
 		if (first === undefined) continue;
 		const from = Math.max(0, first[0] - EXCERPT_LEAD);
@@ -134,8 +159,8 @@ export class KanbanSearch extends TypertRemoteService {
 	/**
 	 * Purpose: Search only authorized sessions from the selected Kanban board.
 	 * Contract:
-	 * - Inputs: Strict Remote request containing query and board session IDs, and cancellation signal.
-	 * - Outputs: At most 50 sessions whose typed prompts or reply text contain the query, and whether more exist.
+	 * - Inputs: Strict Remote request containing query, board session IDs, an optional message role, and cancellation signal.
+	 * - Outputs: At most 50 sessions whose typed prompts or reply text of that role contain the query, and whether more exist.
 	 * - Throws / Errors: Propagates cancellation and provider errors to the Gateway.
 	 */
 	async search(
@@ -160,7 +185,7 @@ export class KanbanSearch extends TypertRemoteService {
 				{
 					query: request.query,
 					sessionFilters: [{ kind: "id", values: remaining }],
-					eventFilters: [...SEARCH_EVENT_FILTERS],
+					eventFilters: [...searchEventFilters(request.role)],
 					limit: CANDIDATE_PAGE,
 				},
 				{ signal },
@@ -172,7 +197,7 @@ export class KanbanSearch extends TypertRemoteService {
 					revisions.get(header.id),
 					signal,
 				);
-				const [match] = matching(messages, request.query);
+				const [match] = matching(messages, request.query, request.role);
 				if (match !== undefined)
 					items.push({ sessionId: header.id, snippet: match.snippet });
 				if (items.length > SEARCH_RESULT_LIMIT) break;
@@ -195,8 +220,8 @@ export class KanbanSearch extends TypertRemoteService {
 	/**
 	 * Purpose: Search matching messages within a single authorized Kanban session.
 	 * Contract:
-	 * - Inputs: Strict Remote request containing query, session ID, optional cursor, and cancellation signal.
-	 * - Outputs: Up to 5 matching typed prompts or replies, newest first, and a cursor when older ones exist.
+	 * - Inputs: Strict Remote request containing query, session ID, optional role, optional cursor, and cancellation signal.
+	 * - Outputs: Up to 5 matching typed prompts or replies of that role, newest first, and a cursor when older ones exist.
 	 * - Throws / Errors: Propagates cancellation and provider errors to the Gateway.
 	 */
 	async searchEvents(
@@ -217,7 +242,7 @@ export class KanbanSearch extends TypertRemoteService {
 		signal.throwIfAborted();
 		if (!this.ctx.remoteAccess.allows(resource)) return { items: [] };
 		const found = [];
-		for (const match of matching(messages, request.query)) {
+		for (const match of matching(messages, request.query, request.role)) {
 			if (request.cursor !== undefined && match.seq >= request.cursor) continue;
 			found.push(match);
 			if (found.length > PER_SESSION_EVENT_LIMIT) break;

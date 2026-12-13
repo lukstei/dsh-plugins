@@ -17,7 +17,7 @@ description: Read agent status from a pinned tab, and get desktop alerts and a c
 - Shows a desktop notification when an agent stops, asks a question or needs a tool approval.
 - Plays a short chime with each alert, a pop for a stop and a two-note alert for a request.
 - Sets the app-icon badge of the installed app to the number of sessions that need you.
-- Stays quiet for subagents, for runs that produce no chat message and for tabs you are looking at.
+- Alerts you when a subagent asks a question or needs an approval. A subagent finishing stays quiet, as do runs that produce no chat message and tabs you are looking at.
 
 ## How to use
 

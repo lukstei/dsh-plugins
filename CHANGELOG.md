@@ -1,5 +1,49 @@
 # Changelog
 
+## v0.2.3-alpha.4.2 - 2026-12-13
+
+- **General**
+  - Breaking: `@lukstei/dsh-client-review-git` now needs `@lukstei/dsh-client-session-tabs` to open a review. See its entry below.
+- **@lukstei/dsh-sidecar** (new)
+  - Keeps a **Timeline** and a **Turn** card per session, written by a cheap model you choose: the session goal and its refinements, open and resolved problems, commits the agent presented, the current request and its outcome, and next steps.
+  - Sends nothing until you set a `model` (any `provider/model` except ACP providers). `exclude` keeps providers, models or workspaces out. Sets the session title from your first goal unless you set `sessionTitle: false`.
+  - Click a row to jump to its source turn, open a presented commit in the Git review window, or quote a next step into your reply. An options menu in the **Timeline** title row hides kinds of entries, for example **Commits**.
+  - Shows in the side panel of the session workspace, or in DSH's own Session panel without it. A handed-off session starts with the old session's card.
+- **@lukstei/dsh-client-session-tabs**
+  - New side panel beside the conversation for cards that plugins register, such as the Sidecar card. It has its own column on wide windows and is a pop-up on narrow ones. A toolbar button turns it on and off. `Esc`, a press outside it, or leaving it closes the pop-up.
+  - Click the session title to copy the session name. Hover or focus it to see the short session id and click that to copy the full id.
+  - The file window's copy button now copies the full path even when the row shows a workspace-relative one.
+  - Open windows now survive a page reload. Closing the browser tab still forgets them.
+  - The background-jobs pill counts only jobs that ran for at least half a second, so short commands no longer make it flicker.
+  - The **Show git review** toolbar button is gone, together with the review plugin's change below.
+- **@lukstei/dsh-client-review-git**
+  - Breaking: the plugin now reviews only commits the agent presents with `git_review_present`. The Workspace Review sidebar tab, the branch, staged and unstaged scopes, and the repository, scope and commit menus are removed.
+  - Breaking: opening a review needs `@lukstei/dsh-client-session-tabs`. A card opens the commit's diff as a window over the session. Without it the card is shown and can be copied but not opened.
+  - The review card shows the commit message, short hash and branch, and each of them copies on click or with `Enter` or `Space`.
+  - Expanded files, scroll position and line wrapping are remembered per session for 24 hours.
+  - A relative repository path resolves from the working directory of the agent that presented the commit, so subagent commits open correctly.
+- **@lukstei/dsh-client-hint-quote**
+  - Breaking: the hint key is now `F4` instead of `F3`.
+  - Labels are placed more accurately on file previews and review diffs.
+- **@lukstei/dsh-client-kanban**
+  - The search has an **All / User / Assistant** control to search both sides, only your prompts, or only the agent's replies. The choice is kept when you return to the board and cleared with `Esc`.
+  - When a subagent needs an approval or an answer, its parent session's dot turns red and the card moves to Review. Intermediate subagents in a nest turn red too.
+- **@lukstei/dsh-client-favicon-notify**
+  - Approvals and questions from subagents now notify and count in the badge. A subagent that merely finishes stays quiet.
+  - The app badge is cleared at startup, so a count from the previous run no longer sticks.
+- **@lukstei/dsh-schedule-script**
+  - Breaking: scheduled scripts now run through the same shell and sandbox as the agent's commands, instead of as an unsandboxed process. In a full-access session they stay unrestricted.
+  - Environment variables with `KEY`, `PASSWORD`, `SECRET` or `TOKEN` in their name are no longer passed to scripts.
+  - Scripts need a writable temp directory, so they fail in a read-only session. They need a bash shell (macOS or Linux); Windows is not supported.
+- **@lukstei/dsh-yaml-workflow**
+  - Subagents now start without your global `AGENTS.md` and without skills. Keep them for a step with `subagent: { model: ..., with: [agents-md, skills] }`, or for every step with the `subagentWith` setting.
+  - Breaking: a subagent step object takes only `provider`, `model` and `with`. The separate `llmProvider`, `preset` and `thinking` keys are gone: put a preset (`@preset/...`), provider and reasoning effort (`:thinking`) into `model`.
+  - A run interrupted by a restart is now recovered as paused at its current step and can be resumed or discarded. An interrupted subagent wave is dispatched again on resume.
+- **@lukstei/dsh-session-handoff**
+  - The new session starts with the old session's Sidecar card when the Sidecar plugin is installed. Commit cards copied from the old session stay at the turn they were presented on.
+- **@lukstei/dsh-scratch-dir**
+  - Session ids that are not a single path segment are rejected, so the scratch folder can never resolve outside `.agents/scratch`.
+
 ## v0.2.3-alpha.4.1 - 2026-12-09
 
 - **General**

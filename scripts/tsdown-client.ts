@@ -50,7 +50,7 @@ export interface ClientBundleOptions {
 }
 
 const isSourceOnly = (specifier: string) =>
-	specifier.startsWith("@lukstei/util-review-ui");
+	specifier.startsWith("@lukstei/dsh-util");
 
 /** Host dependency rule: everything stays external except libraries that ship TS only (no build). */
 export const HOST_DEPS = {

@@ -118,7 +118,7 @@ vi.mock("../src/client/session-tabs-store.ts", () => ({
 	},
 }));
 
-vi.mock("@lukstei/util-review-ui/client/QuoteSource.tsx", () => ({
+vi.mock("@lukstei/dsh-util/client/QuoteSource.tsx", () => ({
 	QuoteSource: "QuoteSource",
 }));
 

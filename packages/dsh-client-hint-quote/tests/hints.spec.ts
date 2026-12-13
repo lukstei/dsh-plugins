@@ -175,8 +175,9 @@ test("key transitions", () => {
 	expect(advance("", "Tab", labels)).toEqual({ kind: "toggle" });
 });
 
-test("hotkey is F3", () => {
-	expect(isHotkey({ key: "F3" })).toBe(true);
+test("hotkey is F4", () => {
+	expect(isHotkey({ key: "F4" })).toBe(true);
+	expect(isHotkey({ key: "F3" })).toBe(false);
 	expect(isHotkey({ key: "<" })).toBe(false);
 });
 

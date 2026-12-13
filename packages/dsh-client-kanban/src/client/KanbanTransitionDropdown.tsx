@@ -6,11 +6,11 @@ import {
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
+import { classifySessionLane } from "@lukstei/dsh-util/client/session-activity.ts";
 import { useMemo, useState } from "react";
 import type { KanbanLane, KanbanRecord } from "../types.ts";
 import { KanbanIcon } from "./KanbanIcon.tsx";
-import { KanbanStatusDot } from "./KanbanStatusDot.tsx";
-import { classifyKanbanSession } from "./store.ts";
 
 function formatLaneLabel(
 	lane: KanbanLane,
@@ -138,7 +138,7 @@ export function KanbanTransitionDropdown({
 		createdAt: 0,
 		links: [],
 	};
-	const lane = classifyKanbanSession(
+	const lane = classifySessionLane(
 		{ running: isRunning, blank: isBlank },
 		record ?? fallbackRecord,
 		hasPendingInteraction,
@@ -274,7 +274,7 @@ export function KanbanTransitionDropdown({
 						}
 					}}
 				>
-					<KanbanStatusDot state={lane} />
+					<SessionActivityDot state={lane} />
 					<IconChevronDownOutlineRegular
 						size={12}
 						className="dsh-kanban-input-chip-chevron"

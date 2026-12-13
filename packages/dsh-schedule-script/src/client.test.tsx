@@ -241,6 +241,47 @@ test("ScheduleScriptPopoverCard prioritizes clean script stop over schedule dele
 	}
 });
 
+test("ScheduleScriptPopoverCard renders the last run age and the never-ran state", async () => {
+	const base: ScheduleScriptSummary = {
+		scriptStatus: "idle",
+		totalRuns: 3,
+		scriptPath: "watch-ci.ts",
+		lastDurationMs: 420,
+	};
+
+	const renderRow = async (summary: ScheduleScriptSummary) => {
+		const container = document.createElement("div");
+		document.body.appendChild(container);
+		const root = createRoot(container);
+		try {
+			await act(async () => {
+				root.render(
+					<ScheduleScriptPopoverCard summary={summary} isStatic={true} />,
+				);
+			});
+			const rows = [...container.querySelectorAll(".dsh-schedule-detail-row")];
+			const row = rows.find((entry) =>
+				entry.textContent?.startsWith("Last Run"),
+			);
+			assert.ok(row);
+			return row.textContent ?? "";
+		} finally {
+			await act(async () => root.unmount());
+			container.remove();
+		}
+	};
+
+	assert.match(await renderRow(base), /Pending first run$/);
+	assert.match(
+		await renderRow({ ...base, lastRunAt: Date.now() - 30_000 }),
+		/just now$/,
+	);
+	assert.match(
+		await renderRow({ ...base, lastRunAt: Date.now() - 120_000 }),
+		/2m ago$/,
+	);
+});
+
 test("ConnectedScheduleScriptPromptButton reads useProjection and renders active status for session with completed runs", async () => {
 	const ctx = new Context();
 	const item = {

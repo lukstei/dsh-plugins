@@ -1,13 +1,14 @@
 import type { ContentBlock } from "@deepseek-ai/dsh-llm";
 import type { SessionEvent, TurnEndReason } from "@deepseek-ai/dsh-session";
 import type { SessionLogSnapshot } from "@deepseek-ai/dsh-session-query";
+import { commandRuns } from "@lukstei/dsh-util/folds";
 import {
-	presentedReviewScopeSchema,
-	reviewCommit,
-	shortSha,
-} from "@lukstei/util-review-ui/review";
-import type { PresentedReviewScope } from "@lukstei/util-review-ui/types";
-import { z } from "zod";
+	GIT_REVIEW_RECORD,
+	gitReviewArgsSchema,
+	type ReviewOrigin,
+} from "@lukstei/dsh-util/hack/git-review-record";
+import { reviewCommit, shortSha } from "@lukstei/dsh-util/review";
+import type { PresentedReviewScope } from "@lukstei/dsh-util/types";
 
 /**
  * Bounds on quoted text. Quotes keep a head and a tail; the last RECENT_TURNS use a
@@ -35,11 +36,6 @@ const SCRATCH_FILE_MAX = 100;
 
 /** The first line of every handoff follow-up; names the parent session and its brief. */
 const INSTRUCTION_LINE = /^The handoff brief for session (\S+) is at (.+)\.$/;
-
-const gitReviewArgsSchema = z.object({
-	callId: z.string(),
-	scope: presentedReviewScopeSchema,
-});
 
 export interface RenderedHandoff {
 	readonly markdown: string;
@@ -78,27 +74,37 @@ interface PresentedCommit {
 	readonly scope: PresentedReviewScope;
 }
 
-/** The successful `git-review` command runs of one session log, in order, one per call. */
-export function gitReviewRuns(
-	snapshot: SessionLogSnapshot,
-): { callId: string; seq: number; scope: PresentedReviewScope }[] {
+/**
+ * The successful `git-review` command runs of one session log, in order, one per call.
+ * A run replayed by an earlier handoff carries the origin its card was first presented on.
+ */
+export function gitReviewRuns(snapshot: SessionLogSnapshot): {
+	callId: string;
+	turn: number;
+	seq: number;
+	scope: PresentedReviewScope;
+	origin: ReviewOrigin | undefined;
+}[] {
 	const runs = new Map<
 		string,
-		{ callId: string; seq: number; scope: PresentedReviewScope }
-	>();
-	for (const event of snapshot.events) {
-		if (event.type !== "command/run" || event.data.name !== "git-review")
-			continue;
-		// edge case: args are persisted JSON; an unreadable one carries no card
-		let args: unknown;
-		try {
-			args = JSON.parse(event.data.args ?? "");
-		} catch {
-			continue;
+		{
+			callId: string;
+			turn: number;
+			seq: number;
+			scope: PresentedReviewScope;
+			origin: ReviewOrigin | undefined;
 		}
-		const parsed = gitReviewArgsSchema.safeParse(args);
+	>();
+	for (const run of commandRuns(snapshot.events, GIT_REVIEW_RECORD)) {
+		const parsed = gitReviewArgsSchema.safeParse(run.payload);
 		if (!parsed.success || runs.has(parsed.data.callId)) continue;
-		runs.set(parsed.data.callId, { ...parsed.data, seq: event.seq });
+		runs.set(parsed.data.callId, {
+			callId: parsed.data.callId,
+			turn: parsed.data.turn,
+			scope: parsed.data.scope,
+			origin: parsed.data.origin,
+			seq: run.seq,
+		});
 	}
 	return [...runs.values()];
 }

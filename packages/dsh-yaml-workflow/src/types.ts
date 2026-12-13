@@ -125,6 +125,10 @@ export const WorkflowArgSchema = z
 
 export type WorkflowArg = z.infer<typeof WorkflowArgSchema>;
 
+/** Semantic names of agent capabilities a subagent can run with. Subagents get none unless a step or the plugin config asks for them. */
+export const SUBAGENT_CAPABILITY_NAMES = ["agents-md", "skills"] as const;
+export type SubagentCapability = (typeof SUBAGENT_CAPABILITY_NAMES)[number];
+
 export const SubagentConfigSchema = z.object({
 	provider: z.string().min(1, "Provider name cannot be empty").optional(),
 	llmProvider: z
@@ -132,11 +136,26 @@ export const SubagentConfigSchema = z.object({
 		.min(1, "LLM provider name cannot be empty")
 		.optional(),
 	preset: z.string().min(1, "Preset name cannot be empty").optional(),
+	with: z
+		.array(z.enum(SUBAGENT_CAPABILITY_NAMES))
+		.min(1, "'with' must list at least one capability")
+		.optional(),
 	model: z.string().min(1, "Model name cannot be empty").optional(),
 	thinking: z.string().min(1, "Thinking level cannot be empty").optional(),
 });
 
 export type SubagentConfig = z.infer<typeof SubagentConfigSchema>;
+
+/**
+ * YAML object form of a step's `subagent`. `model` takes the same shorthand as the string form
+ * ([@preset/][llmProvider/]model[:thinking]); preset, LLM provider and thinking are only expressible there.
+ */
+export const SubagentStepSchema = z.strictObject({
+	provider: SubagentConfigSchema.shape.provider,
+	with: SubagentConfigSchema.shape.with,
+	model: SubagentConfigSchema.shape.model,
+});
+export type SubagentStep = z.infer<typeof SubagentStepSchema>;
 
 /** Full model route a configured shortcut expands to. */
 export interface ModelShortcutRoute {
@@ -218,7 +237,7 @@ export const WorkflowFileStepSchema = z.union([
 				.union([
 					z.boolean(),
 					z.string().trim().min(1, "Subagent descriptor cannot be empty"),
-					SubagentConfigSchema,
+					SubagentStepSchema,
 				])
 				.optional(),
 			foreach: z.string().min(1, "Foreach cannot be empty").optional(),
@@ -426,6 +445,12 @@ export type WaveItemResult = z.infer<typeof WaveItemResultSchema>;
 
 export const WaveItemFailureSchema = z.object({
 	childId: z.string().optional(),
+	/** Derived preset the failed attempt started with, so a retry can restore it. */
+	presetId: z.string().optional(),
+	/** Base preset the derived preset was built from, so a retry restores the same composition. */
+	presetBase: z.string().optional(),
+	/** Capabilities the derived preset dropped, so a retry restores the same composition. */
+	presetDropped: z.array(z.enum(SUBAGENT_CAPABILITY_NAMES)).optional(),
 	stopReason: z.string(),
 	message: z.string(),
 });
@@ -577,6 +602,12 @@ export type WorkflowEffect =
 			readonly resolvedOutputPaths?: Record<string, string>;
 			/** Child session to continue instead of starting a fresh one (retry of a failed item). */
 			readonly resumeChildId?: string;
+			/** Derived preset the continued child was created with, restored when the registry lost it. */
+			readonly resumePresetId?: string;
+			/** Base preset that derived preset was built from (absent on older checkpoints). */
+			readonly resumePresetBase?: string;
+			/** Capabilities that derived preset dropped (absent on older checkpoints). */
+			readonly resumePresetDropped?: readonly SubagentCapability[];
 	  }
 	| {
 			readonly type: "print";

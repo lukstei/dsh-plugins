@@ -445,3 +445,36 @@ test("background event-store failures are logged and release the execution guard
 	await drainWorkflowRequests(runner);
 	assert.deepEqual(runner.printedTexts, ["next"]);
 });
+
+test.each(["complete", "pause", "error"] as const)(
+	"a drained run releases its derived presets when it ends (%s)",
+	async (ending) => {
+		const runner = new WorkflowTestRunner({
+			sessionId: `drain-release-${ending}`,
+			...(ending === "error"
+				? {
+						behavior: {
+							promptInterruption: { stepIndex: 0, error: "boom" },
+						},
+					}
+				: {}),
+		});
+		runner.registerWorkflow(
+			"release.yaml",
+			ending === "complete"
+				? "steps:\n  - print: done"
+				: ending === "pause"
+					? "steps:\n  - prompt: work\n    gate: approve"
+					: "steps:\n  - prompt: work",
+		);
+		begin(runner, "release");
+		await requestWorkflow("release.yaml", runner, "release");
+		settle(runner, "release");
+		let releases = 0;
+		runner.releaseRunResources = async () => {
+			releases += 1;
+		};
+		await drainWorkflowRequests(runner);
+		assert.equal(releases, 1);
+	},
+);

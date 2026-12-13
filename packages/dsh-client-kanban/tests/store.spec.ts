@@ -7,13 +7,8 @@ import type {
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { describe, expect, it } from "vitest";
 import {
-	classifyKanbanSession,
 	compareKanbanSessionPriority,
 	deriveKanbanBoard,
-	extractActiveSubagentParentIds,
-	formatKanbanAlertLabel,
-	formatRelativeTime,
-	getKanbanSessionAlert,
 	getKanbanSessionTitle,
 	getSessionTurnEnd,
 	getSessionTurnStart,
@@ -266,192 +261,6 @@ describe("workspace order", () => {
 	});
 });
 
-describe("classifyKanbanSession", () => {
-	const baseRecord: KanbanRecord = {
-		links: [],
-		sessionId: "s1" as SessionId,
-		createdAt: 1000,
-	};
-
-	it("classifies as review if hasPendingInteraction is true regardless of running state", () => {
-		expect(
-			classifyKanbanSession({ running: true, blank: false }, baseRecord, true),
-		).toBe("review");
-		expect(
-			classifyKanbanSession({ running: false, blank: true }, baseRecord, true),
-		).toBe("review");
-	});
-
-	it("classifies as active if running is true and no pending interaction", () => {
-		expect(
-			classifyKanbanSession({ running: true, blank: false }, baseRecord, false),
-		).toBe("active");
-	});
-
-	it("classifies as active if hasActiveSubagent is true and no pending interaction", () => {
-		expect(
-			classifyKanbanSession(
-				{ running: false, blank: false },
-				baseRecord,
-				false,
-				true,
-			),
-		).toBe("active");
-	});
-
-	it("classifies as done if doneAt is defined", () => {
-		const doneRecord: KanbanRecord = { ...baseRecord, doneAt: 2000 };
-		expect(
-			classifyKanbanSession(
-				{ running: false, blank: false },
-				doneRecord,
-				false,
-			),
-		).toBe("done");
-	});
-
-	it("classifies as todo if blank is true", () => {
-		expect(
-			classifyKanbanSession({ running: false, blank: true }, baseRecord, false),
-		).toBe("todo");
-	});
-
-	it("honors runtime status before explicit Review placement", () => {
-		const record = { ...baseRecord, reviewAt: 2000 };
-		expect([
-			classifyKanbanSession({ running: false, blank: true }, record),
-			classifyKanbanSession({ running: true, blank: true }, record),
-			classifyKanbanSession({ running: true, blank: true }, record, true),
-			classifyKanbanSession(
-				{ running: false, blank: true },
-				record,
-				false,
-				true,
-			),
-		]).toEqual(["review", "active", "review", "active"]);
-	});
-
-	it("classifies as todo if heldAt is defined", () => {
-		const heldRecord: KanbanRecord = { ...baseRecord, heldAt: 1500 };
-		expect(
-			classifyKanbanSession(
-				{ running: false, blank: false },
-				heldRecord,
-				false,
-			),
-		).toBe("todo");
-	});
-
-	it("classifies as review if idle (not running, not blank, not done, not held)", () => {
-		expect(
-			classifyKanbanSession(
-				{ running: false, blank: false },
-				baseRecord,
-				false,
-			),
-		).toBe("review");
-	});
-});
-
-describe("getKanbanSessionAlert", () => {
-	it("returns question for question pending interactions", () => {
-		const status = {
-			running: false,
-			pendingInteraction: {
-				key: "q-1",
-				kind: "question",
-				sessionId: "s1" as SessionId,
-			},
-			completionUnread: false,
-			completionFailed: false,
-		};
-		expect(getKanbanSessionAlert(status)).toBe("question");
-	});
-
-	it("returns permission for approval pending interactions", () => {
-		const status = {
-			running: false,
-			pendingInteraction: {
-				key: "app-1",
-				kind: "approval",
-				sessionId: "s1" as SessionId,
-			},
-			completionUnread: false,
-			completionFailed: false,
-		};
-		expect(getKanbanSessionAlert(status)).toBe("permission");
-	});
-
-	it("returns permission for ACP permission questions", () => {
-		const status = {
-			running: false,
-			pendingInteraction: {
-				key: "acp-permission:permission-1",
-				kind: "question",
-				sessionId: "s1" as SessionId,
-			},
-			completionUnread: false,
-			completionFailed: false,
-		};
-		expect(getKanbanSessionAlert(status)).toBe("permission");
-	});
-
-	it("returns permission for question interactions containing acp-permission questions", () => {
-		const status = {
-			running: false,
-			pendingInteraction: {
-				key: "question:s1:req-42",
-				kind: "question",
-				sessionId: "s1" as SessionId,
-				questions: [{ id: "acp-permission:req-42" }],
-			} as never,
-			completionUnread: false,
-			completionFailed: false,
-		};
-		expect(getKanbanSessionAlert(status)).toBe("permission");
-	});
-
-	it("returns error for error pending interactions or non-plan-review interactions", () => {
-		const status = {
-			running: false,
-			pendingInteraction: {
-				key: "err-1",
-				kind: "error",
-				sessionId: "s1" as SessionId,
-			},
-			completionUnread: false,
-			completionFailed: false,
-		};
-		expect(getKanbanSessionAlert(status)).toBe("error");
-	});
-
-	it("returns undefined for plan-review pending interactions", () => {
-		const status = {
-			running: false,
-			pendingInteraction: {
-				key: "plan-1",
-				kind: "plan-review",
-				sessionId: "s1" as SessionId,
-			},
-			completionUnread: false,
-			completionFailed: false,
-		};
-		expect(getKanbanSessionAlert(status)).toBeUndefined();
-	});
-
-	it("returns undefined when no alert condition is present", () => {
-		expect(getKanbanSessionAlert(undefined, undefined)).toBeUndefined();
-	});
-});
-
-describe("formatKanbanAlertLabel", () => {
-	it("formats concise labels for each alert variant", () => {
-		expect(formatKanbanAlertLabel("permission")).toBe("Permission");
-		expect(formatKanbanAlertLabel("question")).toBe("Question");
-		expect(formatKanbanAlertLabel("error")).toBe("Stopped");
-	});
-});
-
 describe("compareKanbanSessionPriority", () => {
 	const s1 = mockSession("s1", false, false);
 	const s2 = mockSession("s2", true, false);
@@ -554,6 +363,63 @@ describe("deriveKanbanBoard", () => {
 			`);
 		},
 	);
+
+	it("shows a nested subagent's request on the session that delegated it", () => {
+		const parent: SessionSummary = {
+			...mockSession("parent", false, false),
+			projectionValues: {
+				kanban: {
+					links: [],
+					sessionId: "parent" as SessionId,
+					createdAt: now,
+				},
+			},
+		};
+		const child: SessionSummary = {
+			...mockSession("child", false, false),
+			origin: "subagent",
+			parentId: parent.id,
+		};
+		const grandchild: SessionSummary = {
+			...mockSession("grandchild", true, false),
+			origin: "subagent",
+			parentId: child.id,
+		};
+		const board = deriveKanbanBoard(
+			{
+				ids: [parent.id, child.id, grandchild.id],
+				byId: {
+					[parent.id]: parent,
+					[child.id]: child,
+					[grandchild.id]: grandchild,
+				},
+			},
+			[],
+			new Map([
+				[
+					grandchild.id,
+					{
+						running: true,
+						completionUnread: false,
+						completionFailed: false,
+						pendingInteraction: {
+							kind: "approval",
+							key: "approval",
+							sessionId: grandchild.id,
+						},
+					},
+				],
+			]),
+			now,
+		);
+
+		expect(board.getAlert(parent.id)).toBe("permission");
+		expect(board.getLane(parent.id)).toBe("review");
+		expect(board.totalCounts.alerts).toBe(1);
+		expect(board.getAlert(grandchild.id)).toBe("permission");
+		// the subagent in the middle of the chain waits on it too
+		expect(board.getAlert(child.id)).toBe("permission");
+	});
 
 	it("partitions sessions into appropriate lanes", () => {
 		const s1 = {
@@ -1485,27 +1351,6 @@ describe("groupSessionsByWorkspace", () => {
 	});
 });
 
-describe("formatRelativeTime", () => {
-	const now = 100_000_000;
-
-	it("formats just now for under 60 seconds", () => {
-		expect(formatRelativeTime(now - 30_000, now)).toBe("just now");
-	});
-
-	it("formats minutes ago", () => {
-		expect(formatRelativeTime(now - 120_000, now)).toBe("2m ago");
-		expect(formatRelativeTime(now - 3_500_000, now)).toBe("58m ago");
-	});
-
-	it("formats hours ago", () => {
-		expect(formatRelativeTime(now - 7_200_000, now)).toBe("2h ago");
-	});
-
-	it("formats days ago", () => {
-		expect(formatRelativeTime(now - 86_400_000 * 3, now)).toBe("3d ago");
-	});
-});
-
 describe("getStoredKanbanWorkspace and setStoredKanbanWorkspace", () => {
 	it("reads and writes workspace ID to storage", () => {
 		const storage = new Map<string, string>();
@@ -1527,40 +1372,6 @@ describe("getStoredKanbanWorkspace and setStoredKanbanWorkspace", () => {
 		} finally {
 			globalThis.localStorage = originalStorage;
 		}
-	});
-});
-
-describe("extractActiveSubagentParentIds", () => {
-	it("extractActiveSubagentParentIds collects parent IDs only from running subagent sessions", () => {
-		const parent1 = "p1" as SessionId;
-		const parent2 = "p2" as SessionId;
-		const sessionsById = {
-			s1: {
-				origin: "subagent",
-				parentId: parent1,
-				running: true,
-			},
-			s2: {
-				origin: "subagent",
-				parentId: parent1,
-				running: true,
-			},
-			s3: {
-				origin: "subagent",
-				parentId: parent2,
-				running: false,
-			},
-			s4: {
-				origin: undefined,
-				parentId: parent2,
-				running: true,
-			},
-			s5: undefined,
-		};
-		const result = extractActiveSubagentParentIds(sessionsById as never);
-		expect(result.has(parent1)).toBe(true);
-		expect(result.has(parent2)).toBe(false);
-		expect(result.size).toBe(1);
 	});
 });
 

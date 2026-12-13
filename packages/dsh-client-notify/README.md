@@ -82,7 +82,7 @@ Rules:
 - Stop notifications are debounced by 3 s. A session that starts running again inside that window stays silent, so workflow steps and chained turns do not alert.
 - A stop notifies only if the session appended a `user/message` or `assistant/message` within the last 60 s. Runs that append no chat message (command-driven work) stay silent. A failed events read fails open and notifies.
 - A session with running subagents does not notify. When the last subagent stops, the parent is checked with the same debounce.
-- Interactions from subagent sessions never notify. Each interaction key notifies once.
+- Approvals and questions notify from any session, subagents included. Each interaction key notifies once.
 - On desktop, nothing is shown while the tab has focus and is visible (`document.hasFocus() && !document.hidden`). The chime still plays. On touch devices (`pointer: coarse` or `maxTouchPoints > 0`) this check is skipped.
 - A notification needs `Notification.permission === 'granted'`. The chime plays regardless.
 
@@ -92,7 +92,7 @@ On start the client registers `/sw.js` (scope `/`, falling back to `sw.js`). If 
 
 ### App icon badge
 
-The badge (`navigator.setAppBadge`) shows sessions with a pending interaction plus recent review sessions. It is cleared at 0 and on unload. [`@lukstei/dsh-client-kanban`](../dsh-client-kanban/README.md) supplies the review part through `appBadge.setRecentReviewCount(n)` (`IAppBadge`, from `@lukstei/dsh-client-notify/client-contract`). Without Kanban the badge counts pending interactions only. The browser rejects the call when the app is not installed or permission is missing; the error is ignored. iOS shows the badge only after notification permission is granted.
+The badge (`navigator.setAppBadge`) shows sessions with a pending interaction plus recent review sessions. It is cleared at 0 (including at startup, so a number from the previous run does not stick) and on unload. [`@lukstei/dsh-client-kanban`](../dsh-client-kanban/README.md) supplies the review part through `appBadge.setRecentReviewCount(n)` (`IAppBadge`, from `@lukstei/dsh-client-notify/client-contract`). Without Kanban the badge counts pending interactions only. The browser rejects the call when the app is not installed or permission is missing; the error is ignored. iOS shows the badge only after notification permission is granted.
 
 -----
 
@@ -114,6 +114,8 @@ The badge (`navigator.setAppBadge`) shows sessions with a pending interaction pl
 Chimes are sine oscillators, no audio files. The pop chime is 791 Hz with a fast pitch drop and about 70 ms decay. The alert chime is 587.33 Hz then 880 Hz, 120 ms apart. One `AudioContext` is created lazily, reused, and resumed when suspended. Audio errors are swallowed.
 
 Stop detection listens to `api-session/status` on `remote`. Pending interactions come from `uiSession.sessionStatus`. Notification icon is `/favicon.svg`.
+
+The stop debounce and its subagent fan-in live in the shared `turn-idle-debounce` hack; the `acp-permission` predicate and the subagent hierarchy facts come from [`@lukstei/dsh-util`](../dsh-util/README.md) as code imports (no mount).
 
 The Service Worker script handles `install` (`skipWaiting`), `activate` (`clients.claim`) and `notificationclick`. Persisted state: none.
 
