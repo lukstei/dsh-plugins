@@ -1,3 +1,0 @@
-name: Busy Abort
-steps:
-  - print: "Should not run"

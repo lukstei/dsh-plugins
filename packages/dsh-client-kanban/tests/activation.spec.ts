@@ -470,7 +470,13 @@ test("client activation follows split slot declaration lifetimes", async () => {
 	for (let lifetime = 0; lifetime < 2; lifetime += 1) {
 		expect(ctx.slots.entries("sessionTabs.tab.status")).toHaveLength(1);
 		expect(ctx.slots.entries("sessionTabs.title.status")).toHaveLength(1);
-		expect(ctx.slots.entries("sessionTabs.title.suffix")).toHaveLength(1);
+		// the links sort after the handoff parent button (order 0); an unset order would tie on registration
+		expect(
+			ctx.slots
+				.entries("sessionTabs.title.prefix")
+				.map((slot) => ({ id: slot.options.id, order: slot.options.order })),
+		).toEqual([{ id: "kanban.session-links", order: 10 }]);
+		expect(ctx.slots.entries("sessionTabs.title.suffix")).toHaveLength(0);
 		expect(ctx.slots.entries("sessionTabs.subagent.status")).toHaveLength(1);
 		expect(ctx.slots.entries("sessionTabs.toolbar.actions")).toHaveLength(1);
 		removeSplit();

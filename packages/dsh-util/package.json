@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-util",
-	"version": "0.2.3-alpha.4.2",
+	"version": "0.3.0-rc.1.1",
 	"type": "module",
 	"exports": {
 		".": "./src/types.ts",
@@ -10,6 +10,8 @@
 		"./json": "./src/json.ts",
 		"./scratch": "./src/scratch.ts",
 		"./folds": "./src/folds.ts",
+		"./approval-record": "./src/approval-record.ts",
+		"./approvals": "./src/approvals.ts",
 		"./hack/*": "./src/hack/*.ts",
 		"./model-route": "./src/model-route.ts",
 		"./time": "./src/time.ts",
@@ -40,6 +42,7 @@
 		"@deepseek-ai/dsh-session": "catalog:",
 		"@deepseek-ai/dsh-session-projection": "catalog:",
 		"@deepseek-ai/dsh-session-query": "catalog:",
+		"@deepseek-ai/dsh-user-approval": "catalog:",
 		"@deepseek-ai/dsh-util-workspace-path": "catalog:",
 		"@types/node": "catalog:",
 		"@types/react": "catalog:",
@@ -60,6 +63,7 @@
 		"@deepseek-ai/dsh-session": "*",
 		"@deepseek-ai/dsh-session-projection": "*",
 		"@deepseek-ai/dsh-session-query": "*",
+		"@deepseek-ai/dsh-user-approval": "*",
 		"@deepseek-ai/dsh-util-workspace-path": "*",
 		"react": "*",
 		"react-dom": "*"

@@ -3,6 +3,7 @@
  * Contract:
  * - Inputs: the sessions service, an optional window opener, the shown session, and the entry's session and turn.
  * - Outputs: whether the turn was shown; a carried entry opens its source session in a window first.
+ *   Also exports the on-screen conversation lookup the card's hover highlight shares.
  * - Throws / Errors: Never throws. `"not-found"` means the target is invalid or the turn is absent
  *   from the outline; any rejection from `retain`, `ready` or `loadThrough` (a deleted session
  *   included) is `"failed"` and is logged. A newer press makes an older jump `"superseded"`
@@ -163,6 +164,30 @@ async function scrollToTurn(
 }
 
 /**
+ * The mounted copies of a session's transcript: this session's own conversations only,
+ * because a tool panel (the board) can mount embedded transcripts of other sessions in the
+ * same document.
+ */
+function conversationsOf(session: SessionId): readonly HTMLElement[] {
+	if (typeof document === "undefined") return [];
+	return [
+		...document.querySelectorAll<HTMLElement>(
+			`[data-conversation-content][data-conversation-session="${CSS.escape(session)}"]`,
+		),
+	];
+}
+
+/**
+ * The copy of a session's transcript the reader sees.
+ * @param session - the session whose transcript to find.
+ * @returns the on-screen copy, else the first mounted one, else `null`.
+ */
+export function visibleConversation(session: SessionId): HTMLElement | null {
+	const conversations = conversationsOf(session);
+	return conversations.find(isOnScreen) ?? conversations[0] ?? null;
+}
+
+/**
  * The turn's user-input row in the copy of the session that is on screen. A session can be
  * mounted twice (the board previews the session whose card is open), and the first
  * match in document order is not necessarily the transcript the reader sees.
@@ -171,15 +196,7 @@ function visibleTranscriptRow(
 	session: SessionId,
 	turn: number,
 ): HTMLElement | null {
-	if (typeof document === "undefined") return null;
-	// Scope to this session's own conversation: a tool panel (the board) can
-	// mount embedded transcripts of other sessions in the same document.
-	const conversations = [
-		...document.querySelectorAll<HTMLElement>(
-			`[data-conversation-content][data-conversation-session="${CSS.escape(session)}"]`,
-		),
-	];
-	const candidates = conversations.flatMap((conversation) => {
+	const candidates = conversationsOf(session).flatMap((conversation) => {
 		const row = targetRowIn(conversation, turn);
 		return row === null ? [] : [{ conversation, row }];
 	});

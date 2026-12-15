@@ -17,13 +17,5 @@
 				}
 			}
 		}
-	},
-	"expectedState": {
-		"status": "completed",
-		"stepIndex": 2
-	},
-	"expectedResult": {
-		"kind": "success",
-		"textPattern": "Completed workflow \\(2 steps\\)"
 	}
 }

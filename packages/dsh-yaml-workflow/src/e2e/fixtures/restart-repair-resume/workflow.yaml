@@ -1,7 +1,0 @@
-name: "Restart Recovery"
-description: "A run left running by a previous process is paused, then resumed at the interrupted step"
-steps:
-  - name: "First"
-    prompt: "First step"
-  - name: "Second"
-    prompt: "Second step"

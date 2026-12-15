@@ -7,7 +7,7 @@
 import type { Context as ClientContext } from "@deepseek-ai/cordis";
 import type { ChatNodeViewProps } from "@deepseek-ai/dsh-client-ui-chat/client";
 import type { PropsRenderFactories } from "@deepseek-ai/dsh-client-ui-slots";
-import { WORKFLOW_EVENT_NAME } from "../fold.ts";
+import { RUN_RECORD_NAME } from "../runner/records.ts";
 import {
 	WorkflowClientContext,
 	type WorkflowClientContext as WorkflowClientContextType,
@@ -129,7 +129,7 @@ export function apply(ctx: ClientContext): void {
 				const unregisterEvent = ctx.slots.register(
 					{
 						name: "conversation.chat.commandview",
-						key: WORKFLOW_EVENT_NAME,
+						key: RUN_RECORD_NAME,
 					},
 					() => null,
 				);

@@ -1,11 +1,9 @@
-import { Tooltip } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { ScopeStandardProps } from "@deepseek-ai/dsh-client-ui-slots";
 import type { TypertRemoteNamespace } from "@deepseek-ai/dsh-typert-protocol";
-import { workspaceTitleOf } from "@deepseek-ai/dsh-util-workspace-path";
 import styles, {
 	cssText,
 } from "@lukstei/dsh-util/client/GitDiffPane.module.css";
-import { branchLabel, reviewCommit, shortSha } from "@lukstei/dsh-util/review";
+import { reviewCommit } from "@lukstei/dsh-util/review";
 import type { PresentedReviewScope } from "@lukstei/dsh-util/types";
 import { type ReactNode, useCallback } from "react";
 import type {} from "../../lib/typert.remote-client.js";
@@ -55,32 +53,9 @@ function ReviewPane({
 	const cwd = useSessions((state) => state.byId[sessionId]?.cwd);
 	const reviewState = useReviewViewState(sessionId, scope);
 
-	const commit = reviewCommit(scope);
-	const repository = workspaceTitleOf(scope.repository);
 	return (
 		<div className={styles.root}>
 			<style>{cssText}</style>
-			<div className={styles.header}>
-				<Tooltip label={scope.repository} side="bottom" portal>
-					<span className={styles.repositoryName}>
-						{repository === "" ? scope.repository : repository}
-					</span>
-				</Tooltip>
-				{scope.kind === "branch" && (
-					<>
-						<span className={styles.toolbarSeparator} aria-hidden="true">
-							/
-						</span>
-						<span className={styles.truncate}>{branchLabel(scope.ref)}</span>
-					</>
-				)}
-				<span className={styles.toolbarSeparator} aria-hidden="true">
-					·
-				</span>
-				<span className={styles.baseline} title={commit.subject}>
-					{shortSha(commit.sha)} · {commit.subject}
-				</span>
-			</div>
 			<div className={styles.body}>
 				<Comparison
 					api={api}

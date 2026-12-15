@@ -8,12 +8,10 @@ import type { ChatNodeViewProps } from "@deepseek-ai/dsh-client-ui-chat/client";
 import type React from "react";
 import { useState } from "react";
 import { resolveGate } from "../boolean.ts";
-import type {
-	WorkflowInvocation,
-	WorkflowRun,
-	WorkflowState,
-} from "../types.ts";
+import type { RunState } from "../state/index.ts";
+import type { WorkflowInvocation } from "../types.ts";
 import { CheckIcon, CopyIcon } from "./icons.tsx";
+import type { ClientRun } from "./run.ts";
 import { WorkflowStyles } from "./WorkflowStyles.tsx";
 
 export type WorkflowCommandCardProps = Pick<
@@ -32,32 +30,28 @@ export interface PausedGateDetails {
 /**
  * Derives paused gate criteria, the failed step, or the next step preview from a workflow run.
  * CONTRACT:
- * - Inputs: WorkflowRun object.
- * - Outputs: PausedGateDetails, or undefined when the run cannot be resumed.
- *   A pre-upgrade failure was recorded as `aborted` with an error; it is retryable too.
+ * - Inputs: ClientRun object.
+ * - Outputs: PausedGateDetails, or undefined when the run is not paused. The resume position is the one the pause stored.
  */
 export function getPausedGateDetails(
-	run: WorkflowRun,
+	run: ClientRun,
 ): PausedGateDetails | undefined {
 	const { state, workflow } = run;
-	const isLegacyFailure =
-		state.status === "aborted" && state.error !== undefined;
-	if (state.status !== "paused" && !isLegacyFailure) {
-		return undefined;
-	}
+	if (state.status !== "paused") return undefined;
+	const { reason } = state;
 
-	if (state.pauseReason === "failed" || isLegacyFailure) {
-		const failedStep = workflow.steps[state.stepIndex];
+	if (reason.kind === "failed") {
+		const failedStep = workflow.steps[state.step];
 		return {
 			kind: "failed",
-			nextStepLabel: `Step ${state.stepIndex + 1} of ${workflow.steps.length}: ${failedStep.name}`,
+			nextStepLabel: `Step ${state.step + 1} of ${workflow.steps.length}: ${failedStep.name}`,
 			targetName: failedStep.name,
-			...(state.error === undefined ? {} : { error: state.error }),
+			error: reason.error,
 		};
 	}
 
-	const isInterrupted = state.pauseReason === "interrupted";
-	const currentStep = workflow.steps[state.stepIndex];
+	const isInterrupted = reason.kind === "interrupted";
+	const currentStep = workflow.steps[state.step];
 	const rawGate =
 		!isInterrupted &&
 		(currentStep?.kind === "prompt" || currentStep?.kind === "subagent")
@@ -71,7 +65,7 @@ export function getPausedGateDetails(
 		currentStep?.name,
 	);
 
-	const targetIndex = isInterrupted ? state.stepIndex : state.stepIndex + 1;
+	const targetIndex = reason.resumeAt;
 	const targetStep =
 		targetIndex < workflow.steps.length
 			? workflow.steps[targetIndex]
@@ -107,15 +101,13 @@ export function resolveWorkflowCommand(
 
 /**
  * Purpose: Names the recorded step position for the aborted card copy.
- * Contract:
- * - Inputs: workflow state and the workflow's step count.
- * - Outputs: "at step N of M" for an in-range index, "after the last step" for the
- *   boundary a run folds at when its last wave finished (stepIndex === step count).
+ * Contract: Inputs: the aborted state and the workflow's step count. Outputs: "at step N of M".
  */
-function stepPosition(state: WorkflowState, stepCount: number): string {
-	return state.stepIndex >= stepCount
-		? "after the last step"
-		: `at step ${state.stepIndex + 1} of ${stepCount}`;
+function stepPosition(
+	state: Extract<RunState, { status: "aborted" }>,
+	stepCount: number,
+): string {
+	return `at step ${state.step + 1} of ${stepCount}`;
 }
 
 /**
@@ -128,7 +120,7 @@ function stepPosition(state: WorkflowState, stepCount: number): string {
 export function WorkflowCommandCard({
 	node,
 }: WorkflowCommandCardProps): React.JSX.Element {
-	const run = node.data;
+	const run: ClientRun = node.data;
 	const { invocation, state } = run;
 	const status = state.status;
 	const targetPath = invocation.targetPath;
@@ -216,9 +208,7 @@ export function WorkflowCommandCard({
 							<span className="dsh-wf-badge-paused">❚❚ Paused</span>
 						)}
 						{isAborted && (
-							<span className="dsh-wf-badge-aborted">
-								{state.error ? "✕ Failed" : "✕ Aborted"}
-							</span>
+							<span className="dsh-wf-badge-aborted">✕ Aborted</span>
 						)}
 						{isSuccess && <span className="dsh-wf-badge-success">✓ Done</span>}
 					</div>
@@ -260,11 +250,9 @@ export function WorkflowCommandCard({
 					</div>
 				)}
 
-				{isAborted && (
+				{state.status === "aborted" && (
 					<div className="dsh-wf-body" data-error="true">
-						{state.error
-							? `Workflow failed ${stepPosition(state, run.workflow.steps.length)}: ${state.error}`
-							: `Workflow discarded ${stepPosition(state, run.workflow.steps.length)}`}
+						Workflow discarded {stepPosition(state, run.workflow.steps.length)}
 					</div>
 				)}
 			</div>

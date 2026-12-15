@@ -1,0 +1,25 @@
+{
+	"status": "completed",
+	"step": 2,
+	"pauseReason": null,
+	"outputs": {
+		"report_file": "report.md",
+		"security_score": "98/100"
+	},
+	"title": "Multi-Output Mixed Step",
+	"prompts": 1,
+	"subagents": 0,
+	"displays": [
+		{
+			"kind": "step",
+			"step": 0,
+			"label": "Step 1 of 2: Generate Report & Metric"
+		},
+		{
+			"kind": "print",
+			"step": 1,
+			"text": "Audit finished: report.md with score 98/100"
+		}
+	],
+	"lastResult": "success"
+}

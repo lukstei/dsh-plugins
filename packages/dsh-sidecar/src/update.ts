@@ -37,7 +37,7 @@ declare module "@deepseek-ai/dsh-llm" {
 
 /** The one auxiliary request this plugin makes. */
 const PURPOSE = "sidecar";
-const MAX_TOKENS = 2_000;
+const MAX_TOKENS = 4_000;
 /** Longest stored next-step quote; guards MAX_TOKENS and card log size. */
 const QUOTE_MAX_CHARS = 400;
 /** The tag grammar the host accepts, offered to the model as a schema pattern too. */
@@ -140,12 +140,12 @@ const RESOLVE_PROBLEMS_DESCRIPTION =
 	"Problems the supplied evidence shows resolved.";
 const OUTCOME_DESCRIPTION = `Summarize the most important delivered result or finding in one plain line, ${ENTRY_LENGTH} Add a limitation or a required user decision only if it changes how the result can be used.`;
 const NEXT_STEPS_DESCRIPTION =
-	"Next steps from the target turn’s agent text only (omit when none are explicitly stated or obviously derived). Required steps precede optional ones.";
+	"Every next step and optional decision the target turn’s agent text states or clearly implies, one entry per distinct action or optional decision, with no limit on the count, in the order they appear in the text (omit when none).";
 const NEXT_STEP_KIND_DESCRIPTION =
-	"required when the agent is blocked waiting for a mandatory answer or missing clarification with no default; optional otherwise.";
+	"required when the user must answer, decide, approve or act before the work can proceed or be complete; optional otherwise, including every optional decision even when it accompanies a required approval.";
 const NEXT_STEP_TEXT_DESCRIPTION = `Summarize the next step in one plain line, ${ENTRY_LENGTH}`;
 const NEXT_STEP_QUOTE_DESCRIPTION =
-	"Minimal verbatim passage from the target turn’s agent text mentioning this next step, keeping its original wording and staying under 250 characters.";
+	"The passage from the target turn’s agent text that gives the information behind this next step or optional decision — the finding, fact, command, or detail the user needs to answer or act on — quoted exactly: character for character, with its original wording, spelling and language, and under 200 characters. Prefer this information over the sentence that merely asks the question, offers the choice, or asks the user to choose; quote that ask only when the answer states no supporting detail. Do not choose a passage that combines two entries.";
 
 /** What both calls share: the role, the entry format, and the resolve rule. */
 const SHARED_RULES = [
@@ -174,10 +174,10 @@ export const OUTCOME_PROMPT = [
 	"Base the outcome on evidence from the target turn. A plan, promise, attempt, or completed status alone is insufficient.",
 	"Problems: default to no problem. Record one only if all three hold at the end of the target turn: it is still unresolved; it has a major impact on the user, such as a wrong, unsafe, or unusable result, data loss, or a blocked goal; the agent cannot fix it itself.",
 	"If several qualify, record only the one with the greatest user impact. Write it as its condition and impact. Never record anything fixed, retried, or passed during the session, a risk, friction, a style issue, a missed check that no longer matters, or an open question.",
-	"Next steps: extract only from the target turn’s agent text, never from user messages or earlier turns. Record a step only when the agent’s answer explicitly names it or it obviously follows from that answer; never invent possible next steps. Omit next_steps when none qualify.",
-	"Classify each as required (the agent is blocked until the user answers a mandatory question or supplies a clarification with no stated default) or optional (a non-blocking follow-up, suggestion, choice with a stated default, or next action). List required steps before optional ones.",
+	"Next steps: collect every required and optional action and every optional decision from the target turn’s agent text, never from user messages or earlier turns. There is no limit on how many; list each distinct action or optional decision once and do not merge or drop steps to stay short. Include a step when the answer names it, asks for it, or clearly implies it (for example a numbered or bulleted follow-up, a pending decision, an optional addition, or an offer). An optional decision is a user-facing choice the answer leaves to the user, such as an optional addition, an alternative with a recommendation or default, or a question the user may answer without blocking the result. Record each optional decision as its own optional step even when it appears beside or inside a required approval; do not fold it into the required step or its quote. Do not record informational caveats, examples, rejected alternatives, or implementation details as optional decisions. Never invent steps the answer does not support. List the steps in the order they appear in the text, the first mentioned first. Omit next_steps when none exist.",
+	"Classify each as required (the user must answer, decide, approve or act before the work can proceed or be considered complete, including an open decision with no stated default) or optional (a non-blocking follow-up, suggestion, offer, or decision with a stated default, recommendation, or alternative; optional decisions stay optional even when the answer also asks for approval to proceed). When unsure, choose optional.",
 	`- next_steps[].text: one plain line naming the next step in the card’s language, ${ENTRY_LENGTH}`,
-	"- next_steps[].quote: verbatim minimal passage from the target turn’s agent text where this step is mentioned (keep original wording and language, omit surrounding prose, under 250 characters; use ... only if needed to trim a longer block).",
+	"- next_steps[].quote: the passage from the target turn’s agent text that gives the information behind this step or optional decision — the finding, fact, command, or detail the user needs to answer or act on — not the sentence that merely asks the question, offers the choice, or asks the user to choose. Quote it exactly, character for character, never paraphrased or corrected (keep original wording and language, omit surrounding prose, under 200 characters; use ... only if needed to trim a longer block; do not choose a passage that combines two entries). If the answer states no supporting detail, quote the ask itself.",
 ].join("\n");
 
 /**
@@ -217,7 +217,7 @@ function patchTool({ card, mode, target }: RequestPatchInput): ToolSchema {
 	}
 	return tool(
 		OUTCOME_TOOL,
-		"Record what the finished turn changed or found, and any next steps from the agent's answer.",
+		"Record what the finished turn changed or found, and any next steps or optional decisions from the agent's answer.",
 		properties,
 		["outcome"],
 	);

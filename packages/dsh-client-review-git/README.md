@@ -68,13 +68,13 @@ Used by: nothing.
 
 - The `gitdiff.review` slot factory renders the diff inside a Session Tabs overlay.
 - The review card in the turn tail (and in the expanded tool row) copies on click: the commit message from its title line, the full commit hash from the short SHA on the `short sha · branch` line, and the branch name from that same line when the commit is branch-anchored. A commit with no branch anchor shows the repository name where the branch would be.
-- The pane header shows the repository, the anchor branch (when there is one) and `short sha · subject`. File tree and quoting: see the [end user guide](https://lukstei.github.io/dsh-plugins/guide/dsh-client-review-git). File contents load on expansion and stay cached for the life of the pane. Quoted paths are relative to the folder of the session you quote into when inside it; the diff gutter and quotes both use the file's line numbers (a removed line shows its old number). Quotes fall back to the clipboard when no composer is available.
+- The review window's title bar shows the repository, the anchor branch (when there is one) and `short sha · subject`; the pane itself has no header row. File tree and quoting: see the [end user guide](https://lukstei.github.io/dsh-plugins/guide/dsh-client-review-git). File contents load on expansion and stay cached for the life of the pane. Quoted paths are relative to the folder of the session you quote into when inside it; the diff gutter and quotes both use the file's line numbers (a removed line shows its old number). Quotes fall back to the clipboard when no composer is available.
 - Layout (expanded files, scroll, wrap) is kept in `localStorage` (`dsh-client-review-git:state:v2:<sessionId>:<sha>`) for 24 hours: each commit has its own record, so reopening the same commit restores it and two open review windows never overwrite each other.
 - Without a scope (a factory instance opened outside a card) the pane says “Open a review from a commit card.” and reads nothing.
 
 ### Scopes
 
-- **Presented commit.** `git_review_present` resolves the commit once, at presentation time, and persists the resulting scope, so opening the card needs no host round-trip and survives a later branch rename or deletion. When the commit belongs to an admissible branch, the scope is anchored to it (`but` stack ownership first, otherwise the local branches containing the commit, preferring `HEAD`); the pane then shows the branch in its header. Commits on the target branch, on `gitbutler/*` refs, or on a branch without a baseline get a branch-less commit scope instead.
+- **Presented commit.** `git_review_present` resolves the commit once, at presentation time, and persists the resulting scope, so opening the card needs no host round-trip and survives a later branch rename or deletion. When the commit belongs to an admissible branch, the scope is anchored to it (`but` stack ownership first, otherwise the local branches containing the commit, preferring `HEAD`); the window title then shows the branch. Commits on the target branch, on a branch without a baseline, or on a GitButler-internal ref other than the workspace merge get a branch-less commit scope instead. The GitButler workspace merge commit itself is rejected because it is not a branch commit.
 - **Diff of one commit.** Compares the commit with its first parent; a root commit shows its initial files. Merge commits compare with their first parent only, never with the merged branch.
 - Git supplies changed-file metadata and counts. Hunks are computed client-side from both complete files, so expanding context needs no further reads. Binary or non-UTF-8 files show a notice. Reads never check out, fetch, or change Git state.
 - A relative `repository` argument resolves against the calling agent's current working directory (subagents and moved workspaces resolve to their own directory); an absolute one is used as given, and a file argument resolves to its directory.
@@ -143,6 +143,7 @@ The schema is static for the mount lifetime. Results extend the conversation wit
 - A presented commit that is later rewritten or garbage-collected shows a Git error in the pane instead of the diff. A presented commit whose anchor branch is deleted keeps its diff and its scope.
 - Branch anchoring is exact for GitButler stack commits. For plain Git it uses `HEAD`'s branch, else the most recently committed branch containing the commit; the review stays unanchored only when that branch has no baseline (or the commit sits on the target branch).
 - GitButler support relies on the `but` CLI being on the host `PATH`.
+- The GitButler workspace merge commit (`HEAD` in a workspace) is rejected with an error pointing at `but --json status`; a presented review must name a virtual-branch commit.
 - A sandboxed agent can write `.git/config`, so every `git` call pins `core.fsmonitor`, `core.hooksPath`, `core.pager` and `protocol.ext.allow` on the command line. `but` is not hardened this way.
 
 <a id="dev-note"></a>
@@ -151,6 +152,6 @@ The schema is static for the mount lifetime. Results extend the conversation wit
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-`pnpm run verify` runs Biome, typert generation and build, typecheck, unit and integration tests. `pnpm run ladle` serves component stories.
+`pnpm run verify` runs Biome, typert generation and build, typecheck, unit and integration tests.
 
 </details>

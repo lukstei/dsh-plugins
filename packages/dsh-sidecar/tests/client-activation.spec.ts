@@ -28,7 +28,6 @@ interface Registration {
 		label?: string;
 		inject?: (sessionId: string) => {
 			canOpenForeign: boolean;
-			optionsInTitleRow: boolean;
 			revealTurn: unknown;
 			dismissUserStep?: unknown;
 		};
@@ -110,23 +109,22 @@ test("registers both card surfaces and hides command records", async () => {
 		expect(actions).toBeDefined();
 		// Only the tabs workspace can open another session's window.
 		expect(actions?.canOpenForeign).toBe(name === "sessionTabs.panel.section");
-		// Only this panel's title row can carry the options button.
-		expect(actions?.optionsInTitleRow).toBe(
-			name === "sessionTabs.panel.section",
-		);
 		expect(typeof actions?.revealTurn).toBe("function");
 		// The card has no manual write anymore: dismissal was the only one.
 		expect(actions?.dismissUserStep).toBeUndefined();
 	}
 
-	// One control, drawn by the panel's section title row; the card below leaves it out.
-	const titleControl = registrations.find(
-		(entry) =>
-			entry.def.name === "sessionTabs.panel.section.actions" &&
-			entry.def.key === "sidecar",
-	);
-	expect(titleControl?.component).toBe(SidecarOptionsButton);
-	expect(injections).toContain("sessionTabs.panel.section.actions");
+	// One control, drawn at the end of each panel's Timeline title row.
+	for (const slot of [
+		"conversation.session.panel.section.actions",
+		"sessionTabs.panel.section.actions",
+	]) {
+		const titleControl = registrations.find(
+			(entry) => entry.def.name === slot && entry.def.key === "sidecar",
+		);
+		expect(titleControl?.component).toBe(SidecarOptionsButton);
+		expect(injections).toContain(slot);
+	}
 
 	expect(injections).toContain("conversation.chat.commandview");
 	const commands = registrations.filter(
@@ -149,7 +147,12 @@ test("registers both card surfaces and hides command records", async () => {
 		'[data-chat-flow-kind="command"]:has([data-sidecar-record])',
 	);
 	expect(SIDECAR_CSS).toContain("[data-done]");
-	expect(SIDECAR_CSS).toContain("[data-next-step]");
+	expect(SIDECAR_CSS).toContain('[data-next-step="required"]');
+	// Next-step rows use the panel's full-row hover instead of an inset body fill.
+	expect(SIDECAR_CSS).not.toMatch(
+		/\[data-next-step\][^{]*\[data-row-part="body"\][^{]*:hover/,
+	);
+	expect(SIDECAR_CSS).not.toContain("--dsw-alias-fill-hover");
 	expect(SIDECAR_CSS).toContain(".dsh-sidecar-failure");
 	// The card's own lines use the notice size, never the browser's 16px paragraph.
 	expect(SIDECAR_CSS).toMatch(

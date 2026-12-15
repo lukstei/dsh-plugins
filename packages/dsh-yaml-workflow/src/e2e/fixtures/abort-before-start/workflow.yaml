@@ -1,3 +1,0 @@
-name: Abort Before Start
-steps:
-  - print: "Will not run"

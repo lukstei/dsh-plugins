@@ -66,6 +66,20 @@ export function scopeDescription(scope: PresentedReviewScope): string {
 }
 
 /**
+ * Window title for a presented review: the repository, anchor branch, short SHA and subject.
+ * @param scope - anchored or bare commit review.
+ * @returns the one-line review header shown in the session window title bar.
+ */
+export function reviewWindowTitle(scope: PresentedReviewScope): string {
+	const commit = reviewCommit(scope);
+	const repository = workspaceTitleOf(scope.repository);
+	const name = repository === "" ? scope.repository : repository;
+	const location =
+		scope.kind === "branch" ? `${name} / ${branchLabel(scope.ref)}` : name;
+	return `${location} · ${shortSha(commit.sha)} · ${commit.subject}`;
+}
+
+/**
  * Turn-local accumulator for presentation calls; it publishes no view Node.
  * The tool persists the resolved scope on the successful `tool/result`, so a
  * resumed or replayed session rebuilds the same cards without host reads.

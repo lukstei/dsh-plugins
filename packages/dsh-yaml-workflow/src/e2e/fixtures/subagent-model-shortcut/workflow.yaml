@@ -1,7 +1,0 @@
-name: Model Shortcut Route
-steps:
-  - name: Audit Step
-    prompt: "Scan the repository for correctness risks."
-    subagent: "fast"
-    output: findings
-  - print: "Findings: {{outputs.findings}}"

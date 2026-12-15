@@ -341,6 +341,9 @@ export const SESSION_TABS_CSS = `
 
 .dsh-tabs-crumb-seg:has(.dsh-tabs-icon-btn) {
   gap: 4px;
+  /* The button's negative margin pulls its box into the gap; clipping the segment cut off its
+   * left edge (including the hover surface and part of the glyph). Let it paint in front. */
+  overflow: visible;
 }
 
 .dsh-tabs-crumbs {
@@ -375,12 +378,24 @@ export const SESSION_TABS_CSS = `
 
 .dsh-tabs-crumb-sep {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.35em;
+  height: 1em;
   color: var(--dsw-alias-label-caption);
-  /* The '/' paints from ascender to descender, so its ink centre sits ~0.075em below the
-   * line box's centre while the caps are centred on it. Lift the glyph onto the crumb line so
-   * the separator is not the only mark in the row that reads low. In em: the row inherits the
-   * content font size, and the ink offset scales with it. */
-  transform: translateY(-0.075em);
+}
+
+/* A drawn slash, not a '/' glyph: the ink centre is the box centre for every font, theme and OS.
+ * A glyph's ink sits below the line box's centre by a font-specific amount, so any fixed lift
+ * breaks as soon as the text font changes (for example to Google Sans Flex). */
+.dsh-tabs-crumb-sep::before {
+  content: "";
+  width: 1px;
+  height: 0.95em;
+  border-radius: 1px;
+  background: currentColor;
+  transform: rotate(18deg);
 }
 
 .dsh-tabs-crumb {

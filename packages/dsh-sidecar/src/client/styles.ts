@@ -24,18 +24,7 @@ export const SIDECAR_CSS = `
   font-weight: 500;
 }
 
-/* The card's one control. A panel that draws section title controls puts the button at
- * the end of the title row; otherwise it takes this row above the timeline, which costs
- * the card no line of text. */
-[data-sidecar-card] .dsh-sidecar-options-row {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  min-height: 24px;
-  padding: 0 6px;
-}
-
-/* Unscoped from the card: the panel's title row draws the same button outside the card.
+/* The section title row draws the button outside the card.
  * The 24px target matches the UI's controls; the glyph is smaller so it reads as chrome. */
 .dsh-sidecar-options-button {
   display: grid;
@@ -124,16 +113,8 @@ export const SIDECAR_CSS = `
 }
 
 /* Next steps sit under their own heading and are the card's only rows that write to the
- * reply box, so they get a hover fill. A required step keeps primary contrast in its
- * icon and text; an optional one stays secondary. */
-[data-sidecar-card] [data-session-panel-row][data-next-step] > [data-row-part="body"] {
-  border-radius: 4px;
-}
-
-[data-sidecar-card] [data-session-panel-row][data-next-step] > [data-row-part="body"]:hover,
-[data-sidecar-card] [data-session-panel-row][data-next-step] > [data-row-part="body"]:focus-visible {
-  background: var(--dsw-alias-fill-hover, rgba(127, 127, 127, 0.12));
-}
+ * reply box; the native panel row paints their whole-row hover fill. A required step
+ * keeps primary contrast in its icon and text; an optional one stays secondary. */
 
 [data-sidecar-card] [data-session-panel-row][data-next-step="required"] [data-row-part="icon"] {
   color: var(--dsw-alias-label-primary);
@@ -149,7 +130,7 @@ export const SIDECAR_CSS = `
   margin-left: auto;
   padding: 0 6px;
   border-radius: 999px;
-  background: var(--dsw-alias-fill-hover, rgba(127, 127, 127, 0.16));
+  background: var(--dsw-alias-markdown-tag);
   color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
@@ -192,15 +173,46 @@ export const SIDECAR_CSS = `
   outline-offset: 2px;
 }
 
+/* The answer passage a hovered next step was taken from, wrapped by quote-highlight.ts.
+ * The vertical padding bridges the leading so consecutive lines join into one region, and
+ * only the region's outer corners are rounded, which is why the corners are not part of
+ * this rule. The tint is opaque, pre-blended over the transcript surface: the line boxes
+ * overlap once they cover the leading, and a translucent tint would composite into seams. */
+[data-sidecar-source] {
+  background-color: color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 22%, var(--dsw-alias-bg-base, #fff));
+  padding-block: 6px;
+  box-decoration-break: slice;
+  -webkit-box-decoration-break: slice;
+}
+
+/* A code block's leading is tighter than the prose fill, so the fill shrinks with it: 3px
+ * bridges the code leading (19px on a 12px font, and with it the size setting) without
+ * painting over the neighbouring line's glyphs. */
+pre [data-sidecar-source] {
+  padding-block: 3px;
+}
+
+[data-sidecar-source-edge~="start"] {
+  border-start-start-radius: 6px;
+  border-end-start-radius: 6px;
+}
+
+[data-sidecar-source-edge~="end"] {
+  border-start-end-radius: 6px;
+  border-end-end-radius: 6px;
+}
+
 .dsh-sidecar-error {
   margin: 0 6px 6px 26px;
   color: var(--dsw-alias-label-primary);
   font: var(--dsw-font-xxs-12);
 }
 
+/* Failure notices share the freshness note's secondary ink: they are status lines, and
+ * a red or primary-ink notice would read louder than the card's own copy. */
 .dsh-sidecar-failure {
   margin: 6px 6px 2px;
-  color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxs-12);
 }
 
@@ -212,11 +224,12 @@ export const SIDECAR_CSS = `
 }
 
 /* A row whose text is the card's own copy: calmer and smaller than a written entry, so a
- * placeholder never reads as an outcome. */
+ * placeholder never reads as an outcome. The line stays at the row's 18px so the text
+ * centers on the row's icon; a 16px line sat about 2px high beside it. */
 [data-sidecar-card] [data-row-part="content"].dsh-sidecar-system {
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxs-12);
-  line-height: 16px;
+  line-height: 18px;
 }
 
 ${SESSION_ACTIVITY_CSS}

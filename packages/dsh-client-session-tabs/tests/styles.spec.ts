@@ -249,16 +249,26 @@ describe("registerSessionTabsStyles", () => {
 		expect(
 			ruleBody("\\.dsh-tabs-crumbs \\.dsh-tabs-icon-btn\\.dsh-pin"),
 		).toContain("margin-inline-start: -4px");
+		// the pulled-back box extends outside the segment, so the segment must not clip it
+		expect(
+			ruleBody("\\.dsh-tabs-crumb-seg:has\\(\\.dsh-tabs-icon-btn\\)"),
+		).toContain("overflow: visible");
 	});
 
-	it("centres the breadcrumb separator's ink on the crumb line", () => {
-		// A '/' paints from ascender to descender, so its ink sits below the line box's centre
-		// even though the box is flex-centred; the lift is the one documented offset in the row.
+	it("draws the breadcrumb separator centred without font metrics", () => {
+		// A '/' glyph's ink sits below the line box centre by a font-specific amount, so a fixed
+		// lift broke when the theme changed the text font. The drawn slash has no font dependency.
 		const sep = ruleBody("\\.dsh-tabs-crumb-sep");
-		expect(sep).toContain("transform: translateY(-0.075em)");
-		// em, not px: the separator inherits the content font size, so the ink offset scales
-		expect(sep).not.toMatch(/translateY\(-\d+px\)/);
+		expect(sep).toContain("display: inline-flex");
+		expect(sep).toContain("align-items: center");
+		expect(sep).toContain("justify-content: center");
+		expect(sep).not.toMatch(/translateY/);
 		expect(sep).not.toMatch(/(?:^|[;\s])top:/);
+		expect(sep).not.toContain("font-family");
+		const line = ruleBody("\\.dsh-tabs-crumb-sep::before");
+		expect(line).toContain('content: ""');
+		expect(line).toContain("transform: rotate(18deg)");
+		expect(line).toContain("background: currentColor");
 	});
 
 	it("puts both header rows' last control on one right edge", () => {

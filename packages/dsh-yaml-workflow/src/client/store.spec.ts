@@ -7,14 +7,18 @@ import assert from "node:assert/strict";
 import type { Context as ClientContext } from "@deepseek-ai/cordis";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { describe, it } from "vitest";
-import { WORKFLOW_EVENT_NAME, type WorkflowRun } from "../types.ts";
+import { RUN_RECORD_NAME, type RunRecord } from "../runner/records.ts";
+import type { RunEvent } from "../state/index.ts";
 import { resolveResumeCommand, sendResumeCommand } from "./actions.ts";
 import type { WorkflowClientContext } from "./context.ts";
+import type { ClientRun } from "./run.ts";
 import {
+	applyOptimisticEvent,
 	clearWorkflowState,
 	getWorkflowRunState,
 	getWorkflowState,
 	registerWorkflowChatNodes,
+	rollbackOptimisticEvent,
 	setWorkflowState,
 	subscribeWorkflowState,
 	workflowErrorDefinition,
@@ -22,6 +26,7 @@ import {
 	workflowStateDefinition,
 	workflowStepDefinition,
 } from "./store.ts";
+import { runState, TEST_OWNER } from "./test-support.ts";
 
 describe("Client Workflow Store", () => {
 	it("sets, gets, and clears workflow state", () => {
@@ -33,7 +38,7 @@ describe("Client Workflow Store", () => {
 			notified++;
 		});
 
-		const run1: WorkflowRun = {
+		const run1: ClientRun = {
 			workflow: {
 				args: {},
 				steps: [{ kind: "prompt", name: "Step 1", prompt: "step 1" }],
@@ -43,15 +48,15 @@ describe("Client Workflow Store", () => {
 				resolvedArgs: {},
 				runId: "run-1",
 			},
-			state: { stepIndex: 0, status: "running" },
+			state: runState({ step: 0, status: "running" }),
 		};
 		setWorkflowState(sessionId, run1, "run-1");
 		assert.equal(notified, 1);
 		assert.equal(getWorkflowState(sessionId)?.state.status, "running");
 		assert.equal(getWorkflowRunState("run-1")?.state.status, "running");
-		assert.equal(getWorkflowState(sessionId)?.state.stepIndex, 0);
+		assert.equal(getWorkflowState(sessionId)?.invocation.runId, "run-1");
 
-		const run2: WorkflowRun = {
+		const run2: ClientRun = {
 			workflow: {
 				args: {},
 				steps: [
@@ -68,7 +73,7 @@ describe("Client Workflow Store", () => {
 				resolvedArgs: {},
 				runId: "run-2",
 			},
-			state: { stepIndex: 0, status: "paused" },
+			state: runState({ step: 0, status: "paused" }),
 		};
 		setWorkflowState(sessionId, run2, "run-2");
 		assert.equal(notified, 2);
@@ -89,7 +94,7 @@ describe("Client Workflow Store", () => {
 		clearWorkflowState(sessionA);
 		clearWorkflowState(sessionB);
 
-		const runA: WorkflowRun = {
+		const runA: ClientRun = {
 			workflow: {
 				args: {},
 				steps: [
@@ -106,7 +111,7 @@ describe("Client Workflow Store", () => {
 				resolvedArgs: {},
 				runId: "run-a",
 			},
-			state: { stepIndex: 0, status: "paused" },
+			state: runState({ step: 0, status: "paused" }),
 		};
 		setWorkflowState(sessionA, runA, "run-a");
 
@@ -145,7 +150,7 @@ describe("Workflow Resume Actions", () => {
 			},
 		};
 
-		const run: WorkflowRun = {
+		const run: ClientRun = {
 			workflow: {
 				args: {},
 				steps: [
@@ -162,7 +167,7 @@ describe("Workflow Resume Actions", () => {
 				resolvedArgs: {},
 				runId: "run-resume",
 			},
-			state: { stepIndex: 0, status: "paused" },
+			state: runState({ step: 0, status: "paused" }),
 		};
 		setWorkflowState(sessionId, run, "run-resume");
 
@@ -215,7 +220,7 @@ describe("Workflow Resume Actions", () => {
 			},
 		};
 
-		const run: WorkflowRun = {
+		const run: ClientRun = {
 			workflow: {
 				args: {},
 				steps: [
@@ -232,7 +237,7 @@ describe("Workflow Resume Actions", () => {
 				resolvedArgs: {},
 				runId: "run-fail",
 			},
-			state: { stepIndex: 0, status: "paused" },
+			state: runState({ step: 0, status: "paused" }),
 		};
 		setWorkflowState(sessionId, run, "run-fail");
 
@@ -271,7 +276,7 @@ describe("Workflow Resume Actions", () => {
 			},
 		};
 
-		const run: WorkflowRun = {
+		const run: ClientRun = {
 			workflow: {
 				args: {},
 				steps: [
@@ -288,7 +293,7 @@ describe("Workflow Resume Actions", () => {
 				resolvedArgs: {},
 				runId: "run-unmatched",
 			},
-			state: { stepIndex: 0, status: "paused" },
+			state: runState({ step: 0, status: "paused" }),
 		};
 		setWorkflowState(sessionId, run, "run-unmatched");
 
@@ -326,48 +331,58 @@ describe("Workflow Chat Nodes Synchronization", () => {
 		const cleanup = registerWorkflowChatNodes(
 			mockCtx as unknown as ClientContext,
 		);
-		assert.equal(registeredDefs.length, 6);
+		assert.equal(registeredDefs.length, 5);
 		cleanup();
 	});
 
+	const SESSION = TEST_OWNER;
+	const RUN = "sync-test-run";
+	const wfRun = (record: RunRecord, seq: number) => ({
+		type: "command/run",
+		seq,
+		data: { name: RUN_RECORD_NAME, args: JSON.stringify(record) },
+	});
+	const defRecord: RunRecord = {
+		kind: "def",
+		def: {
+			runId: RUN,
+			owner: SESSION,
+			workflow: {
+				steps: [
+					{ kind: "prompt", name: "One", prompt: "step 1", gate: "Hold" },
+					{ kind: "prompt", name: "Two", prompt: "step 2" },
+				],
+				args: {},
+			},
+			invocation: {
+				targetPath: "build.yaml",
+				resolvedArgs: {},
+				runId: RUN,
+			},
+		},
+	};
+	const eventRecord = (event: RunEvent): RunRecord => ({
+		kind: "event",
+		event,
+	});
+	const env = { runId: RUN, owner: SESSION };
+
 	it("matches, starts, updates, and builds view nodes for wf/state", () => {
-		const sessionId = "sync-test-session" as SessionId;
-		const runId = "sync-test-run";
+		const sessionId = SESSION as SessionId;
 		clearWorkflowState(sessionId);
 
-		const workflowDoc = {
-			steps: [
-				{
-					kind: "prompt" as const,
-					prompt: "step 1",
-					gate: "Hold for input",
-				},
-			],
-		};
-		const invocation = {
-			targetPath: "build.yaml",
-			resolvedArgs: {},
-			runId,
-		};
-
-		const initEvent = {
-			type: "command/run",
-			seq: 1,
-			data: {
-				name: WORKFLOW_EVENT_NAME,
-				args: JSON.stringify({
-					action: "init",
-					sessionId,
-					runId,
-					workflow: workflowDoc,
-					invocation,
-				}),
-			},
-		};
-
-		assert.deepEqual(workflowStateDefinition.match(initEvent as never), {
-			id: runId,
+		const defEvent = wfRun(defRecord, 1);
+		const initEvent = wfRun(
+			eventRecord({ ...env, type: "init", stepCount: 2 }),
+			2,
+		);
+		assert.deepEqual(workflowStateDefinition.match(defEvent as never), {
+			id: RUN,
 			role: "start",
+		});
+		assert.deepEqual(workflowStateDefinition.match(initEvent as never), {
+			id: RUN,
+			role: "update",
 		});
 		assert.equal(
 			workflowStateDefinition.match({ type: "other" } as never),
@@ -376,69 +391,66 @@ describe("Workflow Chat Nodes Synchronization", () => {
 		assert.equal(
 			workflowStateDefinition.match({
 				type: "command/run",
-				data: {
-					name: WORKFLOW_EVENT_NAME,
-					args: JSON.stringify({
-						action: "init",
-						workflow: workflowDoc,
-						invocation,
-					}),
-				},
+				data: { name: RUN_RECORD_NAME, args: "{" },
 			} as never),
 			null,
 		);
 
+		// The definition alone has no run to show yet.
 		const startState = workflowStateDefinition.start(
-			{ id: runId } as never,
-			{ event: initEvent } as never,
+			{ id: RUN } as never,
+			{ event: defEvent } as never,
 			null as never,
 		);
-		assert.deepEqual(startState, {
-			workflow: workflowDoc,
-			invocation,
-			state: { stepIndex: 0, status: "running" },
-		});
-		assert.equal(getWorkflowState(sessionId)?.state.status, "running");
-		assert.equal(getWorkflowRunState(runId)?.state.status, "running");
-
-		const updateEvent = {
-			type: "command/run",
-			seq: 2,
-			data: {
-				name: WORKFLOW_EVENT_NAME,
-				args: JSON.stringify({
-					action: "state",
-					sessionId,
-					runId,
-					stepIndex: 1,
-					status: "paused" as const,
-				}),
-			},
-		};
-
-		assert.deepEqual(workflowStateDefinition.match(updateEvent as never), {
-			id: runId,
-			role: "update",
-		});
-
-		const updatedState = workflowStateDefinition.update(
-			{
-				id: runId,
+		assert.equal(startState.run, undefined);
+		assert.equal(getWorkflowState(sessionId), undefined);
+		assert.equal(
+			workflowStateDefinition.buildViewNode?.({
 				state: startState,
-				matches: [{ event: initEvent }, { event: updateEvent }],
-			} as never,
-			{ event: updateEvent } as never,
+			} as never),
+			null,
 		);
-		assert.equal(updatedState.state.status, "paused");
-		assert.equal(updatedState.state.stepIndex, 1);
+
+		const initialised = workflowStateDefinition.update(
+			{
+				id: RUN,
+				state: startState,
+				matches: [{ event: defEvent }, { event: initEvent }],
+			} as never,
+			{ event: initEvent } as never,
+		);
+		assert.equal(initialised.run?.state.status, "running");
+		assert.equal(getWorkflowState(sessionId)?.state.status, "running");
+		assert.equal(getWorkflowRunState(RUN)?.state.status, "running");
+
+		const pausedEvent = wfRun(
+			eventRecord({
+				...env,
+				type: "paused",
+				reason: { kind: "gate", resumeAt: 1 },
+			}),
+			3,
+		);
+		const updated = workflowStateDefinition.update(
+			{
+				id: RUN,
+				state: initialised,
+				matches: [
+					{ event: defEvent },
+					{ event: initEvent },
+					{ event: pausedEvent },
+				],
+			} as never,
+			{ event: pausedEvent } as never,
+		);
+		assert.equal(updated.run?.state.status, "paused");
 		assert.equal(getWorkflowState(sessionId)?.state.status, "paused");
-		assert.equal(getWorkflowRunState(runId)?.state.status, "paused");
 
 		const viewNode = workflowStateDefinition.buildViewNode?.({
 			key: "state-key",
-			id: runId,
+			id: RUN,
 			kind: "wf-state",
-			state: updatedState,
+			state: updated,
 			start: {
 				event: { seq: 1 },
 				location: { kind: "session" },
@@ -447,92 +459,110 @@ describe("Workflow Chat Nodes Synchronization", () => {
 		assert.deepEqual(viewNode, {
 			key: "state-key",
 			kind: "wf-state",
-			id: runId,
+			id: RUN,
 			target: "chat",
 			anchorSeq: 1,
 			location: { kind: "session" },
 			visibility: "visible",
 			groupTree: "process",
-			data: updatedState,
+			data: updated.run,
 		});
-
-		assert.equal(
-			workflowStateDefinition.buildViewNode?.({
-				state: undefined,
-			} as never),
-			null,
-		);
 
 		clearWorkflowState(sessionId);
 	});
 
-	it("matches runtime events where sessionId and runId are inside payload", () => {
-		const runtimeSessionId = "runtime-session-prod" as SessionId;
-		const runtimeRunId = "runtime-run-prod";
-		clearWorkflowState(runtimeSessionId);
+	it("ignores events of another owner when folding a run", () => {
+		const sessionId = SESSION as SessionId;
+		clearWorkflowState(sessionId);
+		const defEvent = wfRun(defRecord, 1);
+		const initEvent = wfRun(
+			eventRecord({ ...env, type: "init", stepCount: 2 }),
+			2,
+		);
+		const foreign = wfRun(
+			eventRecord({ runId: RUN, owner: "other", type: "aborted" }),
+			3,
+		);
+		const state = workflowStateDefinition.update(
+			{
+				id: RUN,
+				state: { run: undefined },
+				matches: [
+					{ event: defEvent },
+					{ event: initEvent },
+					{ event: foreign },
+				],
+			} as never,
+			{ event: foreign } as never,
+		);
+		assert.equal(state.run?.state.status, "running");
+		clearWorkflowState(sessionId);
+	});
 
-		const workflowDoc = {
-			steps: [{ kind: "prompt" as const, prompt: "step 1" }],
-		};
-		const invocation = {
-			targetPath: "impl",
-			resolvedArgs: { instructions: "touch success for test" },
-			runId: runtimeRunId,
-		};
-
-		const runtimeInitEvent = {
-			type: "command/run",
-			seq: 9,
-			data: {
-				name: WORKFLOW_EVENT_NAME,
-				args: JSON.stringify({
-					action: "init",
-					sessionId: runtimeSessionId,
-					runId: runtimeRunId,
-					workflow: workflowDoc,
-					invocation,
-				}),
+	it("shows an optimistic event until the log confirms or the dispatch rolls back", () => {
+		const sessionId = SESSION as SessionId;
+		clearWorkflowState(sessionId);
+		const paused: ClientRun = {
+			workflow: { steps: [], args: {} },
+			invocation: {
+				targetPath: "build.yaml",
+				resolvedArgs: {},
+				runId: RUN,
 			},
+			state: runState({ runId: RUN, status: "paused", step: 0 }),
 		};
+		setWorkflowState(sessionId, paused, RUN);
 
-		assert.deepEqual(workflowStateDefinition.match(runtimeInitEvent as never), {
-			id: runtimeRunId,
-			role: "start",
-		});
-
-		workflowStateDefinition.start(
-			{ id: runtimeRunId } as never,
-			{ event: runtimeInitEvent } as never,
-			null as never,
-		);
-
-		assert.equal(getWorkflowState(runtimeSessionId)?.state.status, "running");
-		assert.equal(getWorkflowRunState(runtimeRunId)?.state.status, "running");
+		applyOptimisticEvent(RUN, { ...env, type: "resumed" });
+		assert.equal(getWorkflowRunState(RUN)?.state.status, "running");
 		assert.equal(
-			getWorkflowState(runtimeSessionId)?.invocation.resolvedArgs.instructions,
-			"touch success for test",
+			getWorkflowRunState(RUN),
+			getWorkflowRunState(RUN),
+			"the view is stable between reads",
 		);
-		clearWorkflowState(runtimeSessionId);
+
+		rollbackOptimisticEvent(RUN);
+		assert.equal(getWorkflowRunState(RUN)?.state.status, "paused");
+
+		// An illegal hypothetical event leaves the view untouched.
+		applyOptimisticEvent(RUN, { ...env, type: "step-completed", step: 0 });
+		assert.equal(getWorkflowRunState(RUN)?.state.status, "paused");
+		rollbackOptimisticEvent(RUN);
+
+		// The log catches up: the confirmed state moves on and the stale hypothesis no longer applies.
+		applyOptimisticEvent(RUN, { ...env, type: "resumed" });
+		setWorkflowState(
+			sessionId,
+			{
+				...paused,
+				state: runState({ runId: RUN, status: "running", step: 1 }),
+			},
+			RUN,
+		);
+		assert.equal(getWorkflowRunState(RUN)?.state.status, "running");
+		setWorkflowState(sessionId, paused, RUN);
+		assert.equal(
+			getWorkflowRunState(RUN)?.state.status,
+			"paused",
+			"a later pause is not overridden by an old resume",
+		);
+		clearWorkflowState(sessionId);
 	});
 
 	it("matches, starts, and builds view nodes for wf/step", () => {
-		const stepSessionId = "test-step-session" as SessionId;
-		const stepRunId = "test-step-run";
-		const stepEvent = {
-			type: "command/run",
-			data: {
-				name: WORKFLOW_EVENT_NAME,
-				args: JSON.stringify({
-					action: "step",
+		const stepEvent = wfRun(
+			{
+				kind: "display",
+				display: {
+					kind: "step",
 					id: "step-1",
-					sessionId: stepSessionId,
-					runId: stepRunId,
-					stepIndex: 1,
+					runId: RUN,
+					step: 1,
 					label: "Test Step",
-					kind: "success",
-				}),
+				},
 			},
-		};
+			12,
+		);
 
 		assert.deepEqual(workflowStepDefinition.match(stepEvent as never), {
 			id: "step-1",
@@ -542,19 +572,17 @@ describe("Workflow Chat Nodes Synchronization", () => {
 			workflowStepDefinition.match({ type: "other" } as never),
 			null,
 		);
+		assert.equal(
+			workflowStepDefinition.match(wfRun(defRecord, 1) as never),
+			null,
+		);
 
 		const startState = workflowStepDefinition.start(
 			null as never,
 			{ event: stepEvent } as never,
 			null as never,
 		);
-		assert.deepEqual(startState, {
-			stepIndex: 1,
-			label: "Test Step",
-			kind: "success",
-			sessionId: stepSessionId,
-			runId: stepRunId,
-		});
+		assert.deepEqual(startState, { step: 1, label: "Test Step", runId: RUN });
 
 		const viewNode = workflowStepDefinition.buildViewNode?.({
 			key: "node-key",
@@ -580,21 +608,19 @@ describe("Workflow Chat Nodes Synchronization", () => {
 	});
 
 	it("matches, starts, and builds view nodes for wf/print", () => {
-		const printSessionId = "test-print-session" as SessionId;
-		const printRunId = "test-print-run";
-		const printEvent = {
-			type: "command/run",
-			data: {
-				name: WORKFLOW_EVENT_NAME,
-				args: JSON.stringify({
-					action: "print",
+		const printEvent = wfRun(
+			{
+				kind: "display",
+				display: {
+					kind: "print",
 					id: "print-1",
-					sessionId: printSessionId,
-					runId: printRunId,
+					runId: RUN,
+					step: 0,
 					text: "hello world",
-				}),
+				},
 			},
-		};
+			15,
+		);
 
 		assert.deepEqual(workflowPrintDefinition.match(printEvent as never), {
 			id: "print-1",
@@ -610,12 +636,7 @@ describe("Workflow Chat Nodes Synchronization", () => {
 			{ event: printEvent } as never,
 			null as never,
 		);
-		assert.deepEqual(startState, {
-			id: "print-1",
-			text: "hello world",
-			sessionId: printSessionId,
-			runId: printRunId,
-		});
+		assert.deepEqual(startState, { text: "hello world", runId: RUN });
 
 		const viewNode = workflowPrintDefinition.buildViewNode?.({
 			key: "node-key-print",

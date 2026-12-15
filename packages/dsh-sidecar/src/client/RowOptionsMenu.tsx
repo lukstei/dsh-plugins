@@ -1,9 +1,9 @@
 /**
- * Purpose: The Sidecar card's options button and the menu that shows or hides its timeline row kinds.
+ * Purpose: The Timeline options button and the menu that shows or hides its row kinds.
  * Contract:
  * - Inputs: which kinds show, read from the shared row preference.
  * - Outputs: one tiny button plus a menu with a row per kind, checked while that kind shows;
- *   the card draws it in its own row, or a panel draws it at the end of the section title.
+ *   the panel draws it at the end of the section title row.
  * - Errors: never throws; the menu owns dismissal and returns focus to the button.
  */
 import {
@@ -31,7 +31,7 @@ function kindOf(id: string): SidecarRowKind | undefined {
 }
 
 /**
- * Render the card's only control: a tiny options button whose menu switches row kinds.
+ * Render the title row's only control: a tiny options button whose menu switches row kinds.
  * The button owns the preference, so every placement of it stays in step with the card.
  * @returns the options button and its menu.
  */
@@ -81,18 +81,5 @@ export function SidecarOptionsButton() {
 				</button>
 			}
 		/>
-	);
-}
-
-/**
- * The card's own row for the options button, used where the panel does not draw section
- * title controls: the native Session panel hides them while the pointer is on the title row.
- * @returns the row holding the options button.
- */
-export function RowOptionsMenu() {
-	return (
-		<div className="dsh-sidecar-options-row">
-			<SidecarOptionsButton />
-		</div>
 	);
 }

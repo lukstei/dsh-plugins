@@ -46,6 +46,8 @@ Install `@lukstei/dsh-util` and import from the package `exports`:
 | `@lukstei/dsh-util/client/SessionActivityDot.tsx` | `SessionActivityDot`: the decorative activity dot for a lane or alert, painted by `SESSION_ACTIVITY_CSS` |
 | `@lukstei/dsh-util/client/styles.ts` | `installStyles(css, pluginId)`: attach a plugin stylesheet and return its removal; a no-op outside the browser. |
 | `@lukstei/dsh-util/folds` | `commandRuns(events, name)` (yields each named `command/run` with its raw and parsed args, skipping unreadable ones) and `skillInvoked(rawArgs, skillName)`. |
+| `@lukstei/dsh-util/approval-record` | `TOOL_APPROVALS_RECORD` (`session-tool-approvals`), the dependency-free record name a client bundle can import without the zod schemas. |
+| `@lukstei/dsh-util/approvals` | `TOOL_APPROVALS_RECORD` (`session-tool-approvals`), `toolApprovalStateSchema`/`ToolApprovalState`, `foldToolApproval(state, event)` (pairs `approval/asked` with `approval/decided(allowed-once)` and merges carried tools), `carriedApprovalsArgs(events, inheritedEventCount, fromSession)` (the handoff carry payload, skipping a fork prefix). `approved` holds every allowed-once grant, including per-call asks; consumers must apply their own rule (`ask-once` in the gate). |
 | `@lukstei/dsh-util/model-route` | `splitProviderModel(route)`: both halves of `"<provider>/<model>"`, or `undefined` when either is empty. ACP rejection and the failure mode stay at the call sites. |
 | `@lukstei/dsh-util/time` | `formatAge(timestamp, now?)`: "just now" under a minute, then "Nm ago", "Nh ago", "Nd ago", floored; `formatCompactAge` renders the same buckets as "now"/"Nm"/"Nh"/"Nd". The review card keeps its `Intl` form. |
 | `@lukstei/dsh-util/hack/plugin-record` | `appendPluginRecord(session, write)`: append a plugin record as the `command/run` + optional `command/done` pair, with the user source slot, the `<name>-<uuid>` default id and run-before-done ordering. Host-only; the record name, payload, id and done text stay at the call site. |
@@ -79,6 +81,8 @@ Used by (code imports): [`dsh-client-review-git`](../dsh-client-review-git/READM
 - [src/review.ts](src/review.ts): schemas and formatting helpers.
 - [src/paths.ts](src/paths.ts): lexical path resolution and containment (`~` expansion, `isPathWithin`).
 - [src/folds.ts](src/folds.ts): the named `command/run` scan and the `skill` call predicate.
+- [src/approval-record.ts](src/approval-record.ts): the client-safe `session-tool-approvals` record name.
+- [src/approvals.ts](src/approvals.ts): the shared once-per-tool approval fold and the `session-tool-approvals` handoff carry payload.
 - [src/json.ts](src/json.ts): persisted-JSON parsing and the record guards.
 - [src/model-route.ts](src/model-route.ts): the `provider/model` split.
 - [src/time.ts](src/time.ts): the coarse age phrase the plugin surfaces share.

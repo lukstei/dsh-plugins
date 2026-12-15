@@ -1,5 +1,42 @@
 # Changelog
 
+## v0.3.0-rc.1.1 - 2026-12-15
+
+- **General**
+  - Breaking: `@lukstei/dsh-yaml-workflow` stores runs in a new format, see its entry below.
+  - Packages no longer ship a `ladle` script; the stories are not part of the published packages.
+- **@lukstei/dsh-yaml-workflow**
+  - Breaking: only one workflow can be active per session. `/wf` is rejected with an error while a workflow is running or paused, so resume or discard it first. The queue of pending requests is gone, and a request no longer returns "Workflow queued".
+  - Breaking: a discarded (aborted) run is final. `/wf-resume` rejects it with "Workflow was discarded and cannot be resumed", and old runs that were stored as aborted with an error no longer offer **Retry**.
+  - Breaking: runs are recorded in a new session format. A workflow that was running or paused in a session started with an earlier version is not picked up.
+  - Long print output starts collapsed to about five lines. Click the output or **Show more** to expand it and **Show less** to collapse it again.
+  - Retrying a failed or interrupted step keeps the string and list outputs it had already recorded; file outputs are checked on disk again.
+  - The shipped `bullshit` example reads the parent session with tools that work without the search index and answers in a shorter report. The `review` example is rewritten.
+- **@lukstei/dsh-session-handoff**
+  - A handoff now carries over the tools you approved once in the source session, so the new session does not ask for them again. Forks and subagents still ask. The record is hidden in the chat.
+  - The new session is told to treat the whole handoff chain as one session.
+  - The client now also needs `@deepseek-ai/dsh-client-ui-chat`.
+  - The ↑ parent button always sits first in front of the session title, ahead of the Kanban links.
+- **@lukstei/dsh-client-kanban**
+  - The link icon moved from after the session title to before it, right after the handoff ↑ parent button.
+  - Fixes saving the board status of sessions that were never opened.
+- **@lukstei/dsh-client-review-git**
+  - The review window shows the repository, branch, short hash and subject in its title bar instead of a header row inside the pane.
+  - `git_review_present` rejects the GitButler workspace merge commit (`HEAD` in a workspace) with an error that points at the commit SHA from `but --json status`, instead of presenting it.
+- **@lukstei/dsh-client-session-tabs**
+  - The breadcrumb slash between workspace, parent and title is drawn instead of using a text glyph, so it sits centred in any font.
+  - The pulled-back breadcrumb button is no longer clipped on its left edge.
+  - The background-jobs pill and menu list a live job only after it has run for half a second; settled jobs appear at once. Short commands no longer show up in an open menu.
+- **@lukstei/dsh-sidecar**
+  - Hover or keyboard-focus a row under **Next steps** to highlight the passage of the agent's answer it was taken from in the transcript. Nothing scrolls, and the highlight clears when the pointer or focus leaves.
+  - Next steps now quote the passage that carries the step's detail, and each optional decision becomes its own optional step.
+  - **Show earlier** now also holds earlier goals and resolved problems; the separate **Past goals** and **N resolved problems** toggles are gone.
+  - The Timeline options button sits in the title row of the native Session panel too. When two or more reorderable sections are shown, DSH can hide it while the title row is hovered.
+- **@lukstei/dsh-log**
+  - File outputs rotate by size: `maxSize` (default 10 MiB, `0` turns it off) and `maxFiles` (default 5 backups, kept as `<file>.1` to `<file>.5`).
+- **@lukstei/dsh-util**
+  - New `approvals` and `approval-record` exports for the once-per-tool approval record that handoff carries over.
+
 ## v0.2.3-alpha.4.2 - 2026-12-13
 
 - **General**

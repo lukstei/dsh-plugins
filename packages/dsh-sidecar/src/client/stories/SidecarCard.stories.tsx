@@ -141,7 +141,7 @@ function fullCard(overrides: Partial<CardView> = {}): CardView {
 		current: {
 			turn: 9,
 			instruction: {
-				text: "Commits go into the timeline, resolved problems to the top, and a click opens the review.",
+				text: "Commits go into the timeline, resolved problems fold under Show earlier, and a click opens the review.",
 			},
 			outcome: {
 				text: "Reordered the card and swapped the commit and agent icons.",
@@ -150,13 +150,14 @@ function fullCard(overrides: Partial<CardView> = {}): CardView {
 				{
 					kind: "required",
 					text: "Pick the next-step quote limit",
-					quote: "Should we limit each next-step quote to 250 characters?",
+					quote:
+						"Each next-step quote is capped at 400 characters; the prompt asks for under 200.",
 				},
 				{
 					kind: "optional",
 					text: "Verify in Ladle stories",
 					quote:
-						"You can also open the Ladle stories to inspect the icon legend.",
+						"Run pnpm run ladle in packages/dsh-sidecar to inspect the icon legend.",
 				},
 			],
 		},

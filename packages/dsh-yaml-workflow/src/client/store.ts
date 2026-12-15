@@ -9,60 +9,103 @@ import type { SessionEventLike } from "@deepseek-ai/dsh-api-session-controller/c
 import type { ChatNode } from "@deepseek-ai/dsh-client-ui-chat/client";
 import type { ConversationNodeDefinition } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import { SessionId } from "@deepseek-ai/dsh-session/types";
-import { isRecord, parseJson } from "@lukstei/dsh-util/json";
 import { useSyncExternalStore } from "react";
-import { foldWorkflowState, WORKFLOW_EVENT_NAME } from "../fold.ts";
-import type { WorkflowPayload, WorkflowRun } from "../types.ts";
+import type { DisplayRecord } from "../runner/ports.ts";
+import {
+	parseRunRecord,
+	RUN_RECORD_NAME,
+	type RunRecord,
+} from "../runner/records.ts";
+import { type RunEvent, type RunState, reduce } from "../state/index.ts";
+import { type ClientRun, projectRun } from "./run.ts";
 import type { WorkflowPrintChatData } from "./WorkflowPrintStep.tsx";
 import type { WorkflowStepChatData } from "./WorkflowStepRow.tsx";
 
-const workflowRuns = new Map<string, WorkflowRun>();
+/** A hypothetical event shown before the log confirms it, tied to the run position it was applied to. */
+interface Pending {
+	readonly event: RunEvent;
+	readonly base: RunState;
+}
+
+interface Entry {
+	readonly confirmed: ClientRun;
+	readonly pending: Pending | undefined;
+	/** What the UI reads: `confirmed` with `pending` reduced onto it while it still applies. */
+	readonly view: ClientRun;
+}
+
+const entries = new Map<string, Entry>();
 const activeSessionRuns = new Map<SessionId, string>();
 const activeSessionSeq = new Map<SessionId, number>();
 const listeners = new Set<() => void>();
+
+const positionOf = (state: RunState): number | undefined =>
+	state.status === "completed" ? undefined : state.step;
+
+/** A hypothetical event only applies while the run is still where it was when the event was applied. */
+const appliesTo = (pending: Pending, state: RunState): boolean =>
+	pending.base.status === state.status &&
+	positionOf(pending.base) === positionOf(state);
+
+/** Re-folding is the rollback: the view is always `confirmed`, plus `pending` only while it still reduces cleanly. */
+function viewOf(confirmed: ClientRun, pending: Pending | undefined): ClientRun {
+	if (pending === undefined || !appliesTo(pending, confirmed.state))
+		return confirmed;
+	const next = reduce(confirmed.state, pending.event);
+	return next.ok ? { ...confirmed, state: next.state } : confirmed;
+}
+
+function notify(): void {
+	for (const listener of listeners) listener();
+}
 
 /**
  * Purpose: Retrieves the cached workflow run for a given run ID.
  * Contract:
  * - Inputs: runId string.
- * - Outputs: WorkflowRun if present in store, or undefined.
+ * - Outputs: ClientRun (with any optimistic event applied) if present in store, or undefined.
  * - Throws: None.
  */
-export function getWorkflowRunState(runId: string): WorkflowRun | undefined {
-	return workflowRuns.get(runId);
+export function getWorkflowRunState(runId: string): ClientRun | undefined {
+	return entries.get(runId)?.view;
 }
 
 /**
  * Purpose: Retrieves the cached active workflow run for a given session.
  * Contract:
  * - Inputs: non-null sessionId of type SessionId.
- * - Outputs: WorkflowRun if present in store, or undefined.
+ * - Outputs: ClientRun if present in store, or undefined.
  * - Throws: None.
  */
-export function getWorkflowState(
-	sessionId: SessionId,
-): WorkflowRun | undefined {
+export function getWorkflowState(sessionId: SessionId): ClientRun | undefined {
 	const activeRunId = activeSessionRuns.get(sessionId);
-	if (activeRunId) {
-		return workflowRuns.get(activeRunId);
-	}
-	return undefined;
+	return activeRunId === undefined
+		? undefined
+		: getWorkflowRunState(activeRunId);
 }
 
 /**
- * Purpose: Updates or sets workflow run for a session and runId, notifying subscribers.
+ * Purpose: Stores the run folded from the log for a session and runId, notifying subscribers.
  * Contract:
- * - Inputs: non-null sessionId of type SessionId, WorkflowRun object, runId string, optional seq.
- * - Outputs: void.
+ * - Inputs: non-null sessionId of type SessionId, the folded ClientRun, runId string, optional seq.
+ * - Outputs: void. A pending optimistic event stays only while it still applies to the new state.
  * - Throws: None.
  */
 export function setWorkflowState(
 	sessionId: SessionId,
-	run: WorkflowRun,
+	run: ClientRun,
 	runId: string,
 	seq?: number,
 ): void {
-	workflowRuns.set(runId, run);
+	const held = entries.get(runId)?.pending;
+	// A hypothesis the log has moved past is dropped for good, so it cannot return when the run reaches that position again.
+	const pending =
+		held !== undefined && appliesTo(held, run.state) ? held : undefined;
+	entries.set(runId, {
+		confirmed: run,
+		pending,
+		view: viewOf(run, pending),
+	});
 
 	const lastSeq = activeSessionSeq.get(sessionId);
 	if (seq === undefined || lastSeq === undefined || seq >= lastSeq) {
@@ -71,24 +114,41 @@ export function setWorkflowState(
 			activeSessionSeq.set(sessionId, seq);
 		}
 	}
-
-	for (const listener of listeners) {
-		listener();
-	}
+	notify();
 }
 
 /**
- * Purpose: Updates or sets cached workflow run without modifying active session run, notifying subscribers.
+ * Purpose: Shows a hypothetical event on a run before the log confirms it.
  * Contract:
- * - Inputs: runId string, WorkflowRun object.
- * - Outputs: void.
+ * - Inputs: runId and the event the host is expected to log.
+ * - Outputs: void; ignored when the run is unknown or the event is illegal in its current state.
  * - Throws: None.
  */
-export function setWorkflowRunState(runId: string, run: WorkflowRun): void {
-	workflowRuns.set(runId, run);
-	for (const listener of listeners) {
-		listener();
-	}
+export function applyOptimisticEvent(runId: string, event: RunEvent): void {
+	const entry = entries.get(runId);
+	if (entry === undefined) return;
+	const pending: Pending = { event, base: entry.confirmed.state };
+	entries.set(runId, {
+		confirmed: entry.confirmed,
+		pending,
+		view: viewOf(entry.confirmed, pending),
+	});
+	notify();
+}
+
+/**
+ * Purpose: Drops the hypothetical event of a run, so the view is the logged state again.
+ * Contract: Inputs: runId. Outputs: void. Throws: None.
+ */
+export function rollbackOptimisticEvent(runId: string): void {
+	const entry = entries.get(runId);
+	if (entry === undefined) return;
+	entries.set(runId, {
+		confirmed: entry.confirmed,
+		pending: undefined,
+		view: entry.confirmed,
+	});
+	notify();
 }
 
 /**
@@ -101,13 +161,11 @@ export function setWorkflowRunState(runId: string, run: WorkflowRun): void {
 export function clearWorkflowState(sessionId: SessionId): void {
 	const activeRunId = activeSessionRuns.get(sessionId);
 	if (activeRunId) {
-		workflowRuns.delete(activeRunId);
+		entries.delete(activeRunId);
 		activeSessionRuns.delete(sessionId);
 	}
 	activeSessionSeq.delete(sessionId);
-	for (const listener of listeners) {
-		listener();
-	}
+	notify();
 }
 
 /**
@@ -128,10 +186,10 @@ export function subscribeWorkflowState(listener: () => void): () => void {
  * Purpose: React hook subscribing to reactive workflow run for a specific run ID.
  * Contract:
  * - Inputs: runId string.
- * - Outputs: WorkflowRun or undefined.
+ * - Outputs: ClientRun or undefined.
  * - Throws: None.
  */
-export function useWorkflowRunState(runId: string): WorkflowRun | undefined {
+export function useWorkflowRunState(runId: string): ClientRun | undefined {
 	return useSyncExternalStore(
 		subscribeWorkflowState,
 		() => getWorkflowRunState(runId),
@@ -143,12 +201,10 @@ export function useWorkflowRunState(runId: string): WorkflowRun | undefined {
  * Purpose: React hook subscribing to reactive workflow run for a given session.
  * Contract:
  * - Inputs: non-null sessionId of type SessionId.
- * - Outputs: WorkflowRun or undefined.
+ * - Outputs: ClientRun or undefined.
  * - Throws: None.
  */
-export function useWorkflowState(
-	sessionId: SessionId,
-): WorkflowRun | undefined {
+export function useWorkflowState(sessionId: SessionId): ClientRun | undefined {
 	return useSyncExternalStore(
 		subscribeWorkflowState,
 		() => getWorkflowState(sessionId),
@@ -156,60 +212,62 @@ export function useWorkflowState(
 	);
 }
 
-export const workflowStateDefinition: ConversationNodeDefinition<WorkflowRun> =
+/** The `wf-run` record a conversation event carries, or undefined for any other event. */
+function runRecordOf(event: SessionEventLike): RunRecord | undefined {
+	if (event.type !== "command/run" || event.data.name !== RUN_RECORD_NAME)
+		return undefined;
+	const { args } = event.data;
+	return typeof args === "string" ? parseRunRecord(args) : undefined;
+}
+
+/** What the wf-state node keeps: the folded run, absent until the definition and `init` have both arrived. */
+interface RunNodeState {
+	readonly run: ClientRun | undefined;
+}
+
+function projectMatches(
+	matches: readonly { readonly event: SessionEventLike }[],
+): ClientRun | undefined {
+	const records: RunRecord[] = [];
+	for (const { event } of matches) {
+		const record = runRecordOf(event);
+		if (record !== undefined) records.push(record);
+	}
+	return projectRun(records);
+}
+
+function syncStore(
+	matches: readonly { readonly event: SessionEventLike }[],
+	runId: string,
+	seq: number,
+): RunNodeState {
+	const run = projectMatches(matches);
+	if (run !== undefined)
+		setWorkflowState(SessionId(run.state.owner), run, runId, seq);
+	return { run };
+}
+
+export const workflowStateDefinition: ConversationNodeDefinition<RunNodeState> =
 	{
 		kind: "wf-state",
 		target: "chat",
 		match(event) {
-			if (event.type === "command/run") {
-				const data = event.data as
-					| { readonly name?: string; readonly args?: string }
-					| undefined;
-				if (
-					data?.name === WORKFLOW_EVENT_NAME &&
-					typeof data.args === "string"
-				) {
-					const payload = parseJson(data.args) as WorkflowPayload | undefined;
-					if (payload === undefined) return null;
-					if (payload.action === "init" && typeof payload.runId === "string") {
-						return { id: payload.runId, role: "start" };
-					}
-					if (
-						(payload.action === "state" || payload.action === "output") &&
-						typeof payload.runId === "string"
-					) {
-						return { id: payload.runId, role: "update" };
-					}
-				}
-			}
+			const record = runRecordOf(event);
+			if (record === undefined) return null;
+			if (record.kind === "def") return { id: record.def.runId, role: "start" };
+			if (record.kind === "event")
+				return { id: record.event.runId, role: "update" };
 			return null;
 		},
 		start(context, match) {
-			const run = foldWorkflowState([match.event], context.id);
-			if (!run) {
-				// type-safe: match guarantees event is a valid init event folding into WorkflowRun
-				throw new Error(
-					`Failed to fold workflow state for event ${match.event.seq}`,
-				);
-			}
-			const data = match.event.data as { readonly args: string };
-			const payload = parseJson(data.args) as WorkflowPayload;
-			setWorkflowState(payload.sessionId, run, context.id, match.event.seq);
-			return run;
+			return syncStore([match], context.id, match.event.seq);
 		},
 		update(context, match) {
-			const events = context.matches.map((m) => m.event);
-			const run = foldWorkflowState(events, context.id);
-			if (run) {
-				const data = match.event.data as { readonly args: string };
-				const payload = parseJson(data.args) as WorkflowPayload;
-				setWorkflowState(payload.sessionId, run, context.id, match.event.seq);
-				return run;
-			}
-			return context.state;
+			return syncStore(context.matches, context.id, match.event.seq);
 		},
 		buildViewNode(context) {
-			if (!context.state) return null;
+			const run = context.state?.run;
+			if (run === undefined) return null;
 			const startMatch = context.start;
 			return {
 				key: context.key,
@@ -220,83 +278,69 @@ export const workflowStateDefinition: ConversationNodeDefinition<WorkflowRun> =
 				location: startMatch ? startMatch.location : { kind: "unresolved" },
 				visibility: "visible",
 				groupTree: "process",
-				data: context.state,
+				data: run,
 			};
 		},
 	};
+
+/** The display record of one kind a conversation event carries. */
+function displayOf<K extends "step" | "print">(
+	event: SessionEventLike,
+	kind: K,
+): Extract<DisplayRecord, { kind: K }> | undefined {
+	const record = runRecordOf(event);
+	if (record === undefined || record.kind !== "display") return undefined;
+	return record.display.kind === kind
+		? (record.display as Extract<DisplayRecord, { kind: K }>)
+		: undefined;
+}
+
+function displayNode<K extends "wf-step" | "wf-print">(
+	kind: K,
+	context: {
+		readonly key: string;
+		readonly id: string;
+		readonly start?: {
+			readonly event: { readonly seq: number };
+			readonly location: ChatNode<K>["location"];
+		};
+	},
+	data: ChatNode<K>["data"],
+): ChatNode<K> {
+	const startMatch = context.start;
+	return {
+		key: context.key,
+		kind,
+		id: context.id,
+		target: "chat",
+		anchorSeq: startMatch ? startMatch.event.seq : 0,
+		location: startMatch ? startMatch.location : { kind: "unresolved" },
+		visibility: "visible",
+		groupTree: "process",
+		data,
+	} as ChatNode<K>;
+}
 
 export const workflowStepDefinition: ConversationNodeDefinition<WorkflowStepChatData> =
 	{
 		kind: "wf-step",
 		target: "chat",
 		match(event) {
-			if (event.type === "command/run") {
-				const data = event.data as
-					| { readonly name?: string; readonly args?: string }
-					| undefined;
-				if (
-					data?.name === WORKFLOW_EVENT_NAME &&
-					typeof data.args === "string"
-				) {
-					const payload = parseJson(data.args) as WorkflowPayload | undefined;
-					if (payload === undefined) return null;
-					if (payload.action === "step" && typeof payload.runId === "string") {
-						return { id: payload.id, role: "start" };
-					}
-				}
-			}
-			return null;
+			const display = displayOf(event, "step");
+			return display === undefined ? null : { id: display.id, role: "start" };
 		},
 		start(_context, match) {
-			const data = match.event.data as {
-				readonly args: string;
-			};
-			const payload = parseJson(data.args) as Extract<
-				WorkflowPayload,
-				{ action: "step" }
-			>;
-			return {
-				stepIndex: payload.stepIndex,
-				label: payload.label,
-				kind: payload.kind,
-				sessionId: payload.sessionId,
-				runId: payload.runId,
-			};
+			const display = displayOf(match.event, "step");
+			if (display === undefined)
+				throw new Error("wf-step requires a step display record to start");
+			return { runId: display.runId, step: display.step, label: display.label };
 		},
-		update(context, match) {
-			const data = match.event.data as {
-				readonly args?: string;
-			};
-			if (data?.args && typeof data.args === "string") {
-				const payload = parseJson(data.args) as
-					| Extract<WorkflowPayload, { action: "step" }>
-					| undefined;
-				if (payload !== undefined) {
-					return {
-						stepIndex: payload.stepIndex,
-						label: payload.label,
-						kind: payload.kind,
-						sessionId: payload.sessionId,
-						runId: payload.runId,
-					};
-				}
-			}
+		update(context) {
 			return context.state;
 		},
 		buildViewNode(context) {
 			if (context.state === undefined) return null;
-			const startMatch = context.start;
-			return {
-				key: context.key,
-				kind: "wf-step",
-				id: context.id,
-				target: "chat",
-				anchorSeq: startMatch ? startMatch.event.seq : 0,
-				location: startMatch ? startMatch.location : { kind: "unresolved" },
-				visibility: "visible",
-				groupTree: "process",
-				data: context.state,
-			};
+			return displayNode("wf-step", context, context.state);
 		},
 	};
 
@@ -305,53 +349,21 @@ export const workflowPrintDefinition: ConversationNodeDefinition<WorkflowPrintCh
 		kind: "wf-print",
 		target: "chat",
 		match(event) {
-			if (event.type === "command/run") {
-				const data = event.data as
-					| { readonly name?: string; readonly args?: string }
-					| undefined;
-				if (
-					data?.name === WORKFLOW_EVENT_NAME &&
-					typeof data.args === "string"
-				) {
-					const payload = parseJson(data.args) as WorkflowPayload | undefined;
-					if (payload === undefined) return null;
-					if (payload.action === "print" && typeof payload.runId === "string") {
-						return { id: payload.id, role: "start" };
-					}
-				}
-			}
-			return null;
+			const display = displayOf(event, "print");
+			return display === undefined ? null : { id: display.id, role: "start" };
 		},
 		start(_context, match) {
-			const data = match.event.data as { readonly args: string };
-			const payload = parseJson(data.args) as Extract<
-				WorkflowPayload,
-				{ action: "print" }
-			>;
-			return {
-				id: payload.id,
-				text: payload.text,
-				runId: payload.runId,
-				sessionId: payload.sessionId,
-			};
+			const display = displayOf(match.event, "print");
+			if (display === undefined)
+				throw new Error("wf-print requires a print display record to start");
+			return { runId: display.runId, text: display.text };
 		},
 		update(context) {
 			return context.state;
 		},
 		buildViewNode(context) {
 			if (context.state === undefined) return null;
-			const startMatch = context.start;
-			return {
-				key: context.key,
-				kind: "wf-print",
-				id: context.id,
-				target: "chat",
-				anchorSeq: startMatch ? startMatch.event.seq : 0,
-				location: startMatch ? startMatch.location : { kind: "unresolved" },
-				visibility: "visible",
-				groupTree: "process",
-				data: context.state,
-			};
+			return displayNode("wf-print", context, context.state);
 		},
 	};
 
@@ -448,100 +460,6 @@ export const workflowErrorDefinition: ConversationNodeDefinition<WorkflowErrorSt
 		},
 	};
 
-function workflowRequestEvent(event: SessionEventLike):
-	| {
-			readonly kind: "request";
-			readonly runId: string;
-			readonly rawInput: string;
-			readonly sessionId: SessionId;
-	  }
-	| { readonly kind: "settled"; readonly runId: string }
-	| undefined {
-	if (event.type === "command/done" && event.data.kind === "error") {
-		return { kind: "settled", runId: event.data.commandId };
-	}
-	if (
-		event.type !== "command/run" ||
-		event.data.name !== WORKFLOW_EVENT_NAME ||
-		event.data.args === undefined
-	)
-		return undefined;
-	const payload = parseJson(event.data.args);
-	if (
-		!isRecord(payload) ||
-		!("action" in payload) ||
-		!("runId" in payload) ||
-		typeof payload.runId !== "string"
-	)
-		return undefined;
-	if (payload.action === "init" || payload.action === "request-failed") {
-		return { kind: "settled", runId: payload.runId };
-	}
-	if (
-		payload.action !== "request" ||
-		!("rawInput" in payload) ||
-		typeof payload.rawInput !== "string" ||
-		!("sessionId" in payload) ||
-		typeof payload.sessionId !== "string"
-	)
-		return undefined;
-	return {
-		kind: "request",
-		runId: payload.runId,
-		rawInput: payload.rawInput,
-		sessionId: SessionId(payload.sessionId),
-	};
-}
-
-const workflowRequestDefinition: ConversationNodeDefinition<{
-	readonly output: WorkflowPrintChatData;
-	readonly status: "queued" | "settled";
-}> = {
-	kind: "wf-request",
-	target: "chat",
-	match(event) {
-		const request = workflowRequestEvent(event);
-		if (request === undefined) return null;
-		return {
-			id: request.runId,
-			role: request.kind === "request" ? "start" : "update",
-		};
-	},
-	start(_context, { event }) {
-		const request = workflowRequestEvent(event);
-		if (request === undefined || request.kind !== "request")
-			throw new Error("wf-request requires a request event to start");
-		return {
-			status: "queued",
-			output: {
-				text: `Workflow queued:\n\n    /wf ${request.rawInput.trim().replaceAll("\n", "\n    ")}`,
-				runId: request.runId,
-				sessionId: request.sessionId,
-			},
-		};
-	},
-	update(context, match) {
-		return match.role === "start"
-			? context.state
-			: { ...context.state, status: "settled" };
-	},
-	buildViewNode(context) {
-		if (context.state === undefined) return null;
-		const first = context.matches[0];
-		return {
-			key: context.key,
-			kind: "wf-print",
-			id: context.id,
-			target: "chat",
-			anchorSeq: first.event.seq,
-			location: first.location,
-			visibility: context.state.status === "queued" ? "visible" : "hidden",
-			groupTree: "process",
-			data: context.state.output,
-		} satisfies ChatNode<"wf-print">;
-	},
-};
-
 const workflowListDefinition: ConversationNodeDefinition<
 	ChatNode<"wf-list">["data"]
 > = {
@@ -593,16 +511,13 @@ const workflowListDefinition: ConversationNodeDefinition<
 };
 
 /**
- * Purpose: Registers workflow request, state, step, print, error, and list conversation nodes on Cordis uiConversation service.
+ * Purpose: Registers workflow state, step, print, error, and list conversation nodes on Cordis uiConversation service.
  * Contract:
  * - Inputs: ClientContext with uiConversation service.
  * - Outputs: Cleanup unregister function.
  * - Throws: None.
  */
 export function registerWorkflowChatNodes(ctx: ClientContext): () => void {
-	const unregisterRequest = ctx.uiConversation.events.register(
-		workflowRequestDefinition,
-	);
 	const unregisterState = ctx.uiConversation.events.register(
 		workflowStateDefinition,
 	);
@@ -619,7 +534,6 @@ export function registerWorkflowChatNodes(ctx: ClientContext): () => void {
 		workflowListDefinition,
 	);
 	return () => {
-		unregisterRequest();
 		unregisterState();
 		unregisterStep();
 		unregisterPrint();

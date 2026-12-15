@@ -253,7 +253,48 @@ export const WORKFLOW_CARD_CSS = `
   line-height: 1.5;
   color: var(--dsw-alias-label-primary, inherit);
   min-width: 0;
+}
+
+.dsh-wf-print-content {
+  min-width: 0;
   overflow-x: auto;
+}
+
+/* Five 18px lines of the 12px/1.5 text: 5 * 1.5em = 7.5em. */
+.dsh-wf-print-step[data-expanded="false"] .dsh-wf-print-content {
+  max-height: 7.5em;
+  overflow: hidden;
+}
+
+.dsh-wf-print-step[data-collapsible="true"][data-expanded="false"] {
+  cursor: pointer;
+}
+
+.dsh-wf-print-toggle {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-state-business-primary, #3b82f6);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+
+@media (hover: hover) {
+  .dsh-wf-print-toggle:hover {
+    text-decoration: underline;
+  }
+}
+
+.dsh-wf-print-toggle:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 1px;
 }
 
 .dsh-wf-resume-btn {

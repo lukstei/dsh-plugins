@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { Context } from "@deepseek-ai/cordis";
+import { MemorySessionDataService } from "@deepseek-ai/dsh-agent-loop-testkit";
 import type {
 	CommandDefinition,
 	CommandExecution,
@@ -18,7 +19,7 @@ import { apply, Config, type KanbanState } from "../src/index.ts";
 
 const link = { label: "Issue", url: "https://jira.example/ABC-1", priority: 0 };
 
-function createSession(id: string) {
+function createSession(id: string, sessionData: Context["sessionData"]) {
 	const sessionId = SessionId(id);
 	return Session.fromData(
 		new ArraySessionData(
@@ -29,6 +30,7 @@ function createSession(id: string) {
 				undefined,
 				"snapshot",
 			),
+			sessionData,
 		),
 		{ mode: "create" },
 	);
@@ -36,10 +38,11 @@ function createSession(id: string) {
 
 async function setup(config = Config({})) {
 	const ctx = new Context();
+	await ctx.plugin(MemorySessionDataService);
 	let tool: ToolDefinition | undefined;
 	let command: CommandDefinition | undefined;
 	let projection: ProjectionDefinition<"kanban", KanbanState> | undefined;
-	const session = createSession("s-links");
+	const session = createSession("s-links", ctx.sessionData);
 	const execute = vi.fn(
 		async (
 			agent: NonNullable<ToolRunContext["agent"]>,
@@ -101,7 +104,7 @@ async function setup(config = Config({})) {
 		agent: { session },
 		signal: new AbortController().signal,
 	} as unknown as ToolRunContext;
-	return { tool, command, projection, session, exec, execute };
+	return { ctx, tool, command, projection, session, exec, execute };
 }
 
 test("persists explicit Review placement through checkpoints and wire views", async () => {
@@ -138,7 +141,7 @@ test("persists explicit Review placement through checkpoints and wire views", as
 });
 
 test("registers a current-session tool and replays its canonical command events", async () => {
-	const { tool, projection, session, exec, execute } = await setup();
+	const { ctx, tool, projection, session, exec, execute } = await setup();
 	expect(tool.name).toBe("kanban_add_link");
 	expect(tool.parameters.properties).toEqual({
 		label: expect.anything(),
@@ -175,7 +178,7 @@ test("registers a current-session tool and replays its canonical command events"
 		createdAt: session.header.createdAt,
 		links: [link],
 	});
-	const other = createSession("other");
+	const other = createSession("other", ctx.sessionData);
 	expect(foldKanbanState(other.header, other.snapshotEvents()).links).toEqual(
 		[],
 	);

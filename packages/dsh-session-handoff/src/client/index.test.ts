@@ -11,12 +11,14 @@ import type {
 } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type { SessionEvent } from "@deepseek-ai/dsh-session";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import { TOOL_APPROVALS_RECORD } from "@lukstei/dsh-util/approval-record";
 import { BUILTIN_LIMITS, CONFIG_GLOBAL, resolveLimits } from "../limits.ts";
 import {
 	type AcpUsage,
 	currentAcpUsageSubscriber,
 	subscribeAcpUsageSubscriber,
 } from "./acp-usage.ts";
+import { HANDOFF_CSS } from "./styles.ts";
 
 // smell: the real primitives package imports `.css`, which Node's loader rejects
 mock.module("@deepseek-ai/dsh-client-ui-primitives", {
@@ -69,6 +71,19 @@ interface Harness {
 	readonly reload: (id: string, events: readonly SessionEvent[]) => void;
 	/** Decorations hung on host commands through `commandUi.decorate`. */
 	readonly ringInjects: (() => Record<string, unknown>)[];
+	/** Slot names requested through `slots.inject`. */
+	readonly injectedSlots: string[];
+	/** Registrations made through `slots.register`. */
+	readonly registrations: {
+		readonly def: {
+			readonly name: string;
+			readonly id?: string;
+			readonly key?: string;
+			readonly order?: number;
+			readonly inject?: () => Record<string, unknown>;
+		};
+		readonly component: unknown;
+	}[];
 	readonly decorations: {
 		name: string;
 		ui: {
@@ -115,6 +130,8 @@ function setup(
 	};
 
 	const ringInjects: (() => Record<string, unknown>)[] = [];
+	const injectedSlots: string[] = [];
+	const registrations: Harness["registrations"][number][] = [];
 	const decorations: Harness["decorations"] = [];
 
 	const ctx = new Context();
@@ -144,11 +161,15 @@ function setup(
 		}),
 	});
 	ctx.provide("slots", {
-		inject: (_slot: string, factory: () => () => void) => factory(),
-		register: (spec: {
-			name: string;
-			inject?: () => Record<string, unknown>;
-		}) => {
+		inject: (slot: string, factory: () => () => void) => {
+			injectedSlots.push(slot);
+			return factory();
+		},
+		register: (
+			spec: Harness["registrations"][number]["def"],
+			component: unknown,
+		) => {
+			registrations.push({ def: spec, component });
 			if (spec.name === "conversation.input.right" && spec.inject !== undefined)
 				ringInjects.push(spec.inject);
 			return () => {};
@@ -350,6 +371,8 @@ function setup(
 		emit,
 		reload,
 		ringInjects,
+		injectedSlots,
+		registrations,
 		decorations,
 	};
 }
@@ -373,6 +396,62 @@ test("launch replaces the source session with the launched session in the tabs",
 	harness.emit(SOURCE, launchedEvent(LAUNCHED));
 
 	assert.deepEqual(harness.replaced, [{ oldId: SOURCE, newId: LAUNCHED }]);
+});
+
+test("hides the carried approvals record from the transcript", () => {
+	const harness = setup();
+
+	assert.ok(harness.injectedSlots.includes("conversation.chat.commandview"));
+	const record = harness.registrations.find(
+		({ def }) =>
+			def.name === "conversation.chat.commandview" &&
+			def.key === TOOL_APPROVALS_RECORD,
+	);
+	assert.ok(record !== undefined);
+	const view = (record.component as () => { props: Record<string, unknown> })();
+	assert.equal(view.props.hidden, true);
+	assert.equal(view.props["data-handoff-record"], "");
+	assert.match(
+		HANDOFF_CSS,
+		/\[data-chat-flow-kind="command"\]:has\(\[data-handoff-record\]\)/,
+	);
+});
+
+test("installs the handoff stylesheet", () => {
+	const styles: {
+		textContent: string;
+		attrs: Record<string, string>;
+	}[] = [];
+	const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+	Object.defineProperty(globalThis, "document", {
+		configurable: true,
+		value: {
+			createElement: () => {
+				const element = {
+					textContent: "",
+					attrs: {} as Record<string, string>,
+					setAttribute: (name: string, value: string) => {
+						element.attrs[name] = value;
+					},
+					remove: () => {},
+				};
+				styles.push(element);
+				return element;
+			},
+			head: { appendChild: () => {} },
+		},
+	});
+	try {
+		setup();
+	} finally {
+		if (previous === undefined)
+			delete (globalThis as { document?: unknown }).document;
+		else Object.defineProperty(globalThis, "document", previous);
+	}
+
+	assert.equal(styles.length, 1);
+	assert.equal(styles[0].textContent, HANDOFF_CSS);
+	assert.equal(styles[0].attrs["data-plugin"], "dsh-session-handoff");
 });
 
 test("launch marks the source done in Kanban", async () => {

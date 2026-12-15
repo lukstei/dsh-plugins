@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-yaml-workflow",
-	"version": "0.2.3-alpha.4.2",
+	"version": "0.3.0-rc.1.1",
 	"description": "Execute sequential prompt workflows from YAML",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -34,12 +34,10 @@
 		"check": "biome check --reporter=concise .",
 		"typecheck": "tsc --noEmit",
 		"test": "pnpm run build && vitest run --reporter=minimal",
-		"test:e2e": "vitest run --config vitest.e2e.config.ts --coverage --reporter=minimal",
+		"test:coverage": "pnpm run build && vitest run --coverage --reporter=minimal",
 		"test:watch": "vitest",
 		"test:update": "vitest run -u",
-		"verify": "pnpm --silent run check && pnpm --silent run build && pnpm --silent run typecheck && pnpm --silent run test && pnpm --silent run test:e2e",
-		"ladle": "ladle serve",
-		"ladle:build": "ladle build",
+		"verify": "pnpm --silent run check && pnpm --silent run build && pnpm --silent run typecheck && pnpm --silent run test",
 		"prepack": "pnpm run build"
 	},
 	"dsh": {
@@ -91,6 +89,7 @@
 		"react-dom": "catalog:",
 		"tsdown": "catalog:",
 		"typescript": "catalog:",
+		"fast-check": "catalog:",
 		"vitest": "catalog:",
 		"zustand": "catalog:"
 	},

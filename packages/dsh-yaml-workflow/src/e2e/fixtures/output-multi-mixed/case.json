@@ -23,18 +23,5 @@
 				}
 			}
 		]
-	},
-	"expectedState": {
-		"status": "completed",
-		"stepIndex": 2,
-		"outputs": {
-			"report_file": "report.md",
-			"security_score": "98/100"
-		}
-	},
-	"expectedEvents": {
-		"actions": ["init", "step", "output", "output", "state", "print", "state"],
-		"noErrors": true,
-		"commandCount": 7
 	}
 }

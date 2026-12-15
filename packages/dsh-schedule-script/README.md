@@ -230,7 +230,7 @@ Admitting the tools changes the tool list, which invalidates the cached prefix o
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-- `pnpm run verify` runs check, build, typecheck, and tests. `pnpm run ladle` serves component stories (`src/stories/`).
+- `pnpm run verify` runs check, build, typecheck, and tests.
 - The skill text says scripts run in "Node 26 subprocesses"; `package.json` declares no `engines` field.
 
 </details>

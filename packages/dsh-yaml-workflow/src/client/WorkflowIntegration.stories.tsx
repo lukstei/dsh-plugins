@@ -1,11 +1,11 @@
 import type { ChatNode } from "@deepseek-ai/dsh-client-ui-chat/client";
-import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { Story } from "@ladle/react";
-import { WORKFLOW_EVENT_NAME } from "../fold.ts";
+import { RUN_RECORD_NAME, type RunRecord } from "../runner/records.ts";
 import {
 	type DshEvent,
 	DshEventReplayer,
 } from "./stories/DshEventReplayer.tsx";
+import { runState } from "./test-support.ts";
 import { WorkflowCommandCard } from "./WorkflowCommandCard.tsx";
 import { WorkflowPrintStep } from "./WorkflowPrintStep.tsx";
 import { WorkflowStepRow } from "./WorkflowStepRow.tsx";
@@ -28,157 +28,102 @@ const TITLE_STYLE = {
 	margin: "0 0 4px 0",
 };
 
-const SUCCESS_EVENTS: readonly DshEvent[] = [
-	{
-		type: "command/run",
-		data: {
-			name: WORKFLOW_EVENT_NAME,
-			sessionId: "wf-1",
-			args: JSON.stringify({
-				action: "init",
-				workflow: {
-					steps: [
-						{ kind: "prompt", prompt: "step 1" },
-						{ kind: "prompt", prompt: "step 2" },
-					],
-				},
-				invocation: {
-					targetPath: "deploy.yml --env=production",
-					resolvedArgs: {},
-				},
-			}),
+const record = (value: RunRecord): DshEvent => ({
+	type: "command/run",
+	data: { name: RUN_RECORD_NAME, args: JSON.stringify(value) },
+});
+
+const replayEvents = (
+	runId: string,
+	targetPath: string,
+	...rest: readonly RunRecord[]
+): readonly DshEvent[] => [
+	record({
+		kind: "def",
+		def: {
+			runId,
+			owner: "story-session",
+			workflow: {
+				steps: [
+					{ kind: "prompt", name: "Step 1", prompt: "step 1" },
+					{ kind: "prompt", name: "Step 2", prompt: "step 2" },
+				],
+				args: {},
+			},
+			invocation: { targetPath, resolvedArgs: {}, runId },
 		},
-	},
-	{
-		type: "command/run",
-		data: {
-			name: WORKFLOW_EVENT_NAME,
-			sessionId: "wf-1",
-			args: JSON.stringify({
-				action: "step",
-				sessionId: "wf-1",
-				id: "step-1",
-				stepIndex: 0,
-				label: "Validate deployment schema",
-				kind: "success",
-			}),
-		},
-	},
-	{
-		type: "command/run",
-		data: {
-			name: WORKFLOW_EVENT_NAME,
-			sessionId: "wf-1",
-			args: JSON.stringify({
-				action: "print",
-				id: "print-1",
-				text: "Target cluster: us-east-1a\nActive pods: 4",
-			}),
-		},
-	},
-	{
-		type: "command/run",
-		data: {
-			name: WORKFLOW_EVENT_NAME,
-			sessionId: "wf-1",
-			args: JSON.stringify({
-				action: "step",
-				sessionId: "wf-1",
-				id: "step-2",
-				stepIndex: 1,
-				label: "Deploy container image v1.4.2",
-				kind: "success",
-			}),
-		},
-	},
-	{
-		type: "command/run",
-		data: {
-			name: WORKFLOW_EVENT_NAME,
-			sessionId: "wf-1",
-			args: JSON.stringify({
-				action: "state",
-				status: "completed",
-			}),
-		},
-	},
+	}),
+	record({
+		kind: "event",
+		event: { type: "init", runId, owner: "story-session", stepCount: 2 },
+	}),
+	...rest.map(record),
 ];
 
-const FAILURE_EVENTS: readonly DshEvent[] = [
+const stepDisplay = (
+	runId: string,
+	step: number,
+	label: string,
+): RunRecord => ({
+	kind: "display",
+	display: { kind: "step", id: `${runId}-step-${step}`, runId, step, label },
+});
+
+const stepDone = (runId: string, step: number): RunRecord => ({
+	kind: "event",
+	event: { type: "step-completed", runId, owner: "story-session", step },
+});
+
+const SUCCESS_EVENTS = replayEvents(
+	"wf-1",
+	"deploy.yml --env=production",
+	stepDisplay("wf-1", 0, "Validate deployment schema"),
 	{
-		type: "command/run",
-		data: {
-			name: WORKFLOW_EVENT_NAME,
-			sessionId: "wf-2",
-			args: JSON.stringify({
-				action: "init",
-				workflow: {
-					steps: [
-						{ kind: "prompt", prompt: "step 1" },
-						{ kind: "prompt", prompt: "step 2" },
-					],
-				},
-				invocation: {
-					targetPath: "test-and-publish.yml",
-					resolvedArgs: {},
-				},
-			}),
+		kind: "display",
+		display: {
+			kind: "print",
+			id: "print-1",
+			runId: "wf-1",
+			step: 0,
+			text: "Target cluster: us-east-1a\nActive pods: 4",
+		},
+	},
+	stepDone("wf-1", 0),
+	stepDisplay("wf-1", 1, "Deploy container image v1.4.2"),
+	stepDone("wf-1", 1),
+);
+
+const FAILURE_EVENTS = replayEvents(
+	"wf-2",
+	"test-and-publish.yml",
+	stepDisplay("wf-2", 0, "Run lint and typecheck"),
+	stepDone("wf-2", 0),
+	stepDisplay("wf-2", 1, "Run integration tests"),
+	{
+		kind: "display",
+		display: {
+			kind: "print",
+			id: "print-10",
+			runId: "wf-2",
+			step: 1,
+			text: "FAIL test/e2e/auth.spec.ts\n  ✕ database connection pool exhausted after 5000ms",
 		},
 	},
 	{
-		type: "command/run",
-		data: {
-			name: WORKFLOW_EVENT_NAME,
-			sessionId: "wf-2",
-			args: JSON.stringify({
-				action: "step",
-				sessionId: "wf-2",
-				id: "step-10",
-				stepIndex: 0,
-				label: "Run lint and typecheck",
-				kind: "success",
-			}),
+		kind: "event",
+		event: {
+			type: "paused",
+			runId: "wf-2",
+			owner: "story-session",
+			reason: {
+				kind: "failed",
+				resumeAt: 1,
+				error: "integration tests failed",
+			},
 		},
 	},
-	{
-		type: "command/run",
-		data: {
-			name: WORKFLOW_EVENT_NAME,
-			sessionId: "wf-2",
-			args: JSON.stringify({
-				action: "step",
-				sessionId: "wf-2",
-				id: "step-11",
-				stepIndex: 1,
-				label: "Run integration tests",
-				kind: "success",
-			}),
-		},
-	},
-	{
-		type: "command/run",
-		data: {
-			name: WORKFLOW_EVENT_NAME,
-			sessionId: "wf-2",
-			args: JSON.stringify({
-				action: "print",
-				id: "print-10",
-				text: "FAIL test/e2e/auth.spec.ts\n  ✕ database connection pool exhausted after 5000ms",
-			}),
-		},
-	},
-	{
-		type: "command/run",
-		data: {
-			name: WORKFLOW_EVENT_NAME,
-			sessionId: "wf-2",
-			args: JSON.stringify({
-				action: "state",
-				status: "aborted",
-			}),
-		},
-	},
-];
+);
+
 function createMockStateNode(
 	status: "running" | "paused" | "aborted" | "completed",
 	targetPath = "build.yml --clean",
@@ -200,13 +145,17 @@ function createMockStateNode(
 		data: {
 			workflow: { steps, args: {} },
 			invocation: { targetPath, resolvedArgs: {}, runId: "demo-run" },
-			state: {
-				stepIndex: 0,
-				status,
-				...(failure === undefined
-					? {}
-					: { pauseReason: "failed" as const, error: failure }),
-			},
+			state:
+				failure === undefined
+					? runState({ runId: "demo-run", status, step: 0, stepCount: 1 })
+					: runState({
+							runId: "demo-run",
+							status: "paused",
+							reason: "failed",
+							error: failure,
+							step: 0,
+							stepCount: 1,
+						}),
 		},
 	};
 }
@@ -214,9 +163,7 @@ function createMockStateNode(
 function createMockStepNode(
 	id: string,
 	label: string,
-	stepIndex = 0,
-	kind: "success" | "error" = "success",
-	sessionId: SessionId = "demo-session" as SessionId,
+	step = 0,
 	runId = "demo-run",
 ): ChatNode<"wf-step"> {
 	return {
@@ -229,10 +176,8 @@ function createMockStepNode(
 		visibility: "visible",
 		groupTree: "process",
 		data: {
-			stepIndex,
+			step,
 			label,
-			kind,
-			sessionId,
 			runId,
 		},
 	};
@@ -241,7 +186,6 @@ function createMockStepNode(
 function createMockPrintNode(
 	id: string,
 	text: string,
-	sessionId: SessionId = "demo-session" as SessionId,
 	runId = "demo-run",
 ): ChatNode<"wf-print"> {
 	return {
@@ -255,7 +199,6 @@ function createMockPrintNode(
 		groupTree: "process",
 		data: {
 			text,
-			sessionId,
 			runId,
 		},
 	};

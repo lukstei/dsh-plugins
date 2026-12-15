@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-client-kanban",
-	"version": "0.2.3-alpha.4.2",
+	"version": "0.3.0-rc.1.1",
 	"description": "Multi-session vertical Kanban board plugin for DeepSeek Harness with native host persistence",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -38,8 +38,6 @@
 		"test:watch": "vitest",
 		"test:update": "vitest run -u",
 		"verify": "pnpm --silent run check && pnpm --silent run build && pnpm --silent run typecheck && pnpm --silent run test",
-		"ladle": "ladle serve",
-		"ladle:build": "mkdir -p build && ladle build",
 		"prepack": "pnpm run build"
 	},
 	"dsh": {
@@ -68,6 +66,7 @@
 	"devDependencies": {
 		"@deepseek-ai/cordis": "catalog:",
 		"@deepseek-ai/dsh-agent": "catalog:",
+		"@deepseek-ai/dsh-agent-loop-testkit": "catalog:",
 		"@deepseek-ai/dsh-api-gateway": "catalog:",
 		"@deepseek-ai/dsh-api-remote-access": "catalog:",
 		"@deepseek-ai/dsh-api-remotes": "catalog:",

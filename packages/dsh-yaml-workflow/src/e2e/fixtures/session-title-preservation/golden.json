@@ -1,0 +1,17 @@
+{
+	"status": "completed",
+	"step": 1,
+	"pauseReason": null,
+	"outputs": {},
+	"title": "Untouched Title",
+	"prompts": 0,
+	"subagents": 0,
+	"displays": [
+		{
+			"kind": "print",
+			"step": 0,
+			"text": "Title check"
+		}
+	],
+	"lastResult": "success"
+}

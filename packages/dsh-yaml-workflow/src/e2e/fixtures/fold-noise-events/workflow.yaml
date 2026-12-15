@@ -1,3 +1,0 @@
-name: Fold Noise
-steps:
-  - print: "Noise handled cleanly"

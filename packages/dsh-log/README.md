@@ -55,6 +55,10 @@ Install with `dsh plugin --profile <profile> add @lukstei/dsh-log`. The shipped 
 | `outputs[].target` | required | `stdout` or `file`. |
 | `outputs[].filePath` | required for `file` | Log file path. `~` or `~/...` expands to the home directory. |
 | `outputs[].levels` | required | Map of logger name to threshold. `default` is the catch-all. |
+| `outputs[].maxSize` | `10485760` (10 MiB) | `file` only. Rotate before a write that would exceed this many bytes. `0` disables rotation. |
+| `outputs[].maxFiles` | `5` | `file` only. Rotated backups kept as `<filePath>.1` … `<filePath>.5`; the oldest is dropped. Minimum `1`. |
+
+Rotation renames the live file to `<filePath>.1` and shifts older backups up. It runs before a write, so a file never grows past `maxSize` unless a single line is larger than `maxSize`, which then goes into a fresh file. The size is read from disk on the first write, so a restart keeps counting the existing file.
 
 Levels: `-1` silenced, `0` ERROR, `1` WARN, `2` INFO, `3` DEBUG. A message is written when its level is at most the threshold. `default: -1` plus named loggers gives an include-list.
 
@@ -102,7 +106,8 @@ No model-visible surface. This package adds no tools, prompt text, or context to
 <a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work
 
-- No rotation or size limit on log files.
+- Rotation is size-based only; there is no time-based rotation or compression.
+- Rotation is per process. Two DSH processes writing the same file can rotate it under each other.
 - File write failures are silent.
 - A configured `outputs` entry with an empty array writes nothing.
 

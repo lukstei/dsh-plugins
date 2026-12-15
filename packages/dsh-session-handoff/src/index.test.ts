@@ -370,6 +370,51 @@ function invocation(
 
 const records = [{ header: { id: TARGET_ID } }] as unknown as SessionRecord[];
 
+function approvalPair(
+	toolName: string,
+	startSeq: number,
+	outcome = "allowed-once",
+) {
+	const id = `ask-${toolName}-${startSeq}`;
+	return [
+		{
+			type: "approval/asked",
+			seq: startSeq,
+			time: CREATED,
+			data: { id, toolName },
+		},
+		{
+			type: "approval/decided",
+			seq: startSeq + 1,
+			time: CREATED,
+			data: { id, outcome },
+		},
+	];
+}
+
+function carriedRun(tools: string[], from = "ancestor", seq = 0) {
+	return {
+		type: "command/run",
+		seq,
+		time: CREATED,
+		data: {
+			name: "session-tool-approvals",
+			args: JSON.stringify({ from, tools }),
+		},
+	};
+}
+
+function sourceLog(
+	extraEvents: readonly unknown[],
+	inheritedEventCount = 0,
+): SessionLogSnapshot {
+	return {
+		...snapshot,
+		inheritedEventCount,
+		events: [...snapshot.events, ...extraEvents],
+	} as unknown as SessionLogSnapshot;
+}
+
 test("renderHandoff summarizes goal, turns, commits and scratch files", () => {
 	const rendered = renderHandoff(
 		[snapshot],
@@ -670,6 +715,10 @@ test("handoff launch creates the resumed session beside this one", async (t) => 
 	assert.match(await readFile(file, "utf8"), /^# Handoff — /);
 	assert.equal(harness.followups.length, 1);
 	assert.match(JSON.stringify(harness.followups[0]), /HANDOFF\.md/);
+	assert.match(
+		JSON.stringify(harness.followups[0]),
+		/Treat that chain and this session as one whole session/,
+	);
 	assert.match(JSON.stringify(harness.followups[0]), /\*\*Goal:\*\* /);
 	assert.equal(harness.kanban.length, 1);
 	const init = JSON.parse(harness.kanban[0].slice("/kanban ".length)) as {
@@ -683,6 +732,97 @@ test("handoff launch creates the resumed session beside this one", async (t) => 
 	const seed = harness.appended[0].data as { name: string; args: string };
 	assert.equal(seed.name, "sidecar-handoff");
 	assert.equal(seed.args, "null");
+	assert.equal(
+		harness.appended.some(
+			({ data }) =>
+				(data as { name?: string }).name === "session-tool-approvals",
+		),
+		false,
+	);
+});
+
+test("handoff launch carries the source's approved ask-once tools", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+
+	const log = sourceLog([
+		...approvalPair("subagent", 98),
+		...approvalPair("other_tool", 100, "rejected"),
+	]);
+	const harness = await setup(cwd, records, { logs: { [CURRENT_ID]: log } });
+	await harness.definition.handler(invocation(harness, ""));
+
+	const run = harness.appended.find(
+		({ type, data }) =>
+			type === "command/run" &&
+			(data as { name?: string }).name === "session-tool-approvals",
+	);
+	assert.ok(run !== undefined);
+	const { commandId, args } = run.data as {
+		commandId: string;
+		args: string;
+	};
+	assert.match(commandId, /^session-tool-approvals-/);
+	assert.deepEqual(JSON.parse(args), { from: TARGET_ID, tools: ["subagent"] });
+	const done = harness.appended.find(
+		({ type, data }) =>
+			type === "command/done" &&
+			(data as { commandId?: string }).commandId === commandId,
+	);
+	assert.deepEqual(done?.data, {
+		commandId,
+		kind: "success",
+		text: "Tool approvals carried over",
+	});
+});
+
+test("handoff launch unions a source's own approvals with its carried record", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+
+	const log = sourceLog([
+		carriedRun(["subagent"], "grandparent", 98),
+		...approvalPair("debug_browser_eval", 100),
+	]);
+	const harness = await setup(cwd, records, { logs: { [CURRENT_ID]: log } });
+	await harness.definition.handler(invocation(harness, ""));
+
+	const run = harness.appended.find(
+		({ type, data }) =>
+			type === "command/run" &&
+			(data as { name?: string }).name === "session-tool-approvals",
+	);
+	assert.ok(run !== undefined);
+	const args = (run.data as { args: string }).args;
+	assert.deepEqual(JSON.parse(args), {
+		from: TARGET_ID,
+		tools: ["debug_browser_eval", "subagent"],
+	});
+});
+
+test("handoff launch skips approvals inherited by a forked source", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+
+	const log = sourceLog(
+		[
+			...approvalPair("old_tool", 0),
+			carriedRun(["carried_tool"], "grandparent", 2),
+			...approvalPair("subagent", 98),
+		],
+		3,
+	);
+	const harness = await setup(cwd, records, { logs: { [CURRENT_ID]: log } });
+	await harness.definition.handler(invocation(harness, ""));
+
+	const run = harness.appended.find(
+		({ type, data }) =>
+			type === "command/run" &&
+			(data as { name?: string }).name === "session-tool-approvals",
+	);
+	assert.ok(run !== undefined);
+	const args = (run.data as { args: string }).args;
+	assert.deepEqual(JSON.parse(args), { from: TARGET_ID, tools: ["subagent"] });
 });
 
 test("handoff launch seeds the new session's sidecar card from the source", async (t) => {
@@ -1126,11 +1266,13 @@ test("a cancelled handoff creates no session", async (t) => {
 	assert.deepEqual(harness.archived, []);
 });
 
-test("handoffInstruction formats Goal, State, and Next as a Markdown list", () => {
+test("handoffInstruction states the chain is one whole session and formats the summary list", () => {
 	assert.equal(
 		handoffInstruction(TARGET_ID, "/scratch/HANDOFF.md"),
 		[
 			`The handoff brief for session ${TARGET_ID} is at /scratch/HANDOFF.md.`,
+			"",
+			'This session continues the session chain listed in that brief. Treat that chain and this session as one whole session: earlier work in the chain belongs to this session, and "this session" includes the whole chain.',
 			"",
 			"Read that file now, then reply with a short Markdown summary in this exact structure and stop:",
 			"- **Goal:** <1-2 sentences>",

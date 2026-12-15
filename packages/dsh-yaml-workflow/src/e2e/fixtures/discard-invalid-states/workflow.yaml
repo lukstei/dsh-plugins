@@ -1,3 +1,0 @@
-name: Discard Completed Flow
-steps:
-  - print: "Instantly completed"

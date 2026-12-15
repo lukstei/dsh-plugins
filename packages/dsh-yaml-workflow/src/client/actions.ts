@@ -5,12 +5,12 @@
  */
 
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
-import type { WorkflowState } from "../types.ts";
+import type { RunEvent } from "../state/index.ts";
 import type { WorkflowClientContext } from "./context.ts";
 import {
+	applyOptimisticEvent,
 	getWorkflowState,
-	setWorkflowRunState,
-	setWorkflowState,
+	rollbackOptimisticEvent,
 } from "./store.ts";
 
 /**
@@ -31,25 +31,18 @@ export function resolveResumeCommand(draft?: string): string {
 }
 
 /**
- * Internal helper to dispatch a workflow slash command with optimistic store update and rollback.
+ * Internal helper to dispatch a workflow slash command, showing the event the host is expected to log meanwhile.
+ * Rollback drops that event; the view is then the logged state again.
  */
 async function dispatchWorkflowCommand(
 	ctx: WorkflowClientContext,
 	sessionId: SessionId,
 	command: string,
-	optimisticState: (state: WorkflowState) => WorkflowState,
+	expected: (run: { runId: string; owner: string }) => RunEvent,
 ): Promise<void> {
 	const current = getWorkflowState(sessionId);
-	if (current) {
-		setWorkflowState(
-			sessionId,
-			{
-				...current,
-				state: optimisticState(current.state),
-			},
-			current.invocation.runId,
-		);
-	}
+	if (current)
+		applyOptimisticEvent(current.invocation.runId, expected(current.state));
 
 	try {
 		const binding = ctx.sessions.binding(sessionId);
@@ -67,20 +60,13 @@ async function dispatchWorkflowCommand(
 			throw new Error(`The host offers no ${command} command`);
 		}
 	} catch (err: unknown) {
-		if (current) {
-			const active = getWorkflowState(sessionId);
-			if (active && active.invocation.runId === current.invocation.runId) {
-				setWorkflowState(sessionId, current, current.invocation.runId);
-			} else {
-				setWorkflowRunState(current.invocation.runId, current);
-			}
-		}
+		if (current) rollbackOptimisticEvent(current.invocation.runId);
 		throw err;
 	}
 }
 
 /**
- * Purpose: Dispatches a resume slash command to the host and sets optimistic running state.
+ * Purpose: Dispatches a resume slash command to the host and shows the run as running meanwhile.
  * Contract:
  * - Inputs: Cordis WorkflowClientContext, sessionId, and optional command string.
  * - Outputs: Promise resolving when command is admitted and executed by host.
@@ -91,14 +77,15 @@ export async function sendResumeCommand(
 	sessionId: SessionId,
 	command = "/wf-resume",
 ): Promise<void> {
-	await dispatchWorkflowCommand(ctx, sessionId, command, (state) => ({
-		...state,
-		status: "running",
+	await dispatchWorkflowCommand(ctx, sessionId, command, (run) => ({
+		type: "resumed",
+		runId: run.runId,
+		owner: run.owner,
 	}));
 }
 
 /**
- * Purpose: Dispatches an abort slash command to the host and sets optimistic aborted state.
+ * Purpose: Dispatches an abort slash command to the host and shows the run as aborted meanwhile.
  * Contract:
  * - Inputs: Cordis WorkflowClientContext, sessionId, and optional command string.
  * - Outputs: Promise resolving when command is admitted and executed by host.
@@ -109,14 +96,9 @@ export async function sendDiscardCommand(
 	sessionId: SessionId,
 	command = "/wf-abort",
 ): Promise<void> {
-	// An explicit discard is final: drop the failure payload the Retry button reads.
-	await dispatchWorkflowCommand(ctx, sessionId, command, (state) => {
-		const {
-			error: _error,
-			pauseReason: _pauseReason,
-			waveProgress: _waveProgress,
-			...rest
-		} = state;
-		return { ...rest, status: "aborted" };
-	});
+	await dispatchWorkflowCommand(ctx, sessionId, command, (run) => ({
+		type: "aborted",
+		runId: run.runId,
+		owner: run.owner,
+	}));
 }

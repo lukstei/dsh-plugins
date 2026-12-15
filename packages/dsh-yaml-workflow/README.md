@@ -41,7 +41,7 @@ Install with `dsh plugin --profile <profile> add @lukstei/dsh-yaml-workflow`. Th
       config: {}
 ```
 
-Required services (`inject`): `commands`, `sessionProjections`, `subagents`, `tools`, `skills`, `agents`, `workingDirectory`. The web client bundle (`./client`) renders the workflow card, step, print, error, and list nodes in the chat.
+Required services (`inject`): `commands`, `subagents`, `tools`, `skills`, `agents`, `workingDirectory`. The web client bundle (`./client`) renders the workflow card, step, print, error, and list nodes in the chat.
 
 ### Config
 
@@ -64,19 +64,18 @@ Required services (`inject`): `commands`, `sessionProjections`, `subagents`, `to
 - Values must name an LLM provider and a model. They cannot set an agent `preset` or use the reserved `inherit` route. Shortcut names use letters, digits, `.`, `_`, or `-`, and cannot be `inherit`, `fork`, or `spawn`.
 - A shortcut fills in the model route; the step's own `model` shorthand still supplies the preset (`@preset/…`) and an explicit reasoning effort (`:thinking`). The `provider` (`spawn`, `fork`, `acp`) and `with` stay on the step object.
 - An unknown short name is treated as a plain model id, so workflows that use no shortcuts behave as before.
-- Shortcuts resolve when a step starts, so a config edit affects queued, paused, and resumed runs.
+- Shortcuts resolve when a step starts, so a config edit affects paused and resumed runs.
 - Invalid config fails the plugin load with one error listing every bad entry: the plugin does not start, so its commands, tools, and skill are absent.
 
 ### Plugin dependencies
 
 Server-side and client-side entries.
 
-**Server-side** (`inject`: `commands`, `sessionProjections`, `subagents`, `tools`, `skills`, `agents`, `workingDirectory`):
+**Server-side** (`inject`: `commands`, `subagents`, `tools`, `skills`, `agents`, `workingDirectory`):
 
 | Plugin / service | Required? | Provided by | Effect without it |
 |---|---|---|---|
 | `commands` | Required | @deepseek-ai/dsh-commands | Plugin stays pending; never applies. No `/wf*` commands. |
-| `sessionProjections` | Required | @deepseek-ai/dsh-session-projection | Plugin stays pending; never applies. |
 | `subagents` | Required | @deepseek-ai/dsh-subagent | Plugin stays pending; never applies. |
 | `tools`, `skills` | Required | @deepseek-ai/dsh-tools, @deepseek-ai/dsh-skill | Plugin stays pending; never applies. |
 | `agents` | Required | @deepseek-ai/dsh-agent | Plugin stays pending; never applies. |
@@ -108,9 +107,9 @@ Used by: nothing.
 - **Path resolution**, first match wins: path relative to the session working directory (or absolute), `.agents/wf/<target>` in the session working directory, `~/.agents/wf/<target>`. `.yaml` and `.yml` are tried when the extension is omitted.
 - **Arguments:** `key=value`, quoted when the value has whitespace (`env=production tag="v1.0.0"`).
 - **Trailing text** after the path and arguments maps to the `instructions` argument. If the workflow declares no `instructions` argument, trailing text is an argument error.
-- **Validation up front:** file existence, YAML syntax, required arguments, choice options, and template coverage are checked before the command is accepted, including while another workflow runs. Invalid requests return an error immediately.
-- **Queueing:** an accepted command returns "Workflow queued" and records a request in the session. Requests run FIFO by command arrival, after the active workflow completes or is discarded and finishes cleanup. A paused workflow (gate, interruption, or failure) holds the queue until you resume or discard it. With no active workflow, execution waits for the agent to be idle. Chat shows "Workflow queued" with the submitted command until the request starts or fails, including in restored history.
-- **Queued file changes:** a pending request keeps the invocation, not the YAML or resolved defaults. The file is reloaded and validated when the request starts, so edits made while waiting apply. A missing or invalid file produces an error notification and the next request proceeds.
+- **Validation up front:** file existence, YAML syntax, required arguments, choice options, and template coverage are checked before the command is accepted. Invalid requests return an error immediately.
+- **One active run:** an accepted command returns "Workflow starting" and the run begins after the command finishes. While a workflow is running or paused, `/wf` returns an error; resume or discard the active run first.
+- **Waiting for idle:** if the agent is busy, the run waits for the agent to be idle before it records its definition and starts. A failed wait leaves no run behind.
 - **Session title:** the workflow `title` (or `name` when no `title`) sets the session title if unset. `{{args.*}}` is supported.
 - **Copy:** the workflow card copies the original invocation without inserted defaults or derived arguments. Copy is disabled for historical runs whose input was not recorded.
 
@@ -125,9 +124,10 @@ Used by: nothing.
 - Rebuilds the workflow document, invocation arguments, and step index from session events.
 - A run left `running` by a previous process (a Host restart during a step) is resumed at its current step, never past it. The repair happens inside the claimed resume, so concurrent resumptions cannot pause a run another admission just started. A resumed subagent wave re-runs its subagents, because their child sessions are not adopted.
 - After an interruption or a failure, the resumed step gets a `<workflow-resume>` notice telling the agent to inspect existing state and not redo completed work. Resuming from a review gate does not add it.
-- A failed step is retried at the same index, so completed earlier steps and their recorded outputs are reused. Finished subagents of a parallel wave are not re-run; a failed subagent continues in its own child session when its provider allows it, and starts over otherwise.
+- A failed step is retried at the same index, so completed earlier steps and their recorded outputs are reused. String and list outputs already recorded during a failed or interrupted attempt of the retried step are kept too and count as fulfilled on retry; file outputs are re-verified on disk. Finished subagents of a parallel wave are not re-run; a failed subagent continues in its own child session when its provider allows it, and starts over otherwise.
 - Optional trailing instructions are passed to the resumed step.
 - If a prompt is in progress, resumption waits until the agent is idle.
+- An aborted run is terminal: `/wf-resume` rejects it with "Workflow was discarded and cannot be resumed".
 - Returns "Workflow resume accepted" and the workflow continues; follow it in the workflow card. Cancelling the submitting request after acceptance does not cancel the workflow. Use Stop to pause or `/wf-abort` to discard.
 - Resume button: see the [guide](https://lukstei.github.io/dsh-plugins/guide/dsh-yaml-workflow) for the toolbar controls.
 
@@ -138,7 +138,7 @@ Used by: nothing.
 
 #### `/wf-abort`
 
-It marks the workflow `aborted` in the session event log, including a run a previous process left `running` (no pause is recorded first), appends a discarded `wf-step` notice to the chat, shows the discarded status on the command card, and removes the Retry and Discard buttons from the composer toolbar. An explicit abort drops the stored failure payload and wave progress, so the Retry button disappears and the run offers no further retry control. `/wf-resume` still resumes an aborted run at its current step, as it always could.
+It marks the workflow `aborted` in the session event log, including a run a previous process left `running` (no pause is recorded first), appends a discarded `wf-step` notice to the chat, shows the discarded status on the command card, and removes the Retry and Discard buttons from the composer toolbar. An explicit abort drops the stored failure payload and wave progress, so the Retry button disappears and the run offers no further retry control. An aborted run is terminal and cannot be resumed with `/wf-resume`.
 
 #### `/wf-list`
 
@@ -245,7 +245,7 @@ steps:
 ```
 
 - **Prompt step** (`prompt`, also accepts `kind: prompt`): sends the prompt and waits for the agent to be idle.
-- **Print step** (`print:`, or `kind: print` with `text:`): writes a message to the session without model inference.
+- **Print step** (`print:`, or `kind: print` with `text:`): writes a message to the session without model inference. Long print output starts collapsed to about five lines in the chat; click it or **Show more** to expand, and click again or **Show less** to collapse it.
 - **Gate-only step** (`gate` without `prompt`): the gate string (or the step name when `gate: true`) is used as the prompt.
 - `name` is optional and defaults to `Step N` (1-based).
 - `if` skips the step when false. Forms: `"{{args.flag}}"`, `"!{{args.flag}}"`, `'{{args.mode}} == "review"'`, `'{{args.mode}} != "smell"'`. A bare value is true only when it equals `true`.
@@ -327,7 +327,7 @@ The client card shows the state recorded in the session log:
 - `running`: a step is executing.
 - `paused`: stopped at a `gate`, interrupted, or failed. Continue with `/wf-resume` or the toolbar button. A failure keeps `pauseReason: "failed"` and the error text; the button reads **Retry**. An interruption keeps `pauseReason: "interrupted"`.
 - `completed`: all steps finished.
-- `aborted`: discarded with `/wf-abort` or the Discard button, or cancelled by signal. Pre-upgrade runs recorded a failure as `aborted` with an error; those still show **Retry** and can be discarded.
+- `aborted`: discarded with `/wf-abort` or the Discard button, or cancelled by signal. Terminal: `/wf-resume` rejects an aborted run.
 
 **Failure handling.** A step that fails stops the workflow at that step instead of continuing:
 
@@ -336,7 +336,7 @@ The client card shows the state recorded in the session log:
 - Missing or unwritten declared outputs fail the step after the usual retries.
 - The failed step is retried in place; earlier steps and their outputs stay. Parallel subagent steps keep the results of every item that finished, so a retry re-runs only the failed items.
 
-**Restart recovery.** Run state lives in the session log, but the executor does not survive a Host process. When an agent is created for a session whose folded run is still `running`, the plugin records `paused` with `pauseReason: "interrupted"` at the current step before the agent takes any queued input. The card then offers Resume; the interrupted step is retried. A session that is only read (opened without creating an agent) keeps showing `Running...` until its first Resume, Stop, or message.
+**Restart recovery.** Run state lives in the session log, but the executor does not survive a Host process. When an agent is created for a session whose folded run is still `running`, the plugin records `paused` with `pauseReason: "interrupted"` at the current step before the agent takes new input. The card then offers Resume; the interrupted step is retried. A session that is only read (opened without creating an agent) keeps showing `Running...` until its first Resume, Stop, or message.
 
 -----
 
@@ -348,27 +348,29 @@ The client card shows the state recorded in the session log:
 
 ### Architecture
 
-Functional core, imperative shell. Pure modules (`types.ts`, `parser.ts`, `boolean.ts`, `rules.ts`, `transitions.ts`, `fold.ts`, `requests.ts`) take inputs and return state plus declarative effects. `runner.ts` and `effects.ts` interpret effects against the agent, subagents, session, and filesystem.
+Functional core, imperative shell. Pure modules (`state/`, `runner/`, `types.ts`, `parser.ts`, `boolean.ts`, `rules.ts`, `config.ts`) compute state, validation and prompts from their inputs. The shell (`adapter/`, `effects.ts`, `index.ts`) performs I/O against the agent, subagents, session, and filesystem.
 
 | File | Role |
 |---|---|
-| `src/index.ts` | Plugin entry: projection `workflow`, skill, tools, five commands, per-Agent tool offers (`AgentToolRegistry`), `session/event` listener that starts pending workflows on `command/done`. |
+| `src/index.ts` | Plugin entry: skill, tools, five commands, per-Agent tool offers (`AgentToolRegistry`), `session/event` listener that starts a run on `command/done`. |
 | `src/config.ts` | Plugin config schema (`modelShortcuts`, `subagentWith`) and startup validation. |
-| `src/runner.ts` | Request, validation, execution, resume, abort, list. |
-| `src/effects.ts` | `DshWorkflowEffectContext`: workflow lookup, file reads, scratch dir, event append. |
-| `src/transitions.ts` | Pure step transitions, pause/abort, state folding, projection. |
+| `src/adapter/commands.ts` | Validation and listing for `/wf`, `/wf-validate`, `/wf-list`, and `wf_validate`. |
+| `src/adapter/entry.ts` | Admission, resume, discard, attach repair, and `save_output` on top of the effects layer. |
+| `src/adapter/ports.ts` | Maps the runner's ports onto `effects.ts` and writes `wf-run` records. |
+| `src/runner/` | Thin step loop, subagent waves, outcome-to-event mapping, driver registry, and the `wf-run` record format. |
+| `src/state/` | Pure state core: event schemas, reducer, owner-scoped fold, selectors, liveness repair. |
+| `src/effects.ts` | `DshWorkflowEffectContext`: workflow lookup, file reads, scratch dir, agent/subagent dispatch, event append. |
 | `src/parser.ts` | YAML parsing, preprocessing, argument resolution, prompt formatting, list/summary formatting. |
 | `src/rules.ts` | Static validation rules. |
-| `src/requests.ts` | Selects the next pending workflow request from command history. |
 | `src/client/` | Web client (store, cards, slots). |
 
 ### Persisted state
 
-Workflow progress is stored as `command/run` + `command/done` pairs named `wf-event` (`WORKFLOW_EVENT_NAME`). The immutable workflow document and invocation are written once in an `init` event; later events carry only step index, status, pause reason, gate, outputs, wave progress, and errors. Title changes use `session/title`. The session projection `workflow` (state version 1) holds `status` (`idle`, `running`, `paused`, `aborted`, `completed`), `runId`, `stepIndex`, `skillInvoked`. Resume reconstructs everything from events.
+Workflow runs are stored as `command/run` + `command/done` pairs named `wf-run`: `def` (the immutable workflow document and invocation), `event` (state facts folded by the owner-scoped `state/` core) and `display` (step banner and print text, tagged with run id and step). Title changes use `session/title`. Resume reconstructs everything from these records. The client folds the same records with the same core (`client/run.ts`); the resume/discard buttons show a hypothetical `resumed`/`aborted` event on top of the logged state and drop it by re-folding when the dispatch fails or the log moves on.
 
 ### Validation rules
 
-Run by `/wf`, `/wf-validate`, `wf_validate`, and when a queued request starts:
+Run by `/wf`, `/wf-validate` and `wf_validate`:
 
 - Output names are globally unique, referenced outputs exist and are not forward references, and every declared output is referenced at least once in the workflow. Unused outputs fail static validation.
 - Workflow `name`/`title` cannot reference outputs.
@@ -513,7 +515,7 @@ The tool list changes when a workflow starts or ends and when the skill is loade
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-- `pnpm run verify` runs check, build, typecheck, unit tests, and e2e tests (`test:e2e`, fixtures under `src/e2e/fixtures/`).
+- `pnpm run verify` runs check, build, typecheck, and unit tests.
 - This README must be updated when commands or schema change.
 
 </details>

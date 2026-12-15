@@ -1,7 +1,12 @@
 import { Context } from "@deepseek-ai/cordis";
 import { SessionId } from "@deepseek-ai/dsh-session";
-import { expect, test, vi } from "vitest";
+import { Session } from "@deepseek-ai/dsh-session-store";
+import { afterEach, expect, test, vi } from "vitest";
 import { KanbanSearch } from "../src/search-host.ts";
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
 
 test("saves missing statuses from durable events and returns once they are readable", async () => {
 	const ids = ["cold", "saved", "live", "denied", "old-format", "broken"].map(
@@ -9,11 +14,12 @@ test("saves missing statuses from durable events and returns once they are reada
 	);
 	const [cold, saved, live, denied, oldFormat, broken] = ids;
 	const stored = new Map<string, unknown>([[saved, null]]);
-	const coldSnapshot = vi.fn(
-		(header: { id: string }, _inherited: number, _events: unknown[]) => {
-			// edge case: DSH writes the checkpoint after coldSnapshot returns
-			setTimeout(() => stored.set(header.id, null), 30);
-		},
+	const write = vi.fn(async (session: { id: string }) => {
+		// edge case: simulates delayed visibility after projection cache write
+		setTimeout(() => stored.set(session.id, null), 30);
+	});
+	vi.spyOn(Session, "fromData").mockImplementation(
+		(data) => ({ id: (data as unknown as { id: string }).id }) as Session,
 	);
 	const observeSession = vi.fn(async (id: string) => {
 		if (id === broken) throw new Error("unreadable log");
@@ -40,12 +46,17 @@ test("saves missing statuses from durable events and returns once they are reada
 		}),
 	});
 	ctx.provide("sessionQuery", { observeSession });
-	ctx.provide("sessionProjectionCache", {
-		cachedSnapshot: (header: { id: string }) =>
+	ctx.provide("sessionProjections", {
+		getProjectionsFromCache: (header: { id: string }) =>
 			stored.has(header.id)
 				? { values: { kanban: stored.get(header.id) } }
 				: undefined,
-		coldSnapshot,
+	});
+	ctx.provide("sessionData", {
+		open: async (id: string) => ({ id, flush: vi.fn(), close: vi.fn() }),
+	});
+	ctx.provide("sessionProjectionCache", {
+		write,
 	});
 	const search = new KanbanSearch(ctx);
 
@@ -56,7 +67,7 @@ test("saves missing statuses from durable events and returns once they are reada
 
 	expect(result).toEqual({ failed: [broken] });
 	expect(observeSession.mock.calls.map(([id]) => id)).toEqual([cold, broken]);
-	expect(coldSnapshot.mock.calls).toEqual([[{ id: cold }, 0, ["durable"]]]);
+	expect(write.mock.calls).toEqual([[{ id: cold }]]);
 	expect(stored.has(cold)).toBe(true);
 });
 
@@ -79,12 +90,20 @@ test("checks checkpoint visibility against observation.header when it differs fr
 			[Symbol.dispose]: () => {},
 		}),
 	});
-	ctx.provide("sessionProjectionCache", {
-		cachedSnapshot: (header: { id: string; tag?: string }) =>
+	vi.spyOn(Session, "fromData").mockImplementation(
+		(data) => ({ id: (data as unknown as { id: string }).id }) as Session,
+	);
+	ctx.provide("sessionProjections", {
+		getProjectionsFromCache: (header: { id: string; tag?: string }) =>
 			header.tag === savedTag ? { values: { kanban: null } } : undefined,
-		coldSnapshot: (header: { id: string; tag?: string }) => {
+	});
+	ctx.provide("sessionData", {
+		open: async (id: string) => ({ id, flush: vi.fn(), close: vi.fn() }),
+	});
+	ctx.provide("sessionProjectionCache", {
+		write: async () => {
 			setTimeout(() => {
-				savedTag = header.tag;
+				savedTag = "observation";
 			}, 20);
 		},
 	});
@@ -116,9 +135,17 @@ test("runs cold saves concurrently and bounds failed write waits under 2s total"
 			[Symbol.dispose]: () => {},
 		}),
 	});
+	vi.spyOn(Session, "fromData").mockImplementation(
+		(data) => ({ id: (data as unknown as { id: string }).id }) as Session,
+	);
+	ctx.provide("sessionProjections", {
+		getProjectionsFromCache: () => undefined,
+	});
+	ctx.provide("sessionData", {
+		open: async (id: string) => ({ id, flush: vi.fn(), close: vi.fn() }),
+	});
 	ctx.provide("sessionProjectionCache", {
-		cachedSnapshot: () => undefined,
-		coldSnapshot: () => {},
+		write: async () => {},
 	});
 	const search = new KanbanSearch(ctx);
 	const startedAt = Date.now();

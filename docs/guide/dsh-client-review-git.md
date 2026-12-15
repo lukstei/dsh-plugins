@@ -33,7 +33,6 @@ description: Review a presented commit without leaving the session.
 
 | Where | Gesture | Result |
 |---|---|---|
-| Repository name | hover | Tooltip with the full path |
 | File row | hover | Tooltip with the full path |
 | Diff text | select | A floating **Quote** button appears above the selection |
 | Floating **Quote** button | click | Insert the selected text with file path and the file's line numbers (`old …` for removed lines only) into the composer, or copy it to the clipboard if no composer is available |
@@ -68,7 +67,8 @@ None needed; defaults work. See the [package README](https://github.com/lukstei/
 
 ## Good to know
 
-- Review cards are commit-only. The agent presents one call per commit, because a commit stays reachable when its branch is renamed or deleted. If no admissible branch owns the commit (it is on the target branch, for example), the pane still shows the commit's diff, just without a branch name in its header.
+- Review cards are commit-only. The agent presents one call per commit, because a commit stays reachable when its branch is renamed or deleted. If no admissible branch owns the commit (it is on the target branch, for example), the pane still shows the commit's diff, just without a branch name in the window title.
+- In a GitButler workspace `HEAD` is the workspace merge commit rather than your branch commit; `git_review_present` rejects it and asks for the branch commit instead.
 - A relative repository path is resolved from the calling agent's working directory, so a subagent's commits resolve in the directory that agent ran in.
 - Expanded files, scroll position and line wrapping are remembered per session for the same commit for 24 hours.
 - Binary files and non-UTF-8 files show a notice instead of a diff.

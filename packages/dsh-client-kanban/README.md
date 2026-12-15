@@ -125,7 +125,7 @@ The agent saves links with `kanban_add_link`:
 
 - Only absolute `http(s)` URLs, `dsh://sessions/{id}` URLs (opened in the app instead of a browser tab) and non-empty labels are accepted. One call saves one link to the caller's session. The same URL again updates its label and priority.
 - Lower `priority` sorts first (default `0`). Ties keep collection order.
-- The link icon on a board card, or after the session title in the session workspace (`sessionTabs.title.suffix`, id `kanban.session-links`), opens the list; a web link opens in a new tab. A session link opens the session; with the session workspace it opens the linked one as a window over the pane (from a title: the slot's `openSession`), from a card after opening the owning session like a card click. Sessions without links show no icon, and sidebar rows have none.
+- The link icon on a board card, or in the session workspace before the session title, right after the handoff ↑ parent button (`sessionTabs.title.prefix`, id `kanban.session-links`, order `10`; the parent button is order `0`), opens the list; a web link opens in a new tab. A session link opens the session; with the session workspace it opens the linked one as a window over the pane (from a title: the slot's `openSession`), from a card after opening the owning session like a card click. Sessions without links show no icon, and sidebar rows have none.
 - Links are stored in `/kanban` command events, so they reload with the session. Adding a link does not change the lane or enroll an unmanaged session. Deleted tasks reject links.
 
 ### Optional integrations
@@ -164,9 +164,9 @@ Persisted state is the `kanban` session projection (`stateVersion` 13), folded f
 
 The session list carries only statuses the host has already saved, so a closed session loses its status after a `stateVersion` bump. The client sends such sessions to `kanban/fillStatus` in one request (all non-subagent sessions of the selected board workspace, plus those relevant to the sidebar, see `isSessionRelevantToSidebar` in [src/client/store.ts](src/client/store.ts)) and then reloads the list once. The host reads each log, saves the checkpoint through `sessionProjectionCache.coldSnapshot`, and answers after the write is readable. Sessions that are live, already saved or awaiting a format migration are skipped. A session the host reports as failed is requested again on later list or status changes, up to 3 times; the count starts over when the remote reconnects or the page reloads.
 
-UI registrations: `main` key `kanban`, `sidebar.workspaces` (priority -10, kanban mode only), `sidebar.panellist`, `conversation.input.left`, `conversation.chat.commandview`, and the `sessionTabs.title.status` (dot) / `sessionTabs.tab.status` (dot, or close when not live) / `sessionTabs.title.suffix` / `sessionTabs.subagent.status` / `sessionTabs.toolbar.actions` (scratch menu) slots when `sessionTabs` is present.
+UI registrations: `main` key `kanban`, `sidebar.workspaces` (priority -10, kanban mode only), `sidebar.panellist`, `conversation.input.left`, `conversation.chat.commandview`, and the `sessionTabs.title.status` (dot) / `sessionTabs.tab.status` (dot, or close when not live) / `sessionTabs.title.prefix` (links) / `sessionTabs.subagent.status` / `sessionTabs.toolbar.actions` (scratch menu) slots when `sessionTabs` is present.
 
-Tests: [tests/](tests/). Stories: `pnpm run ladle`.
+Tests: [tests/](tests/).
 
 </details>
 

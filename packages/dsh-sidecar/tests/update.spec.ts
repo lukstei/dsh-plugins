@@ -230,7 +230,7 @@ describe("instruction call", () => {
 			resolveProblems: ["problem-1"],
 		});
 		expect(llm.prepareCall).toHaveBeenCalledWith(
-			{ provider: "p", model: "m", maxTokens: 2_000 },
+			{ provider: "p", model: "m", maxTokens: 4_000 },
 			expect.any(AbortSignal),
 			expect.any(Function),
 		);
@@ -656,6 +656,46 @@ describe("turn-end call", () => {
 			},
 		]);
 		expect(patch?.setNextSteps?.[2]?.quote.length).toBeLessThanOrEqual(400);
+	});
+
+	it("keeps an optional decision as its own optional step beside a required approval", async () => {
+		const ctx = new Context();
+		installLlm(
+			ctx,
+			toolCallChunks(
+				{
+					outcome: "Drafted configuration plan",
+					next_steps: [
+						{
+							kind: "required",
+							text: "Approve plan to apply changes",
+							quote: "Reply `go` to apply the preview above.",
+						},
+						{
+							kind: "optional",
+							text: "Choose whether to include mergetool settings",
+							quote: "Include optional mergetool settings?",
+						},
+					],
+				},
+				"update_card",
+			),
+		);
+
+		const patch = await requestPatch(ctx, input(CARD, "turn-end"));
+
+		expect(patch?.setNextSteps).toEqual([
+			{
+				kind: "required",
+				text: "Approve plan to apply changes",
+				quote: "Reply `go` to apply the preview above.",
+			},
+			{
+				kind: "optional",
+				text: "Choose whether to include mergetool settings",
+				quote: "Include optional mergetool settings?",
+			},
+		]);
 	});
 });
 

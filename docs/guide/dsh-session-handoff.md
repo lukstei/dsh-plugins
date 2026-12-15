@@ -141,7 +141,7 @@ See the [README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-s
 - After 5 idle minutes the bars drop to 70k and 100k, and they are also capped at 60% and 80% of the model's context window.
 - Handoff works from a session with at least one turn; a session without turns returns an error.
 - If a handoff fails after the new session was created, that session is archived; your current session stays as it was, so you can run `/handoff` again.
-- Model Experience: the new session gets one follow-up message telling the agent to read `HANDOFF.md`; nothing is added to tools or the system prompt.
+- Model Experience: the new session gets one follow-up message telling the agent to read `HANDOFF.md` and to treat the brief's session chain as one whole session; nothing is added to tools or the system prompt.
 
 ## Install
 

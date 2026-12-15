@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import test, { mock } from "node:test";
@@ -43,6 +49,8 @@ test("apply registers one exporter per output and routes by levels", (t) => {
 					target: "file",
 					filePath: auditFile,
 					levels: { default: -1, audit: 2 },
+					maxSize: 0,
+					maxFiles: 5,
 				},
 			],
 		});
@@ -90,10 +98,92 @@ test("createFileWriter creates directory and appends to file", () => {
 	const logFile = path.join(tmpDir, "nested", "test-log.txt");
 
 	try {
-		const writer = createFileWriter(logFile);
+		const writer = createFileWriter(logFile, { maxBytes: 0, maxFiles: 5 });
 		writer("first line\n");
 		writer("second line\n");
 		assert.equal(readFileSync(logFile, "utf8"), "first line\nsecond line\n");
+	} finally {
+		rmSync(tmpDir, { recursive: true, force: true });
+	}
+});
+
+test("createFileWriter rotates before a write that would exceed maxBytes", () => {
+	const tmpDir = mkdtempSync(path.join(tmpdir(), "log-test-"));
+	const logFile = path.join(tmpDir, "dsh.log");
+
+	try {
+		const writer = createFileWriter(logFile, { maxBytes: 20, maxFiles: 3 });
+		writer("aaaaaaaaaa\n"); // 11 bytes
+		writer("bbbbbbbbbb\n"); // 11 + 11 > 20 → rotate first
+		assert.equal(readFileSync(`${logFile}.1`, "utf8"), "aaaaaaaaaa\n");
+		assert.equal(readFileSync(logFile, "utf8"), "bbbbbbbbbb\n");
+		assert.equal(existsSync(`${logFile}.2`), false);
+	} finally {
+		rmSync(tmpDir, { recursive: true, force: true });
+	}
+});
+
+test("createFileWriter keeps at most maxFiles backups, dropping the oldest", () => {
+	const tmpDir = mkdtempSync(path.join(tmpdir(), "log-test-"));
+	const logFile = path.join(tmpDir, "dsh.log");
+
+	try {
+		const writer = createFileWriter(logFile, { maxBytes: 8, maxFiles: 2 });
+		writer("1111111\n"); // 8 bytes
+		writer("2222222\n");
+		writer("3333333\n");
+		writer("4444444\n");
+		assert.equal(readFileSync(logFile, "utf8"), "4444444\n");
+		assert.equal(readFileSync(`${logFile}.1`, "utf8"), "3333333\n");
+		assert.equal(readFileSync(`${logFile}.2`, "utf8"), "2222222\n");
+		assert.equal(existsSync(`${logFile}.3`), false);
+	} finally {
+		rmSync(tmpDir, { recursive: true, force: true });
+	}
+});
+
+test("createFileWriter counts an existing file toward maxBytes after a restart", () => {
+	const tmpDir = mkdtempSync(path.join(tmpdir(), "log-test-"));
+	const logFile = path.join(tmpDir, "dsh.log");
+
+	try {
+		writeFileSync(logFile, "x".repeat(15));
+		const writer = createFileWriter(logFile, { maxBytes: 20, maxFiles: 2 });
+		writer("0123456789"); // 15 + 10 > 20 → rotate
+		assert.equal(readFileSync(`${logFile}.1`, "utf8"), "x".repeat(15));
+		assert.equal(readFileSync(logFile, "utf8"), "0123456789");
+	} finally {
+		rmSync(tmpDir, { recursive: true, force: true });
+	}
+});
+
+test("createFileWriter never rotates when maxBytes is 0", () => {
+	const tmpDir = mkdtempSync(path.join(tmpdir(), "log-test-"));
+	const logFile = path.join(tmpDir, "dsh.log");
+
+	try {
+		const writer = createFileWriter(logFile, { maxBytes: 0, maxFiles: 1 });
+		for (let index = 0; index < 50; index++) writer("line of text\n");
+		assert.equal(existsSync(`${logFile}.1`), false);
+		assert.equal(readFileSync(logFile, "utf8"), "line of text\n".repeat(50));
+	} finally {
+		rmSync(tmpDir, { recursive: true, force: true });
+	}
+});
+
+test("createFileWriter writes an oversized record to a fresh file instead of rotating forever", () => {
+	const tmpDir = mkdtempSync(path.join(tmpdir(), "log-test-"));
+	const logFile = path.join(tmpDir, "dsh.log");
+
+	try {
+		const writer = createFileWriter(logFile, { maxBytes: 5, maxFiles: 2 });
+		writer("ab\n");
+		writer("this record is longer than maxBytes\n");
+		assert.equal(readFileSync(`${logFile}.1`, "utf8"), "ab\n");
+		assert.equal(
+			readFileSync(logFile, "utf8"),
+			"this record is longer than maxBytes\n",
+		);
 	} finally {
 		rmSync(tmpDir, { recursive: true, force: true });
 	}

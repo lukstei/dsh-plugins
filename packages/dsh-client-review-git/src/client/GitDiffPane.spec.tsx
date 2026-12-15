@@ -266,12 +266,13 @@ async function click(label: string): Promise<void> {
 	await act(async () => button.click());
 }
 
-test("shows the presented commit's repository, branch, and short sha", async () => {
+test("loads a branch-anchored scope without repeating its header in the pane", async () => {
 	const api = apiFixture();
 	await render(api, { scope: branchScope });
-	assert.match(container.textContent, /repo/);
-	assert.match(container.textContent, /feature/);
-	assert.match(container.textContent, /aaaaaaa · Commit title/);
+	assert.doesNotMatch(
+		container.textContent ?? "",
+		/repo|feature|aaaaaaa|Commit title/,
+	);
 	expect(container.querySelector('button[aria-label="Scope"]')).toBeNull();
 	expect(container.querySelector('button[aria-label="Refresh"]')).toBeNull();
 	assert.deepEqual(last(vi.mocked(api.view).mock.calls).slice(0, 2), [
@@ -280,12 +281,13 @@ test("shows the presented commit's repository, branch, and short sha", async () 
 	]);
 });
 
-test("a bare commit shows no branch crumb", async () => {
+test("loads a bare commit scope without a pane header", async () => {
 	const api = apiFixture();
 	await render(api, { scope: commitScope });
-	assert.match(container.textContent, /repo/);
-	expect(container.textContent).not.toMatch(/feature/);
-	assert.match(container.textContent, /aaaaaaa · Commit title/);
+	assert.doesNotMatch(
+		container.textContent ?? "",
+		/repo|feature|aaaaaaa|Commit title/,
+	);
 	assert.deepEqual(last(vi.mocked(api.view).mock.calls)[1], commitScope);
 });
 

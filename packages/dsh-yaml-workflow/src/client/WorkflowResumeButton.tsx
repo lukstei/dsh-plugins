@@ -7,7 +7,6 @@
 import type {} from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type { PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import type React from "react";
-import type { WorkflowRun } from "../types.ts";
 import {
 	resolveResumeCommand,
 	sendDiscardCommand,
@@ -15,6 +14,7 @@ import {
 } from "./actions.ts";
 import { useWorkflowClientContext } from "./context.ts";
 import { DiscardIcon, ResumePlayIcon } from "./icons.tsx";
+import type { ClientRun } from "./run.ts";
 import { useWorkflowState } from "./store.ts";
 import { getPausedGateDetails } from "./WorkflowCommandCard.tsx";
 import { WorkflowStyles } from "./WorkflowStyles.tsx";
@@ -32,11 +32,11 @@ export interface ResumeButtonDetails {
 /**
  * Derives contextual button label and tooltip for the resume button.
  * CONTRACT:
- * - Inputs: WorkflowRun (or undefined), and optional draft string.
+ * - Inputs: ClientRun (or undefined), and optional draft string.
  * - Outputs: ResumeButtonDetails with label and tooltip, or undefined if not resumable.
  */
 export function getResumeButtonDetails(
-	run: WorkflowRun | undefined,
+	run: ClientRun | undefined,
 	draft = "",
 ): ResumeButtonDetails | undefined {
 	if (!run) {

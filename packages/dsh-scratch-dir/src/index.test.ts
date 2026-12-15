@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
+import { MemorySessionDataService } from "@deepseek-ai/dsh-agent-loop-testkit";
 import { createScope } from "@deepseek-ai/dsh-scope";
 import {
 	buildSessionHeader,
@@ -27,6 +28,7 @@ function createScopedAgent(ctx: Context, key: object, id: string) {
 				undefined,
 				"snapshot",
 			),
+			ctx.sessionData,
 		),
 		{ mode: "create" },
 	);
@@ -37,7 +39,8 @@ function createScopedAgent(ctx: Context, key: object, id: string) {
 
 async function createContext(cwd: string): Promise<Context> {
 	const ctx = new Context();
-	new SystemPrompt(ctx, { includeHarnessIdentity: false });
+	await ctx.plugin(MemorySessionDataService);
+	new SystemPrompt(ctx, SystemPrompt.Config({ includeHarnessIdentity: false }));
 	ctx.provide("workingDirectory", { get: () => cwd });
 	apply(ctx);
 	return ctx;

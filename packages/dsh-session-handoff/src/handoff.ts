@@ -292,6 +292,8 @@ export function handoffInstruction(sessionId: string, file: string): string {
 	return [
 		`The handoff brief for session ${sessionId} is at ${file}.`,
 		"",
+		'This session continues the session chain listed in that brief. Treat that chain and this session as one whole session: earlier work in the chain belongs to this session, and "this session" includes the whole chain.',
+		"",
 		"Read that file now, then reply with a short Markdown summary in this exact structure and stop:",
 		"- **Goal:** <1-2 sentences>",
 		"- **State:** <1-2 sentences>",

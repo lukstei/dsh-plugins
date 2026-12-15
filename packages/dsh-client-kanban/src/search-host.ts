@@ -12,7 +12,7 @@ import {
 import type { SessionPersistenceRevision } from "@deepseek-ai/dsh-session-persistence";
 import type {} from "@deepseek-ai/dsh-session-projection-cache";
 import type { SessionEventMetadataFilter } from "@deepseek-ai/dsh-session-query";
-import type {} from "@deepseek-ai/dsh-session-store";
+import { Session } from "@deepseek-ai/dsh-session-store";
 import { TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import type {} from "@deepseek-ai/dsh-typert-registry";
 import type { z } from "zod";
@@ -130,6 +130,8 @@ export class KanbanSearch extends TypertRemoteService {
 		"sessionQuery",
 		"sessionPersistence",
 		"sessionProjectionCache",
+		"sessionProjections",
+		"sessionData",
 		"sessions",
 		"remoteAccess",
 		"typert",
@@ -306,8 +308,8 @@ export class KanbanSearch extends TypertRemoteService {
 		if (stored === undefined || stored.formatStatus === "migration-required")
 			return;
 		const isSaved = (header: typeof stored.header) =>
-			this.ctx.sessionProjectionCache.cachedSnapshot(header, ["kanban"])?.values
-				.kanban !== undefined;
+			this.ctx.sessionProjections.getProjectionsFromCache(header, ["kanban"])
+				?.values.kanban !== undefined;
 		if (isSaved(stored.header)) return;
 		let header: typeof stored.header;
 		{
@@ -318,12 +320,14 @@ export class KanbanSearch extends TypertRemoteService {
 			// edge case: the session resumed during the read, so its own checkpoints are newer
 			if (this.ctx.sessions.get(id) !== undefined) return;
 			header = observation.header;
-			this.ctx.sessionProjectionCache.coldSnapshot(
-				header,
-				observation.inheritedEventCount,
-				// edge case: the synthetic "interrupted turn" events past this count are not in the log
-				observation.events.slice(0, observation.persistedEventCount),
-			);
+			const data = await this.ctx.sessionData.open(id, {
+				mode: "write",
+				signal,
+			});
+			const session = Session.fromData(data, { mode: "restore" });
+			data.flush();
+			await this.ctx.sessionProjectionCache.write(session);
+			data.close();
 		}
 		// edge case: coldSnapshot does not await its write, and the caller reloads the list right after
 		for (let attempt = 0; !isSaved(header); attempt += 1) {

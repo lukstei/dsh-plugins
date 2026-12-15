@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-sidecar",
-	"version": "0.2.3-alpha.4.2",
+	"version": "0.3.0-rc.1.1",
 	"description": "A live status card per session, kept up to date by a cheap model",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -32,8 +32,6 @@
 		"dev": "tsdown --config tsdown.config.ts --watch",
 		"check": "biome check --reporter=concise .",
 		"typecheck": "tsc --noEmit",
-		"ladle": "ladle serve",
-		"ladle:build": "mkdir -p build && ladle build",
 		"test": "vitest run --reporter=minimal",
 		"verify": "pnpm --silent run check && pnpm --silent run build && pnpm --silent run typecheck && pnpm --silent run test",
 		"prepack": "pnpm run build"

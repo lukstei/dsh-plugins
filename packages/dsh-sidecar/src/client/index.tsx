@@ -52,11 +52,9 @@ export function apply(ctx: ClientContext): void {
 	const sectionActions = (
 		deps: SidecarRevealDeps,
 		sessionId: SessionId,
-		optionsInTitleRow: boolean,
 		openReview?: SidecarSectionProps["openReview"],
 	) => ({
 		openReview,
-		optionsInTitleRow,
 		// The opener is the capability: a surface that can open a window can jump across sessions.
 		canOpenForeign: deps.openForeign !== undefined,
 		revealTurn: (target: SidecarRevealTarget) =>
@@ -77,12 +75,26 @@ export function apply(ctx: ClientContext): void {
 						label: SECTION_LABEL,
 						// The native view has no subwindows: a carried entry stays a plain row.
 						inject: (sessionId: SessionId) =>
-							sectionActions({ sessions }, sessionId, false),
+							sectionActions({ sessions }, sessionId),
 					},
 					SidecarSection,
 				),
 			),
 		"sidecar: native panel section",
+	);
+	// Both panels draw the options button at the end of the Timeline title row.
+	ctx.effect(
+		() =>
+			ctx.slots.inject("conversation.session.panel.section.actions", () =>
+				ctx.slots.register(
+					{
+						name: "conversation.session.panel.section.actions",
+						key: "sidecar",
+					},
+					SidecarOptionsButton,
+				),
+			),
+		"sidecar: native title control",
 	);
 
 	// The session tabs panel's section; the nested plugin waits for the tabs service.
@@ -123,8 +135,6 @@ export function apply(ctx: ClientContext): void {
 												}),
 										},
 										sessionId,
-										// This panel leaves its section title row free for controls.
-										true,
 										// The review plugin registers the window; without it a commit row scrolls to its turn.
 										reviewWindowReady
 											? (scope) =>
@@ -143,8 +153,7 @@ export function apply(ctx: ClientContext): void {
 					),
 				"sidecar: session tabs section",
 			);
-			// The options button lives in this panel's section title row; the card below
-			// leaves it out, so one surface never draws the control twice.
+			// The options button lives in this panel's section title row.
 			panelCtx.effect(
 				() =>
 					panelCtx.slots.inject("sessionTabs.panel.section.actions", () =>

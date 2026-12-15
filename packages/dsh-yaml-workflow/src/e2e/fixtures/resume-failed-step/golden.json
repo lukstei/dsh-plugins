@@ -1,0 +1,29 @@
+{
+	"status": "completed",
+	"step": 2,
+	"pauseReason": null,
+	"outputs": {
+		"result": "Mock subagent output for Step 1 of 2: Subagent"
+	},
+	"title": "Resume Failed Step",
+	"prompts": 0,
+	"subagents": 2,
+	"displays": [
+		{
+			"kind": "step",
+			"step": 0,
+			"label": "Step 1 of 2: Subagent"
+		},
+		{
+			"kind": "step",
+			"step": 0,
+			"label": "Step 1 of 2: Subagent"
+		},
+		{
+			"kind": "print",
+			"step": 1,
+			"text": "Result: Mock subagent output for Step 1 of 2: Subagent"
+		}
+	],
+	"lastResult": "success"
+}

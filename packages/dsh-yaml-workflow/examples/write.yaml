@@ -75,7 +75,7 @@ steps:
       Output numbered findings `C1, C2...`: title, severity (`major | minor`), exact 1-2 sentence quote (or section reference for macro flow), why it weakens credibility, and fix direction.
 
   - name: "Slop & Cadence Scan"
-    subagent: "{{args.model}}"
+    subagent: { model: "{{args.model}}", with: [skills] }
     output: slop_findings
     prompt: |
       If `<writing-brief>` has `Status: STOP`, output "Skipped." and stop.

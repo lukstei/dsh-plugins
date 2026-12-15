@@ -269,7 +269,7 @@ describe("Session jobs pill", () => {
 		expect(rowMeta(0)).toBe("bash · 22s · exit code: 2");
 	});
 
-	it("keeps a short job out of the count, then counts it through the linger", () => {
+	it("shows a live job only after the entry delay and counts it through the linger", () => {
 		const done = job({
 			id: "bash-2",
 			status: "completed",
@@ -278,7 +278,8 @@ describe("Session jobs pill", () => {
 		ui.rows = [job({ id: "bash-1", startedAt: 100_000 }), done];
 
 		render();
-		expect(pillText()).toBe("2 jobs");
+		expect(pillText()).toBe("1 job");
+		expect(menuProps().items).toHaveLength(1);
 
 		vi.advanceTimersByTime(JOB_PILL_ACTIVE_AFTER_MS);
 		render();
@@ -299,6 +300,38 @@ describe("Session jobs pill", () => {
 		vi.advanceTimersByTime(JOB_PILL_ACTIVE_LINGER_MS);
 		render();
 		expect(pillText()).toBe("2 jobs");
+	});
+
+	it("never renders the pill for a job removed inside the entry delay", () => {
+		ui.rows = [job({ id: "bash-1", startedAt: 100_000 })];
+
+		expect(render()).toBeNull();
+		expect(ui.jsx.mock.calls.some(([type]) => type === "Menu")).toBe(false);
+
+		vi.advanceTimersByTime(JOB_PILL_ACTIVE_AFTER_MS - 1);
+		ui.rows = [];
+		render();
+		expect(ui.jsx.mock.calls.some(([type]) => type === "Menu")).toBe(false);
+	});
+
+	it("keeps a visible roster stable when a short job comes and goes", () => {
+		const settled = job({
+			id: "bash-1",
+			status: "completed",
+			startedAt: 0,
+			finishedAt: 100,
+		});
+		ui.rows = [settled, job({ id: "bash-2", startedAt: 100_000 })];
+
+		render();
+		expect(pillText()).toBe("1 job");
+		expect(menuProps().items.map((item) => item.id)).toEqual(["bash-1"]);
+
+		vi.advanceTimersByTime(JOB_PILL_ACTIVE_AFTER_MS - 1);
+		ui.rows = [settled];
+		render();
+		expect(pillText()).toBe("1 job");
+		expect(menuProps().items.map((item) => item.id)).toEqual(["bash-1"]);
 	});
 
 	it("samples the real clock on the first frame after a session switch", () => {
@@ -326,10 +359,14 @@ describe("Session jobs pill", () => {
 		expect(pillText()).toBe("1/2 jobs");
 	});
 
-	it("arms no boundary timer while the roster holds a single job", () => {
+	it("arms the entry boundary timer for a lone live job", () => {
 		ui.rows = [job({ id: "bash-1", startedAt: 100_000 })];
+		expect(render()).toBeNull();
+		expect(vi.getTimerCount()).toBe(1);
+
+		vi.advanceTimersByTime(JOB_PILL_ACTIVE_AFTER_MS);
 		render();
-		expect(vi.getTimerCount()).toBe(0);
+		expect(menuProps().items.map((item) => item.id)).toEqual(["bash-1"]);
 	});
 
 	it("opens the session's native view when a job row is chosen", () => {

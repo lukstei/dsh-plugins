@@ -1,0 +1,27 @@
+{
+	"status": "completed",
+	"step": 2,
+	"pauseReason": null,
+	"outputs": {},
+	"title": "Code Review and Build",
+	"prompts": 2,
+	"subagents": 0,
+	"displays": [
+		{
+			"kind": "step",
+			"step": 0,
+			"label": "Step 1 of 2: Run Tests"
+		},
+		{
+			"kind": "step",
+			"step": 0,
+			"label": "Step 1 of 2: Run Tests"
+		},
+		{
+			"kind": "print",
+			"step": 1,
+			"text": "Build completed successfully"
+		}
+	],
+	"lastResult": "success"
+}

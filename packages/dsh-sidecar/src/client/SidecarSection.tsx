@@ -2,8 +2,7 @@
  * Purpose: The Sidecar card as one session panel section, in the session tabs panel and the native Session panel.
  * Contract:
  * - Inputs: the `sidecar` projection (the wire view) and the panel's owner props.
- * - Outputs: source-turn timeline rows, the current Request and Outcome, scoped failure notices, and the
- *   options button in its own row wherever the panel does not draw it in the section title.
+ * - Outputs: source-turn timeline rows, the current Request and Outcome, and scoped failure notices.
  * - Errors: a failed jump is shown under its row, a failed update at the end of the card; card text renders as plain text.
  */
 import {
@@ -25,6 +24,7 @@ import type {} from "@lukstei/dsh-client-session-tabs/client-contract";
 import { quoteToComposer } from "@lukstei/dsh-util/client/quote.ts";
 import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
 import {
+	type SessionAlert,
 	sessionActivityOf,
 	sessionAlertLabel,
 	subagentPendingInteraction,
@@ -37,11 +37,22 @@ import type {
 } from "@lukstei/dsh-util/sidecar/types.ts";
 import { formatAge } from "@lukstei/dsh-util/time";
 import type { PresentedReviewScope } from "@lukstei/dsh-util/types";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import {
+	type FocusEvent,
+	type ReactNode,
+	useEffect,
+	useId,
+	useState,
+} from "react";
+import {
+	clearQuoteSource,
+	type QuoteSource,
+	showQuoteSource,
+} from "./quote-highlight.ts";
 import { ReplyIcon } from "./ReplyIcon.tsx";
-import { RowOptionsMenu } from "./RowOptionsMenu.tsx";
 import type { SidecarRevealOutcome, SidecarRevealTarget } from "./reveal.ts";
 import { useRowVisibility } from "./row-visibility.ts";
+import { type RowClass, windowTimeline } from "./timeline-window.ts";
 
 /** The glyph of each row kind, with the label that names it; the Ladle story draws its legend from here. */
 export const ROW_ICONS = {
@@ -60,8 +71,6 @@ export type SidecarSectionProps = PropsRuntime<"sessionTabs.panel.section"> & {
 	revealTurn: (target: SidecarRevealTarget) => Promise<SidecarRevealOutcome>;
 	/** Whether this surface can open another session's window (the tabs workspace can). */
 	canOpenForeign: boolean;
-	/** Whether the panel draws the options button in the section title row instead of the card. */
-	optionsInTitleRow: boolean;
 	/** Opens a commit's review window; absent where no review window can open. */
 	openReview?: ((scope: PresentedReviewScope) => void) | undefined;
 };
@@ -102,6 +111,7 @@ function useMinuteClock(): number {
  * @param props.action - a press action that takes precedence over the jump.
  * @param props.done - render the resolved style, e.g. a problem that was fixed.
  * @param props.nextStep - render the row as a next step of this kind: leading reply icon, emphasized when required.
+ * @param props.peek - the answer passage this next step came from; hovering or focusing the row highlights it.
  * @param props.system - render the card's own copy, not a model-written entry.
  * @returns the native panel row.
  */
@@ -115,6 +125,7 @@ function TextRow({
 	action,
 	done,
 	nextStep,
+	peek,
 	system,
 }: {
 	text: string;
@@ -126,6 +137,7 @@ function TextRow({
 	action?: RowAction | undefined;
 	done?: boolean;
 	nextStep?: "required" | "optional";
+	peek?: QuoteSource | undefined;
 	system?: boolean;
 }) {
 	const [element, setElement] = useState<HTMLSpanElement | null>(null);
@@ -198,6 +210,21 @@ function TextRow({
 			})
 			.finally(() => setBusy(false));
 	};
+	// A next step reveals where its words came from while the pointer or keyboard focus is on it.
+	const peeks =
+		peek === undefined
+			? {}
+			: {
+					onMouseEnter: () => showQuoteSource(peek),
+					onMouseLeave: clearQuoteSource,
+					onBlur: clearQuoteSource,
+					onFocus: (event: FocusEvent<HTMLButtonElement>) => {
+						// A press focuses the row too; only keyboard focus reveals the source.
+						if (event.currentTarget.matches(":focus-visible")) {
+							showQuoteSource(peek);
+						}
+					},
+				};
 	const title =
 		action !== undefined
 			? action.title
@@ -219,6 +246,7 @@ function TextRow({
 			}
 			title={title}
 			onClick={press}
+			{...peeks}
 		>
 			{leading}
 			{content}
@@ -266,6 +294,18 @@ function TextRow({
 			)}
 		</>
 	);
+}
+
+/**
+ * The card's wording of a blocked session's alert. Permission reads as an instruction to the
+ * user here; the shared label stays "Permission" for the Kanban badges.
+ * @param alert - what the session waits for.
+ * @returns the text the Outcome row shows in place of an outcome.
+ */
+function alertCopy(alert: SessionAlert): string {
+	return alert === "permission"
+		? "Permission needed"
+		: sessionAlertLabel(alert);
 }
 
 /**
@@ -375,8 +415,6 @@ function isResolvedProblem(entry: TimelineRow): boolean {
 	return entry.kind === "problem" && entry.resolvedTurn !== undefined;
 }
 
-const RECENT_TURNS = 5;
-
 /** Turn numbers are local to a source session, including after a handoff. */
 function orderedTurns(card: SidecarCard, commits: readonly SidecarCommit[]) {
 	const sessions = new Map<string | undefined, Map<number, TimelineRow[]>>();
@@ -428,69 +466,52 @@ export function SidecarSection({
 	dismissOverlay,
 	revealTurn,
 	canOpenForeign,
-	optionsInTitleRow,
 	openReview,
 }: SidecarSectionProps) {
 	const card = useProjection("sidecar");
 	const sessionsById = useSessions((state) => state.byId);
 	const statuses = useSessionStatus((state) => state);
-	const [pastGoalsOpen, setPastGoalsOpen] = useState(false);
 	const [historyOpen, setHistoryOpen] = useState(false);
-	const [resolvedOpen, setResolvedOpen] = useState(false);
 	const now = useMinuteClock();
 	const visible = useRowVisibility();
 	const headingId = useId();
+	// A newer live block replaces the row the pointer may still be over, and a closing card
+	// leaves its passage behind, so the mark ends with the block it belongs to.
+	const liveTurn =
+		card === null || card === undefined ? null : (card.current?.turn ?? null);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the value keys the cleanup; the effect never reads it
+	useEffect(() => clearQuoteSource, [liveTurn]);
 	if (card === null || card === undefined) return null;
-	const goals = card.timeline.filter(({ kind }) => kind === "goal");
-	const currentGoal = goals.at(-1);
-	const pastGoals = goals.slice(0, -1);
-	// Keep the existing turn cutoff for other rows, even when a turn held only a goal.
+	const currentGoal = card.timeline
+		.filter(({ kind }) => kind === "goal")
+		.at(-1);
+	// Flow order is oldest first; the live turn is the newest local turn, so it lands last.
 	const { unlocated, turns } = orderedTurns(
 		card,
 		visible.commits ? card.commits : [],
 	);
-	const current = card.current;
-	// The live group is the session's newest human turn, so a row lands there even while the
-	// live block still describes an older turn.
-	const liveIndex =
-		card.liveTurn === null
-			? -1
-			: turns.findIndex(
-					({ session, turn }) =>
-						session === undefined && turn === card.liveTurn,
-				);
-	const currentRows = liveIndex === -1 ? undefined : turns[liveIndex];
-	const history =
-		liveIndex === -1
-			? turns
-			: [...turns.slice(0, liveIndex), ...turns.slice(liveIndex + 1)];
-	const cutoff = Math.max(0, history.length - RECENT_TURNS);
-	const currentEntries = currentRows === undefined ? [] : currentRows.entries;
-	const earlierAll = [
+	// The current goal is the header; every other row, past goals included, is in the flow.
+	const flow = [
 		...unlocated,
-		...history.slice(0, cutoff).flatMap(({ entries }) => entries),
-	];
-	const recentAll = history.slice(cutoff).flatMap(({ entries }) => entries);
-	// Resolved problems leave the timeline and share one expandable line.
-	const resolved = [...earlierAll, ...recentAll, ...currentEntries].filter(
-		isResolvedProblem,
+		...turns.flatMap(({ entries }) => entries),
+	].filter((entry) => entry !== currentGoal);
+	const current = card.current;
+	// Resolved problems fold first: they never take a collapsed slot, so Show earlier holds them.
+	const rowClass = (entry: TimelineRow): RowClass => {
+		if (entry.kind === "goal") return "goal";
+		if (entry.kind === "problem")
+			return isResolvedProblem(entry) ? "resolved" : "open";
+		return "countable";
+	};
+	// Collapsed: open problems and the newest countable rows. Expanded: the whole flow, past goals first.
+	const { listed, earlierAvailable } = windowTimeline(
+		flow,
+		rowClass,
+		historyOpen,
 	);
-	const earlier = earlierAll.filter(
-		(entry) => entry.kind !== "goal" && !isResolvedProblem(entry),
-	);
-	const recent = recentAll.filter(
-		(entry) => entry.kind !== "goal" && !isResolvedProblem(entry),
-	);
-	const currentOpen = currentEntries.filter(
-		(entry) => entry.kind !== "goal" && !isResolvedProblem(entry),
-	);
-	const openEarlier = earlier.filter(
-		(entry) => entry.kind === "problem",
-	).length;
-	const hasTimelineRows =
-		currentGoal !== undefined ||
-		earlier.length + resolved.length + recent.length > 0 ||
-		currentOpen.length > 0;
+	// The control's state ends with the control: a card that folds nothing must not reopen expanded later.
+	if (historyOpen && !earlierAvailable) setHistoryOpen(false);
+	const hasTimelineRows = currentGoal !== undefined || flow.length > 0;
 	// A card whose only rows were hidden commits still holds the control that brings them back.
 	const hiddenCommits = visible.commits ? 0 : card.commits.length;
 	const failures =
@@ -609,7 +630,7 @@ export function SidecarSection({
 	// and a finished turn without an outcome or in-flight summary names the missing outcome.
 	const agentText = outcomeMissing
 		? activity.alert !== undefined
-			? sessionAlertLabel(activity.alert)
+			? alertCopy(activity.alert)
 			: active
 				? ""
 				: "No outcome"
@@ -628,55 +649,17 @@ export function SidecarSection({
 
 	return (
 		<div data-sidecar-card="">
-			{optionsInTitleRow ? null : <RowOptionsMenu />}
 			{hasTimelineRows ? (
 				<section className="dsh-sidecar-timeline" aria-label="Timeline">
-					{pastGoals.length === 0 ? null : (
-						<>
-							<Disclosure
-								label={`Past goals (${pastGoals.length})`}
-								expanded={pastGoalsOpen}
-								toggle={() => setPastGoalsOpen((open) => !open)}
-							/>
-							{pastGoalsOpen
-								? pastGoals.map((goal, index) => row(goal, index))
-								: null}
-						</>
-					)}
-					{currentGoal === undefined
-						? null
-						: row(currentGoal, pastGoals.length)}
-					{earlier.length === 0 ? null : (
+					{currentGoal === undefined ? null : row(currentGoal, 0)}
+					{earlierAvailable ? (
 						<Disclosure
-							label={
-								historyOpen
-									? "Hide earlier"
-									: openEarlier === 0
-										? "Show earlier"
-										: `Show earlier (${openEarlier} open ${openEarlier === 1 ? "problem" : "problems"})`
-							}
+							label={historyOpen ? "Hide earlier" : "Show earlier"}
 							expanded={historyOpen}
 							toggle={() => setHistoryOpen((open) => !open)}
 						/>
-					)}
-
-					{historyOpen
-						? earlier.map((entry, index) => row(entry, index))
-						: null}
-					{resolved.length === 0 ? null : (
-						<>
-							<Disclosure
-								label={`${resolved.length} resolved ${resolved.length === 1 ? "problem" : "problems"}`}
-								expanded={resolvedOpen}
-								toggle={() => setResolvedOpen((open) => !open)}
-							/>
-							{resolvedOpen
-								? resolved.map((entry, index) => row(entry, index))
-								: null}
-						</>
-					)}
-					{recent.map((entry, index) => row(entry, index))}
-					{currentOpen.map((entry, index) => row(entry, index))}
+					) : null}
+					{listed.map((entry) => row(entry, flow.indexOf(entry)))}
 				</section>
 			) : null}
 			{current === null ? null : (
@@ -738,6 +721,11 @@ export function SidecarSection({
 									}
 									full
 									nextStep={step.kind}
+									peek={{
+										session: current.session ?? sessionId,
+										turn: current.turn,
+										quote: step.quote,
+									}}
 									icon={<ReplyIcon />}
 									action={{
 										title: "Quote in reply box",

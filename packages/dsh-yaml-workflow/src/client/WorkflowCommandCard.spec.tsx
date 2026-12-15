@@ -3,13 +3,13 @@ import type { ChatNode } from "@deepseek-ai/dsh-client-ui-chat/client";
 // @ts-expect-error react-dom lacks bundled type declarations in devDependencies
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { validateWorkflowInvocation } from "../adapter/commands.ts";
+import { startNewRun } from "../adapter/entry.ts";
 import { WorkflowTestRunner } from "../e2e/test-runner.ts";
 import { parseInvocationInput, resolveWorkflowArgs } from "../parser.ts";
-import {
-	executeValidatedWorkflow,
-	validateWorkflowInvocation,
-} from "../runner.ts";
-import type { WorkflowInvocation, WorkflowRun } from "../types.ts";
+import type { WorkflowInvocation } from "../types.ts";
+import type { ClientRun } from "./run.ts";
+import { runState } from "./test-support.ts";
 import {
 	getPausedGateDetails,
 	resolveWorkflowCommand,
@@ -47,7 +47,7 @@ steps:
   - print: "{{args.effort}} {{args.cluster_url}} {{args.instructions}} {{args.review}} {{args.smells}}"
 `;
 
-function createNode(run: WorkflowRun): ChatNode<"wf-state"> {
+function createNode(run: ClientRun): ChatNode<"wf-state"> {
 	return {
 		key: "copy-test",
 		kind: "wf-state",
@@ -78,7 +78,11 @@ describe("workflow command copy", () => {
 			const validated = await validateWorkflowInvocation(input, runner);
 			assert.equal(validated.kind, "valid");
 			assert.ok(validated.kind === "valid");
-			await executeValidatedWorkflow(validated, runner);
+			const result = await startNewRun(
+				{ doc: validated.doc, invocation: validated.invocation },
+				runner,
+			);
+			assert.equal(result.kind, "success");
 
 			const replayed = runner.getLatestRun();
 			assert.ok(replayed);
@@ -141,10 +145,10 @@ describe("workflow command copy", () => {
 						resolvedArgs: validated.invocation.resolvedArgs,
 						runId: validated.invocation.runId,
 					};
-			const run: WorkflowRun = {
+			const run: ClientRun = {
 				workflow: validated.doc,
 				invocation,
-				state: validated.state,
+				state: runState({ step: 0, status: "running" }),
 			};
 			const html = renderToStaticMarkup(
 				<WorkflowCommandCard node={createNode(run)} />,
@@ -159,13 +163,13 @@ describe("workflow command copy", () => {
 
 describe("getPausedGateDetails", () => {
 	it("returns undefined if run state is not paused", () => {
-		const run: WorkflowRun = {
+		const run: ClientRun = {
 			workflow: {
 				args: {},
 				steps: [{ kind: "prompt", name: "Step 1", prompt: "p", gate: true }],
 			},
 			invocation: { targetPath: "test.yaml", runId: "r1", resolvedArgs: {} },
-			state: { stepIndex: 0, status: "running" },
+			state: runState({ step: 0, status: "running" }),
 		};
 		assert.equal(getPausedGateDetails(run), undefined);
 	});
@@ -174,7 +178,7 @@ describe("getPausedGateDetails", () => {
 		const makeRun = (
 			gate: string | boolean | undefined,
 			resolvedArgs: Record<string, string>,
-		): WorkflowRun => ({
+		): ClientRun => ({
 			workflow: {
 				args: {},
 				steps: [
@@ -183,7 +187,7 @@ describe("getPausedGateDetails", () => {
 				],
 			},
 			invocation: { targetPath: "test.yaml", runId: "r1", resolvedArgs },
-			state: { stepIndex: 0, status: "paused", pauseReason: "gate" },
+			state: runState({ step: 0, status: "paused", reason: "gate" }),
 		});
 
 		// gate: true -> stepName
@@ -217,7 +221,7 @@ describe("getPausedGateDetails", () => {
 
 describe("failed workflow card", () => {
 	it("shows the failure, the failed step and a retry hint", () => {
-		const run: WorkflowRun = {
+		const run: ClientRun = {
 			workflow: {
 				args: {},
 				steps: [
@@ -230,12 +234,12 @@ describe("failed workflow card", () => {
 				runId: "r1",
 				resolvedArgs: {},
 			},
-			state: {
-				stepIndex: 1,
+			state: runState({
+				step: 1,
 				status: "paused",
-				pauseReason: "failed",
+				reason: "failed",
 				error: "provider returned 500",
-			},
+			}),
 		};
 
 		const html = renderToStaticMarkup(
@@ -252,26 +256,29 @@ describe("failed workflow card", () => {
 });
 
 describe("aborted workflow card", () => {
-	it("names the boundary when a run ended after its last step", () => {
-		const run: WorkflowRun = {
+	it("names the step a discarded run stopped at", () => {
+		const run: ClientRun = {
 			workflow: {
 				args: {},
-				steps: [{ kind: "prompt", name: "Plan", prompt: "plan" }],
+				steps: [
+					{ kind: "prompt", name: "Plan", prompt: "plan" },
+					{ kind: "prompt", name: "Implement", prompt: "implement" },
+				],
 			},
 			invocation: {
 				targetPath: "test.yaml",
 				runId: "r1",
 				resolvedArgs: {},
 			},
-			state: {
-				stepIndex: 1,
+			state: runState({
+				step: 1,
 				status: "aborted",
-			},
+			}),
 		};
 
 		const html = renderToStaticMarkup(
 			<WorkflowCommandCard node={createNode(run)} />,
 		);
-		assert.match(html, /Workflow discarded after the last step/);
+		assert.match(html, /Workflow discarded at step 2 of 2/);
 	});
 });

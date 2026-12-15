@@ -1,7 +1,0 @@
-name: Resume Continuation Error
-steps:
-  - name: Subagent
-    prompt: "Do the task"
-    subagent: true
-    output: result
-  - print: "Result: {{outputs.result}}"

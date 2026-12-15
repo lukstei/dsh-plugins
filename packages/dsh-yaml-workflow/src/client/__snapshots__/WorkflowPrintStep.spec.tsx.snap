@@ -1,8 +1,14 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`renders print step view: expanded output 1`] = `"<div class="dsh-wf-print-step" data-expanded="true" data-collapsible="true"><div class="dsh-wf-print-content"><div><div data-markdown=""></div></div></div><button type="button" class="dsh-wf-print-toggle" aria-expanded="true">Show less</button></div>"`;
+
+exports[`renders print step view: overflowing collapsed output 1`] = `"<div class="dsh-wf-print-step" data-expanded="false" data-collapsible="true"><div class="dsh-wf-print-content"><div><div data-markdown=""></div></div></div><button type="button" class="dsh-wf-print-toggle" aria-expanded="false">Show more</button></div>"`;
+
+exports[`renders print step view: short collapsed output 1`] = `"<div class="dsh-wf-print-step" data-expanded="false" data-collapsible="false"><div class="dsh-wf-print-content"><div><div data-markdown=""></div></div></div></div>"`;
+
 exports[`renders print step with markdown factory: fenced markdown code block 1`] = `
 {
-  "html": "<div class="dsh-wf-print-step"><div data-markdown=""></div></div>",
+  "html": "<div class="dsh-wf-print-step" data-expanded="false" data-collapsible="false"><div class="dsh-wf-print-content"><div><div data-markdown=""></div></div></div></div>",
   "markdown": [
     [
       "conversation.chat.reasoning.content",
@@ -20,7 +26,7 @@ env: production
 
 exports[`renders print step with markdown factory: markdown bullet list and inline code 1`] = `
 {
-  "html": "<div class="dsh-wf-print-step"><div data-markdown=""></div></div>",
+  "html": "<div class="dsh-wf-print-step" data-expanded="false" data-collapsible="false"><div class="dsh-wf-print-content"><div><div data-markdown=""></div></div></div></div>",
   "markdown": [
     [
       "conversation.chat.reasoning.content",
@@ -37,7 +43,7 @@ exports[`renders print step with markdown factory: markdown bullet list and inli
 
 exports[`renders print step with markdown factory: queued workflow invocation 1`] = `
 {
-  "html": "<div class="dsh-wf-print-step"><div data-markdown=""></div></div>",
+  "html": "<div class="dsh-wf-print-step" data-expanded="false" data-collapsible="false"><div class="dsh-wf-print-content"><div><div data-markdown=""></div></div></div></div>",
   "markdown": [
     [
       "conversation.chat.reasoning.content",
@@ -54,7 +60,7 @@ exports[`renders print step with markdown factory: queued workflow invocation 1`
 
 exports[`renders print step with markdown factory: single line print 1`] = `
 {
-  "html": "<div class="dsh-wf-print-step"><div data-markdown=""></div></div>",
+  "html": "<div class="dsh-wf-print-step" data-expanded="false" data-collapsible="false"><div class="dsh-wf-print-content"><div><div data-markdown=""></div></div></div></div>",
   "markdown": [
     [
       "conversation.chat.reasoning.content",

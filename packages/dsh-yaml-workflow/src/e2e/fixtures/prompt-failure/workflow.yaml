@@ -1,3 +1,0 @@
-name: Prompt Failure
-steps:
-  - prompt: "Prompt error"

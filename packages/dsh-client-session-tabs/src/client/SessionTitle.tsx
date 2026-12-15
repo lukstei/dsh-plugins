@@ -176,9 +176,7 @@ export function SessionTitle({
 						>
 							{workspaceTitle}
 						</span>
-						<span className="dsh-tabs-crumb-sep" aria-hidden="true">
-							/
-						</span>
+						<span className="dsh-tabs-crumb-sep" aria-hidden="true" />
 					</span>
 				)}
 				{ancestry.map((summary, index) => {
@@ -191,7 +189,9 @@ export function SessionTitle({
 							: summary.displayTitle;
 					return (
 						<span key={summary.id} className="dsh-tabs-crumb-seg">
-							{index > 0 && <span className="dsh-tabs-crumb-sep">/</span>}
+							{index > 0 && (
+								<span className="dsh-tabs-crumb-sep" aria-hidden="true" />
+							)}
 							{isLast && renderSlot("sessionTabs.title.prefix", titleActions)}
 							{isLast ? (
 								<CopyText

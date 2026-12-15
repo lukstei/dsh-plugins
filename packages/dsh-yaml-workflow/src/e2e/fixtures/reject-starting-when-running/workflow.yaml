@@ -1,3 +1,0 @@
-name: "New Flow"
-steps:
-  - print: "hello"

@@ -150,7 +150,10 @@ describe("SessionToolbar", () => {
 			root.render(createElement(Harness));
 		});
 		// the window row carries the origin badge, so the crumb drops the prefix
-		expect(container.textContent).toBe("DOTRepo/Parent/UPChildLINKS");
+		expect(container.textContent).toBe("DOTRepoParentUPChildLINKS");
+		expect(
+			container.querySelectorAll(".dsh-tabs-crumb-sep[aria-hidden='true']"),
+		).toHaveLength(2);
 		openSession?.(parentId);
 		expect(open).toHaveBeenCalledWith(
 			parentId,
@@ -178,7 +181,7 @@ describe("SessionToolbar", () => {
 		});
 		// the toolbar adds the short session id inside the title's line, before the suffix slot
 		expect(container.textContent).toBe(
-			"DOTRepo/Parent/UPSubagent: ChildchildLINKS",
+			"DOTRepoParentUPSubagent: ChildchildLINKS",
 		);
 	});
 

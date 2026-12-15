@@ -36,7 +36,7 @@ Levels: `-1` silenced, `0` ERROR, `1` WARN, `2` INFO, `3` DEBUG. `default` is th
 
 ## Settings you might change
 
-The `outputs` list is the only setting. Each entry has `target` (`stdout` or `file`), `filePath` (file only, `~` expands) and `levels`. Details are in the [package README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-log#readme).
+The `outputs` list is the only setting. Each entry has `target` (`stdout` or `file`), `filePath` (file only, `~` expands), `levels`, and for files `maxSize` (bytes before rotation, default 10 MiB, `0` disables) and `maxFiles` (backups kept, default 5). Details are in the [package README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-log#readme).
 
 ## Works with
 
@@ -45,7 +45,7 @@ No other plugins needed. You need write access to every configured `filePath`.
 ## Good to know
 
 - If DSH already prints logs to the console, a `stdout` output duplicates them.
-- No rotation or size limit on log files.
+- File outputs rotate by size (10 MiB by default, 5 backups). Set `maxSize: 0` to turn rotation off.
 - File write errors are silent.
 - Model Experience: adds nothing to the agent's context.
 

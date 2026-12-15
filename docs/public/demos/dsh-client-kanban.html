@@ -2238,8 +2238,16 @@ html.embed .pause-btn {
 		icon.setAttribute("d", userPaused ? "M5 3.5L12 8L5 12.5Z" : "M5.5 3.5V12.5M10.5 3.5V12.5");
 	};
 
-	btn.addEventListener("click", () => { userPaused = !userPaused; sync(); });
-	overlay.addEventListener("click", () => { userPaused = false; sync(); });
+	// The reduced-motion poster freezes the loop mid-cycle; the first play restarts it so the intro comes first.
+	let atPoster = userPaused;
+	const play = () => {
+		if (atPoster) for (const a of document.getAnimations()) a.currentTime = 0;
+		atPoster = false;
+		userPaused = false;
+		sync();
+	};
+	btn.addEventListener("click", () => { if (userPaused) play(); else { userPaused = true; sync(); } });
+	overlay.addEventListener("click", play);
 	document.addEventListener("visibilitychange", sync);
 	new IntersectionObserver(([e]) => { inView = e.isIntersecting; sync(); }, { threshold: 0.01 }).observe(frame);
 	sync();

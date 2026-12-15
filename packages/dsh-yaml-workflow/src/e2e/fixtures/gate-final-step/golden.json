@@ -1,0 +1,22 @@
+{
+	"status": "completed",
+	"step": 1,
+	"pauseReason": null,
+	"outputs": {},
+	"title": "Final Gate",
+	"prompts": 1,
+	"subagents": 0,
+	"displays": [
+		{
+			"kind": "step",
+			"step": 0,
+			"label": "Step 1 of 1: Step 1"
+		},
+		{
+			"kind": "step",
+			"step": 0,
+			"label": "Paused at gate: Final approval gate"
+		}
+	],
+	"lastResult": "success"
+}

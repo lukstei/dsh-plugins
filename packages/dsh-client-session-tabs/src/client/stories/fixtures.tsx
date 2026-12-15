@@ -85,7 +85,7 @@ export interface StoryOptions {
 	readonly longTitle?: boolean;
 	/** The handoff parent button in `sessionTabs.title.prefix`. */
 	readonly parentLink?: boolean;
-	/** The session links icon in `sessionTabs.title.suffix`. */
+	/** The session links icon in `sessionTabs.title.prefix`, after the handoff parent button. */
 	readonly sessionLinks?: boolean;
 	readonly handoffDisabled?: boolean;
 	/** Reveal the hover-only affordances (short id, copy glyphs) without a pointer. */
@@ -487,19 +487,24 @@ function createRenderers(data: StoryData, options: StoryOptions) {
 			case "sessionTabs.subagent.status":
 				return <StatusDot alert={props.state === "active"} />;
 			case "sessionTabs.title.prefix":
-				return options.parentLink === true ? (
-					<PluginAction
-						label="Open parent session in a window"
-						icon={<span aria-hidden="true">↑</span>}
-					/>
-				) : null;
+				return (
+					<>
+						{options.parentLink === true ? (
+							<PluginAction
+								label="Open parent session in a window"
+								icon={<span aria-hidden="true">↑</span>}
+							/>
+						) : null}
+						{options.sessionLinks === true ? (
+							<PluginAction
+								label="Session links"
+								icon={<IconLinkOutlineRegular size={14} />}
+							/>
+						) : null}
+					</>
+				);
 			case "sessionTabs.title.suffix":
-				return options.sessionLinks === true ? (
-					<PluginAction
-						label="Session links"
-						icon={<IconLinkOutlineRegular size={14} />}
-					/>
-				) : null;
+				return null;
 			case "sessionTabs.overlay":
 				return <StoryBody label="Window body: the plugin view renders here" />;
 			default:

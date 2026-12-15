@@ -21,6 +21,10 @@ import type {} from "@deepseek-ai/dsh-working-directory";
 import type { Workspace } from "@deepseek-ai/dsh-workspace";
 import Schema from "@deepseek-ai/schemastery";
 import { scratchDirectory } from "@lukstei/dsh-scratch-dir";
+import {
+	carriedApprovalsArgs,
+	TOOL_APPROVALS_RECORD,
+} from "@lukstei/dsh-util/approvals";
 import { commandRuns } from "@lukstei/dsh-util/folds";
 import {
 	GIT_REVIEW_RECORD,
@@ -562,6 +566,19 @@ async function prepare(
 					return next();
 				}),
 			);
+		}
+
+		const carriedApprovals = carriedApprovalsArgs(
+			snapshot.events,
+			snapshot.inheritedEventCount,
+			sourceId,
+		);
+		if (carriedApprovals !== undefined) {
+			appendPluginRecord(agent.session, {
+				name: TOOL_APPROVALS_RECORD,
+				args: carriedApprovals,
+				done: { kind: "success", text: "Tool approvals carried over" },
+			});
 		}
 
 		// The sidecar card follows the session; the seed also marks this first turn as the brief

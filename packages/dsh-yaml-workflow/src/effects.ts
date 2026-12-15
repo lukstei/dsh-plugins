@@ -15,7 +15,10 @@ import { createUserMessage, ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import type { SessionEventMap } from "@deepseek-ai/dsh-session";
 import { SessionId } from "@deepseek-ai/dsh-session/types";
 import type {} from "@deepseek-ai/dsh-session-title";
-import { parentAgentOptionsForDelegation } from "@deepseek-ai/dsh-subagent";
+import {
+	parentAgentOptionsForDelegation,
+	type SubagentErrorCode,
+} from "@deepseek-ai/dsh-subagent";
 import type {} from "@deepseek-ai/dsh-working-directory";
 import { appendPluginRecord } from "@lukstei/dsh-util/hack/plugin-record";
 import { readSessionLog } from "@lukstei/dsh-util/hack/session-log-refold";
@@ -29,17 +32,25 @@ import {
 	type SubagentCapability,
 	type SubagentConfig,
 	type SubagentDispatchResult,
-	WORKFLOW_EVENT_NAME,
-	type WorkflowDocument,
 	type WorkflowEffect,
-	type WorkflowInvocation,
-	type WorkflowOutputPayloadData,
-	type WorkflowPayload,
-	type WorkflowState,
 } from "./types.ts";
 
 /** Subagent stop reasons that mean the child never delivered its result. */
 export type SubagentFailureReason = "error" | "max-tokens" | "refusal";
+
+/**
+ * Subagent failure codes that mean the child cannot be continued, so a retry must start over.
+ * Any other error from a continuation attempt is a real failure and must reach the caller.
+ */
+export const RESUME_UNAVAILABLE_CODES: ReadonlySet<SubagentErrorCode> = new Set(
+	[
+		"NOT_CONTINUABLE",
+		"NOT_RESUMABLE",
+		"CONTINUATION_UNAVAILABLE",
+		"PERSISTENCE_UNAVAILABLE",
+		"INPUT_CLOSED",
+	],
+);
 
 const CAPABILITY_LABELS: Readonly<Record<SubagentCapability, string>> = {
 	"agents-md": "AGENTS.md",
@@ -129,32 +140,47 @@ function readTurnEndReason(event: {
 	return data.reason;
 }
 
+type PromptTurnOutcome =
+	| { readonly kind: "completed" }
+	| { readonly kind: "stopped" }
+	| { readonly kind: "failed"; readonly message: string };
+
 /**
- * Purpose: Classifies how the last turn in an event interval ended.
+ * Purpose: Classifies how the last turn in an event interval ended for a workflow prompt.
  * Contract:
  * - Inputs: session events recorded between "before followup" and "after idle".
- * - Outputs: A failure message when that last turn ended in `error`, `max-tokens`,
- *   or `blocked`, otherwise undefined. `whenIdle()` covers the whole agent, so only
- *   the last turn/end in the interval describes the turn the workflow waited for.
+ * - Outputs: `failed` when that last turn ended in `error`, `max-tokens`, or `blocked`; `stopped` when it
+ *   ended `aborted` (including a user stop); otherwise `completed`. `whenIdle()` covers the whole agent, so
+ *   only the last turn/end in the interval describes the turn the workflow waited for.
  */
-function lastTurnFailure(
+function lastTurnOutcome(
 	events: readonly { readonly type: string; readonly data?: unknown }[],
-): string | undefined {
+): PromptTurnOutcome {
 	for (let i = events.length - 1; i >= 0; i--) {
 		const reason = readTurnEndReason(events[i]);
 		if (reason === undefined) continue;
 		if (reason.kind === "error") {
-			return `Agent turn failed: ${reason.error.message} (${reason.error.code})`;
+			return {
+				kind: "failed",
+				message: `Agent turn failed: ${reason.error.message} (${reason.error.code})`,
+			};
 		}
 		if (reason.kind === "max-tokens") {
-			return "Agent turn reached the output-token limit (max-tokens)";
+			return {
+				kind: "failed",
+				message: "Agent turn reached the output-token limit (max-tokens)",
+			};
 		}
 		if (reason.kind === "blocked") {
-			return "Agent turn was blocked before it ran";
+			return {
+				kind: "failed",
+				message: "Agent turn was blocked before it ran",
+			};
 		}
-		return undefined;
+		if (reason.kind === "aborted") return { kind: "stopped" };
+		return { kind: "completed" };
 	}
-	return undefined;
+	return { kind: "completed" };
 }
 
 /**
@@ -192,10 +218,13 @@ export abstract class WorkflowEffectContext {
 		ReadonlyArray<{ readonly target: string; readonly content: string }>
 	>;
 
-	/** Dispatches an interactive prompt to the agent and awaits completion */
+	/**
+	 * Dispatches an interactive prompt to the agent and awaits completion.
+	 * Outputs: `stopped` is true when the waited-for turn ended aborted (a user stop, D3).
+	 */
 	abstract dispatchPrompt(
 		effect: Extract<WorkflowEffect, { type: "prompt" }>,
-	): Promise<void>;
+	): Promise<{ readonly stopped: boolean }>;
 
 	/** Dispatches a subagent activation and awaits completion, returning the output text and optional structured data */
 	abstract dispatchSubagent(
@@ -251,51 +280,6 @@ export abstract class WorkflowEffectContext {
 	/** Ensures the scratch directory exists, writing .gitignore if base scratch directory is created */
 	abstract ensureScratchDirectory(): Promise<string>;
 
-	/** Records a verified workflow output in session events */
-	recordOutput(
-		stepIndex: number,
-		name: string,
-		value: string,
-		outputType: "file" | "string" | "list",
-		base: FileOutputBase | undefined,
-		runId: string,
-	): void {
-		this.emit({
-			action: "output",
-			stepIndex,
-			name,
-			value,
-			outputType,
-			...(base ? { base } : {}),
-			runId,
-		});
-	}
-
-	/** Retrieves a previously captured output for a step from session events */
-	getCapturedOutput(stepIndex: number, name: string): string | undefined {
-		const events = this.snapshotEvents();
-		for (let i = events.length - 1; i >= 0; i--) {
-			const evt = events[i];
-			if (evt.type !== "command/run") continue;
-			const data = evt.data as { name?: string; args?: string } | undefined;
-			if (data?.name !== WORKFLOW_EVENT_NAME || typeof data.args !== "string")
-				continue;
-			try {
-				const payload = JSON.parse(data.args) as WorkflowPayload;
-				if (
-					payload.action === "output" &&
-					payload.stepIndex === stepIndex &&
-					payload.name === name
-				) {
-					return payload.value;
-				}
-			} catch {
-				// ignore parse errors
-			}
-		}
-		return undefined;
-	}
-
 	/** Appends a low-level session event */
 	abstract appendSessionEvent(
 		type: "command/run",
@@ -349,71 +333,6 @@ export abstract class WorkflowEffectContext {
 			title,
 			messageSeqs: [],
 			source: { kind: "user" },
-		});
-	}
-
-	/**
-	 * Emits a workflow event as paired command/run and command/done records.
-	 * CONTRACT:
-	 * - Inputs: workflow lifecycle, request, step, print, or output payload.
-	 * - Outputs: appends command/run and command/done records to session.
-	 */
-	emit(
-		event:
-			| {
-					readonly action: "request";
-					readonly rawInput: string;
-					readonly runId: string;
-			  }
-			| {
-					readonly action: "request-failed";
-					readonly runId: string;
-			  }
-			| {
-					readonly action: "init";
-					readonly workflow: WorkflowDocument;
-					readonly invocation: WorkflowInvocation;
-					readonly runId: string;
-			  }
-			| ({
-					readonly action: "state";
-					readonly runId: string;
-			  } & Partial<WorkflowState>)
-			| {
-					readonly action: "step";
-					readonly id: string;
-					readonly stepIndex: number;
-					readonly label: string;
-					readonly kind: "success" | "error";
-					readonly runId: string;
-			  }
-			| {
-					readonly action: "print";
-					readonly id: string;
-					readonly text: string;
-					readonly runId: string;
-			  }
-			| ({
-					readonly action: "output";
-					readonly runId: string;
-			  } & Omit<WorkflowOutputPayloadData, "sessionId">),
-	): void {
-		const commandId =
-			`wf-${event.action}-${this.snapshotEvents().length}` as CommandId;
-
-		const payload: WorkflowPayload = {
-			...event,
-			sessionId: this.sessionId,
-		};
-
-		this.appendRecord({
-			commandId,
-			name: WORKFLOW_EVENT_NAME,
-			args: JSON.stringify(payload),
-			done: {
-				kind: "success",
-				text: `Workflow action '${event.action}' recorded`,
-			},
 		});
 	}
 }
@@ -630,7 +549,7 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 
 	async dispatchPrompt(
 		effect: Extract<WorkflowEffect, { type: "prompt" }>,
-	): Promise<void> {
+	): Promise<{ readonly stopped: boolean }> {
 		const before = this.snapshotEvents().length;
 		this.agent.followup(
 			createUserMessage({
@@ -643,10 +562,9 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 			}),
 		);
 		await this.agent.whenIdle();
-		const failure = lastTurnFailure(this.snapshotEvents().slice(before));
-		if (failure !== undefined) {
-			throw new Error(failure);
-		}
+		const outcome = lastTurnOutcome(this.snapshotEvents().slice(before));
+		if (outcome.kind === "failed") throw new Error(outcome.message);
+		return { stopped: outcome.kind === "stopped" };
 	}
 
 	async dispatchSubagent(
@@ -787,8 +705,8 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 
 	canContinueSubagent(config: SubagentConfig): boolean {
 		const provider = this.ctx.subagents.getProvider(config.provider ?? "spawn");
-		// Only providers with a continuable preparation accept a reserved child id.
-		return provider !== undefined && provider.prepareContinuable !== undefined;
+		// Only continuable providers accept a reserved child id.
+		return provider !== undefined && provider.continuable === true;
 	}
 
 	async validateSubagentRoute(

@@ -8,20 +8,23 @@ import type { SessionEventMap } from "@deepseek-ai/dsh-session";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { SubagentError } from "@deepseek-ai/dsh-subagent";
 import { SCRATCH_ROOT } from "@lukstei/dsh-util/scratch";
+import { writeRunRecord } from "../adapter/ports.ts";
 import { parseModelShortcuts } from "../config.ts";
 import {
 	SubagentStepError,
 	WorkflowEffectContext,
 	type WorkflowRecordWrite,
 } from "../effects.ts";
-import { foldWorkflowState } from "../fold.ts";
+import { readRunDefinition, readRunEvents } from "../runner/records.ts";
+import { fold, type RunState } from "../state/index.ts";
 import type {
 	FileOutputBase,
 	ModelShortcutMap,
 	SubagentConfig,
 	SubagentDispatchResult,
+	WorkflowDocument,
 	WorkflowEffect,
-	WorkflowRun,
+	WorkflowInvocation,
 } from "../types.ts";
 import type {
 	DispatchedSubagentInvocation,
@@ -39,7 +42,7 @@ export interface WorkflowTestRunnerOptions {
  * PURPOSE: Stateful in-memory execution harness for workflow testing with configurable behavior.
  * CONTRACT:
  * - Records all session events, prompts, prints, and subagents in memory.
- * - Enables stateful derivation via foldWorkflowState without mocking.
+ * - Enables stateful derivation via the state core without mocking.
  * - Simulates runtime conditions (interruptions, failures, busy states) via declarative behavior.
  */
 export class WorkflowTestRunner extends WorkflowEffectContext {
@@ -78,7 +81,6 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 		Extract<WorkflowEffect, { type: "prompt" }>
 	> = [];
 	readonly dispatchedSubagents: Array<DispatchedSubagentInvocation> = [];
-	readonly printedTexts: Array<string> = [];
 	readonly directories = new Set<string>();
 
 	private readonly files = new Map<string, string>();
@@ -248,7 +250,7 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 
 	async dispatchPrompt(
 		effect: Extract<WorkflowEffect, { type: "prompt" }>,
-	): Promise<void> {
+	): Promise<{ readonly stopped: boolean }> {
 		const currentIndex = this.promptCount++;
 		this.dispatchedPrompts.push(effect);
 
@@ -293,28 +295,32 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 						this.writeFile(resolved, sim.file.content);
 					}
 					if (sim.string) {
-						this.recordOutput(
-							activeStepIndex,
-							sim.string.name,
-							sim.string.value,
-							"string",
-							undefined,
-							activeRunId,
-						);
+						writeRunRecord(this, {
+							kind: "event",
+							event: {
+								type: "output",
+								runId: activeRunId,
+								owner: this.sessionId,
+								name: sim.string.name,
+								value: sim.string.value,
+							},
+						});
 					}
 					if (sim.list) {
 						const val =
 							typeof sim.list.value === "string"
 								? sim.list.value
 								: JSON.stringify(sim.list.value);
-						this.recordOutput(
-							activeStepIndex,
-							sim.list.name,
-							val,
-							"list",
-							undefined,
-							activeRunId,
-						);
+						writeRunRecord(this, {
+							kind: "event",
+							event: {
+								type: "output",
+								runId: activeRunId,
+								owner: this.sessionId,
+								name: sim.list.name,
+								value: val,
+							},
+						});
 					}
 				}
 			}
@@ -323,6 +329,11 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 		if (this.onPrompt) {
 			await this.onPrompt(effect, this);
 		}
+		return {
+			stopped:
+				interruption?.stepIndex === currentIndex &&
+				interruption.stopped === true,
+		};
 	}
 
 	async dispatchSubagent(
@@ -402,28 +413,32 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 						this.writeFile(resolved, sim.file.content);
 					}
 					if (sim.string) {
-						this.recordOutput(
-							activeStepIndex,
-							sim.string.name,
-							sim.string.value,
-							"string",
-							undefined,
-							activeRunId,
-						);
+						writeRunRecord(this, {
+							kind: "event",
+							event: {
+								type: "output",
+								runId: activeRunId,
+								owner: this.sessionId,
+								name: sim.string.name,
+								value: sim.string.value,
+							},
+						});
 					}
 					if (sim.list) {
 						const val =
 							typeof sim.list.value === "string"
 								? sim.list.value
 								: JSON.stringify(sim.list.value);
-						this.recordOutput(
-							activeStepIndex,
-							sim.list.name,
-							val,
-							"list",
-							undefined,
-							activeRunId,
-						);
+						writeRunRecord(this, {
+							kind: "event",
+							event: {
+								type: "output",
+								runId: activeRunId,
+								owner: this.sessionId,
+								name: sim.list.name,
+								value: val,
+							},
+						});
 					}
 				}
 			}
@@ -532,19 +547,6 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 		return { valid: true };
 	}
 
-	emit(event: Parameters<WorkflowEffectContext["emit"]>[0]): void {
-		super.emit(event);
-		if (event.action === "print") {
-			this.printedTexts.push(event.text);
-			if (this.behavior.printInterruption?.abort) {
-				this.abortController.abort();
-			}
-			if (this.behavior.printInterruption?.pause) {
-				this.abortController.abort({ kind: "pause" });
-			}
-		}
-	}
-
 	logInfo(_message: string): void {}
 	logWarn(_message: string): void {}
 
@@ -581,25 +583,6 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 				);
 			}
 			this.seenCommandIds.add(String(cmd.commandId));
-			if (
-				this.behavior.abortAfterStepIndex !== undefined &&
-				typeof cmd.args === "string"
-			) {
-				try {
-					const parsed = JSON.parse(cmd.args) as {
-						action?: string;
-						stepIndex?: number;
-					};
-					if (
-						parsed.action === "state" &&
-						parsed.stepIndex === this.behavior.abortAfterStepIndex
-					) {
-						this.abortController.abort();
-					}
-				} catch {
-					// smell: ignored noise event parsing
-				}
-			}
 		}
 		this.events.push({ type, data });
 	}
@@ -640,12 +623,16 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 		}
 	}
 
-	/**
-	 * Reconstructs the current workflow run state from recorded session events.
-	 * CONTRACT:
-	 * - Uses pure event folding (identical to production resumption).
-	 */
-	getLatestRun(): WorkflowRun | null {
-		return foldWorkflowState(this.events);
+	/** The latest run of this session, folded from its `wf-run` records. */
+	getLatestRun(): {
+		readonly workflow: WorkflowDocument;
+		readonly invocation: WorkflowInvocation;
+		readonly state: RunState;
+	} | null {
+		const state = fold(readRunEvents(this.events), this.sessionId).state;
+		if (state === undefined) return null;
+		const def = readRunDefinition(this.events, state.owner, state.runId);
+		if (def === undefined) return null;
+		return { workflow: def.workflow, invocation: def.invocation, state };
 	}
 }

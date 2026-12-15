@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-client-hint-quote",
-	"version": "0.2.3-alpha.4.2",
+	"version": "0.3.0-rc.1.1",
 	"description": "Vimium-style keyboard hints that quote a visible sentence into the composer",
 	"type": "module",
 	"main": "./dist/index.js",

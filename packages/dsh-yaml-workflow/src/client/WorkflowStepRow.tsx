@@ -5,18 +5,17 @@
  */
 
 import type { ChatNodeViewProps } from "@deepseek-ai/dsh-client-ui-chat/client";
-import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type React from "react";
-import type { WorkflowRun } from "../types.ts";
+import { stepDisplay } from "../state/index.ts";
 import { CheckIcon } from "./icons.tsx";
+import type { ClientRun } from "./run.ts";
 import { useWorkflowRunState } from "./store.ts";
 import { WorkflowStyles } from "./WorkflowStyles.tsx";
 
 export interface WorkflowStepChatData {
-	readonly stepIndex: number;
+	/** The step this row announces. */
+	readonly step: number;
 	readonly label: string;
-	readonly kind: "success" | "error";
-	readonly sessionId: SessionId;
 	readonly runId: string;
 }
 
@@ -25,36 +24,65 @@ export type StepStatus = "running" | "done" | "paused" | "aborted" | "error";
 export type WorkflowStepRowProps = Pick<ChatNodeViewProps<"wf-step">, "node">;
 
 /**
- * Purpose: Derives step execution status from workflow run state and node data.
+ * Purpose: Derives the row's status from the run's per-step display.
  * Contract:
- * - Inputs: stepData object containing stepIndex and kind, optional WorkflowRun.
- * - Outputs: StepStatus enum representing current execution lifecycle.
+ * - Inputs: stepData with the step it announces, and the run when the client has it.
+ * - Outputs: StepStatus; a row without a known run is done. A step past the run's current step is a dispatched parallel-wave
+ *   sibling: it shows its wave item's result when finished, otherwise it follows the run (running, paused or aborted).
  * - Throws: None.
  */
 export function deriveStepStatus(
 	stepData: WorkflowStepChatData,
-	run?: WorkflowRun,
+	run?: ClientRun,
 ): StepStatus {
-	if (run) {
-		const { status, stepIndex: activeStepIndex, error } = run.state;
-		if (status === "completed" || stepData.stepIndex < activeStepIndex) {
-			return "done";
-		}
-		if (status === "aborted") {
-			return error ? "error" : "aborted";
-		}
-		if (status === "paused") {
+	if (run === undefined) return "done";
+	const display = stepDisplay(run.state)[stepData.step];
+	switch (display) {
+		case "running":
+			return waveItemFinished(run, stepData.step) ? "done" : "running";
+		case "paused":
 			return "paused";
-		}
-		if (stepData.kind === "error") {
-			return error ? "error" : "aborted";
-		}
-		return "running";
+		case "failed":
+			return "error";
+		case "aborted":
+			return "aborted";
+		case "done":
+			return "done";
+		case "pending":
+			if (waveItemFinished(run, stepData.step)) return "done";
+			switch (run.state.status) {
+				case "running":
+					return "running";
+				case "paused":
+					return "paused";
+				case "aborted":
+					return "aborted";
+				case "completed":
+					return "done";
+			}
 	}
-	if (stepData.kind === "error") {
-		return "error";
-	}
-	return "done";
+}
+
+/** A plain subagent step (no foreach) has one wave item keyed `<step>:_`. */
+function waveItemFinished(run: ClientRun, step: number): boolean {
+	const definition = run.workflow.steps[step];
+	if (
+		definition === undefined ||
+		definition.kind !== "subagent" ||
+		definition.foreach !== undefined
+	)
+		return false;
+	const { state } = run;
+	if (state.status !== "running" && state.status !== "paused") return false;
+	const wave = state.wave;
+	return wave !== undefined && wave.done[`${step}:_`] !== undefined;
+}
+
+/** The failure a failed row shows: the pause's error. */
+function failureOf(run: ClientRun | undefined): string | undefined {
+	return run?.state.status === "paused" && run.state.reason.kind === "failed"
+		? run.state.reason.error
+		: undefined;
 }
 
 /**
@@ -68,8 +96,7 @@ export function WorkflowStepRow({
 }: WorkflowStepRowProps): React.JSX.Element {
 	const run = useWorkflowRunState(node.data.runId);
 	const status = deriveStepStatus(node.data, run);
-	const errorMessage =
-		status === "error" && run?.state.error ? run.state.error : undefined;
+	const errorMessage = status === "error" ? failureOf(run) : undefined;
 
 	return (
 		<>

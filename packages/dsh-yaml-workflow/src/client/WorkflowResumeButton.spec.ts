@@ -7,15 +7,16 @@ import assert from "node:assert/strict";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { describe, it } from "vitest";
 import { preprocessWorkflow } from "../parser.ts";
-import type { WorkflowRun } from "../types.ts";
 import { sendDiscardCommand } from "./actions.ts";
 import type { WorkflowClientContext } from "./context.ts";
+import type { ClientRun } from "./run.ts";
 import { getWorkflowState, setWorkflowState } from "./store.ts";
+import { runState } from "./test-support.ts";
 import { getPausedGateDetails } from "./WorkflowCommandCard.tsx";
 import { getResumeButtonDetails } from "./WorkflowResumeButton.tsx";
 
 describe("WorkflowResumeButton & Paused Gate Details", () => {
-	const multiStepRun: WorkflowRun = {
+	const multiStepRun: ClientRun = {
 		workflow: {
 			name: "Implementation Workflow",
 			args: {},
@@ -55,22 +56,22 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 			resolvedArgs: {},
 			runId: "resume-run",
 		},
-		state: { stepIndex: 0, status: "paused" },
+		state: runState({ step: 0, status: "paused" }),
 	};
 
 	describe("getResumeButtonDetails", () => {
 		it("returns undefined when run is missing or not in a resumable status", () => {
 			assert.equal(getResumeButtonDetails(undefined), undefined);
 
-			const runningRun: WorkflowRun = {
+			const runningRun: ClientRun = {
 				...multiStepRun,
-				state: { stepIndex: 0, status: "running" },
+				state: runState({ step: 0, status: "running" }),
 			};
 			assert.equal(getResumeButtonDetails(runningRun), undefined);
 
-			const completedRun: WorkflowRun = {
+			const completedRun: ClientRun = {
 				...multiStepRun,
-				state: { stepIndex: 5, status: "completed" },
+				state: runState({ step: 5, status: "completed" }),
 			};
 			assert.equal(getResumeButtonDetails(completedRun), undefined);
 		});
@@ -99,7 +100,7 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 		});
 
 		it("falls back to generic Step number when next step has no name", () => {
-			const runWithoutStepName: WorkflowRun = {
+			const runWithoutStepName: ClientRun = {
 				workflow: preprocessWorkflow({
 					steps: [
 						{ kind: "prompt", prompt: "first", gate: "Check gate" },
@@ -111,7 +112,7 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 					resolvedArgs: {},
 					runId: "resume-run",
 				},
-				state: { stepIndex: 0, status: "paused" },
+				state: runState({ step: 0, status: "paused" }),
 			};
 			const details = getResumeButtonDetails(runWithoutStepName);
 			assert.ok(details);
@@ -123,9 +124,9 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 		});
 
 		it("indicates completion when paused at the final workflow step", () => {
-			const finalStepPausedRun: WorkflowRun = {
+			const finalStepPausedRun: ClientRun = {
 				...multiStepRun,
-				state: { stepIndex: 4, status: "paused" },
+				state: runState({ step: 4, status: "paused" }),
 			};
 			const detailsWithoutDraft = getResumeButtonDetails(finalStepPausedRun);
 			assert.ok(detailsWithoutDraft);
@@ -148,14 +149,14 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 		});
 
 		it("labels a failed step as a retry", () => {
-			const failedRun: WorkflowRun = {
+			const failedRun: ClientRun = {
 				...multiStepRun,
-				state: {
-					stepIndex: 1,
+				state: runState({
+					step: 1,
 					status: "paused",
-					pauseReason: "failed",
+					reason: "failed",
 					error: "provider returned 500",
-				},
+				}),
 			};
 
 			assert.deepEqual(getResumeButtonDetails(failedRun, ""), {
@@ -173,31 +174,19 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 			);
 		});
 
-		it("treats a pre-upgrade aborted failure as retryable", () => {
-			const legacyRun: WorkflowRun = {
-				...multiStepRun,
-				state: { stepIndex: 1, status: "aborted", error: "old failure" },
-			};
-
-			assert.equal(
-				getResumeButtonDetails(legacyRun)?.label,
-				"Retry: Implement",
-			);
-		});
-
 		it("returns undefined for aborted status so toolbar stays clean", () => {
-			const abortedRun: WorkflowRun = {
+			const abortedRun: ClientRun = {
 				...multiStepRun,
-				state: { stepIndex: 2, status: "aborted" },
+				state: runState({ step: 2, status: "aborted" }),
 			};
 			const details = getResumeButtonDetails(abortedRun);
 			assert.equal(details, undefined);
 		});
 
 		it("targets current step when paused due to interruption", () => {
-			const interruptedRun: WorkflowRun = {
+			const interruptedRun: ClientRun = {
 				...multiStepRun,
-				state: { stepIndex: 1, status: "paused", pauseReason: "interrupted" },
+				state: runState({ step: 1, status: "paused", reason: "interrupted" }),
 			};
 			const details = getResumeButtonDetails(interruptedRun, "");
 			assert.ok(details);
@@ -222,9 +211,9 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 
 	describe("getPausedGateDetails", () => {
 		it("returns undefined when status is not paused", () => {
-			const runningRun: WorkflowRun = {
+			const runningRun: ClientRun = {
 				...multiStepRun,
-				state: { stepIndex: 0, status: "running" },
+				state: runState({ step: 0, status: "running" }),
 			};
 			assert.equal(getPausedGateDetails(runningRun), undefined);
 		});
@@ -237,7 +226,7 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 		});
 
 		it("derives next step preview when paused without a named step", () => {
-			const unnamedRun: WorkflowRun = {
+			const unnamedRun: ClientRun = {
 				workflow: preprocessWorkflow({
 					steps: [
 						{ kind: "prompt", prompt: "step 1", gate: "Waiting" },
@@ -249,7 +238,7 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 					resolvedArgs: {},
 					runId: "resume-run",
 				},
-				state: { stepIndex: 0, status: "paused" },
+				state: runState({ step: 0, status: "paused" }),
 			};
 			const details = getPausedGateDetails(unnamedRun);
 			assert.ok(details);
@@ -258,9 +247,9 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 		});
 
 		it("indicates completion when paused at final step", () => {
-			const finalStepRun: WorkflowRun = {
+			const finalStepRun: ClientRun = {
 				...multiStepRun,
-				state: { stepIndex: 4, status: "paused" },
+				state: runState({ step: 4, status: "paused" }),
 			};
 			const details = getPausedGateDetails(finalStepRun);
 			assert.ok(details);
@@ -269,9 +258,9 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 		});
 
 		it("targets current step when paused due to interruption", () => {
-			const interruptedRun: WorkflowRun = {
+			const interruptedRun: ClientRun = {
 				...multiStepRun,
-				state: { stepIndex: 1, status: "paused", pauseReason: "interrupted" },
+				state: runState({ step: 1, status: "paused", reason: "interrupted" }),
 			};
 			const details = getPausedGateDetails(interruptedRun);
 			assert.ok(details);
@@ -281,14 +270,14 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 		});
 
 		it("derives the failed step for a failed pause", () => {
-			const failedRun: WorkflowRun = {
+			const failedRun: ClientRun = {
 				...multiStepRun,
-				state: {
-					stepIndex: 1,
+				state: runState({
+					step: 1,
 					status: "paused",
-					pauseReason: "failed",
+					reason: "failed",
 					error: "provider returned 500",
-				},
+				}),
 			};
 
 			const details = getPausedGateDetails(failedRun);
@@ -300,21 +289,8 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 			assert.equal(details.error, "provider returned 500");
 		});
 
-		it("derives the failed step for a pre-upgrade aborted failure", () => {
-			const legacyRun: WorkflowRun = {
-				...multiStepRun,
-				state: { stepIndex: 0, status: "aborted", error: "old failure" },
-			};
-
-			const details = getPausedGateDetails(legacyRun);
-			assert.ok(details);
-			assert.equal(details.kind, "failed");
-			assert.equal(details.targetName, "Plan");
-			assert.equal(details.error, "old failure");
-		});
-
 		it("resolves templated and boolean gate values against invocation args", () => {
-			const templatedRun: WorkflowRun = {
+			const templatedRun: ClientRun = {
 				workflow: preprocessWorkflow({
 					steps: [
 						{
@@ -330,13 +306,13 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 					resolvedArgs: { wait: "true" },
 					runId: "resume-run",
 				},
-				state: { stepIndex: 0, status: "paused" },
+				state: runState({ step: 0, status: "paused" }),
 			};
 			const details = getPausedGateDetails(templatedRun);
 			assert.ok(details);
 			assert.equal(details.gate, "Plan step");
 
-			const booleanRun: WorkflowRun = {
+			const booleanRun: ClientRun = {
 				workflow: preprocessWorkflow({
 					steps: [
 						{
@@ -351,7 +327,7 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 					resolvedArgs: {},
 					runId: "resume-run",
 				},
-				state: { stepIndex: 0, status: "paused" },
+				state: runState({ step: 0, status: "paused" }),
 			};
 			const boolDetails = getPausedGateDetails(booleanRun);
 			assert.ok(boolDetails);
@@ -384,7 +360,7 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 			assert.equal(getWorkflowState(testSessionId)?.state.status, "aborted");
 		});
 
-		it("drops the failure payload so a discarded run offers no retry", async () => {
+		it("a discarded failed run offers no retry", async () => {
 			const mockBinding = {
 				session: {
 					command: async () => ({ ok: true, value: { matched: true } }),
@@ -399,19 +375,12 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 				testSessionId,
 				{
 					...multiStepRun,
-					state: {
-						stepIndex: 1,
+					state: runState({
+						step: 1,
 						status: "paused",
-						pauseReason: "failed",
+						reason: "failed",
 						error: "provider returned 500",
-						waveProgress: {
-							"1": {
-								failed: {
-									_: { stopReason: "error", message: "provider returned 500" },
-								},
-							},
-						},
-					},
+					}),
 				},
 				"resume-run",
 			);
@@ -419,9 +388,6 @@ describe("WorkflowResumeButton & Paused Gate Details", () => {
 			await sendDiscardCommand(mockCtx, testSessionId);
 			const discarded = getWorkflowState(testSessionId);
 			assert.equal(discarded?.state.status, "aborted");
-			assert.equal(discarded?.state.error, undefined);
-			assert.equal(discarded?.state.pauseReason, undefined);
-			assert.equal(discarded?.state.waveProgress, undefined);
 			assert.equal(getResumeButtonDetails(discarded), undefined);
 		});
 

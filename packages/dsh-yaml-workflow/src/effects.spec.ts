@@ -210,11 +210,12 @@ test("dispatchPrompt creates user message with workflow notice and summary", asy
 		subagentWith: ["agents-md", "skills"],
 	});
 
-	await effects.dispatchPrompt({
+	const outcome = await effects.dispatchPrompt({
 		type: "prompt",
 		promptText: "Execute step instructions",
 		stepLabel: "Step 1 of 3: Planning",
 	});
+	assert.deepEqual(outcome, { stopped: false });
 
 	assert.equal(followups.length, 1);
 	const msg = followups[0] as {
@@ -630,38 +631,6 @@ test("ensureScratchDirectory creates base, .gitignore, and session directories",
 	}
 });
 
-test("recordOutput and getCapturedOutput record and retrieve outputs from session events", () => {
-	const { agent } = createMockDshAgent("/tmp");
-	const effects = new DshWorkflowEffectContext({
-		ctx: {} as unknown as Context,
-		agent: agent as unknown as Agent,
-		modelShortcuts: {},
-		subagentWith: ["agents-md", "skills"],
-	});
-
-	// Initially no captured output
-	assert.equal(effects.getCapturedOutput(0, "report"), undefined);
-
-	// Record a file output
-	effects.recordOutput(
-		0,
-		"report",
-		"/tmp/report.md",
-		"file",
-		"scratch",
-		"test-run",
-	);
-
-	// Record a string output
-	effects.recordOutput(1, "token", "xyz-123", "string", undefined, "test-run");
-
-	// Retrieve outputs
-	assert.equal(effects.getCapturedOutput(0, "report"), "/tmp/report.md");
-	assert.equal(effects.getCapturedOutput(1, "token"), "xyz-123");
-	assert.equal(effects.getCapturedOutput(0, "nonexistent"), undefined);
-	assert.equal(effects.getCapturedOutput(2, "token"), undefined);
-});
-
 test("validateSubagentRoute validates subagent provider, agentOptions, presets, and LLM routes", async () => {
 	const mockProviders: Record<
 		string,
@@ -973,7 +942,7 @@ test("dispatchPrompt ignores a max-tokens turn that a later turn completed", asy
 	});
 });
 
-test("dispatchPrompt does not treat an aborted turn as a step failure", async () => {
+test("dispatchPrompt reports an aborted turn as stopped", async () => {
 	const agent = createTurnOutcomeAgent([
 		{ kind: "aborted", reason: { kind: "user" } },
 	]);
@@ -984,11 +953,12 @@ test("dispatchPrompt does not treat an aborted turn as a step failure", async ()
 		subagentWith: ["agents-md", "skills"],
 	});
 
-	await effects.dispatchPrompt({
+	const outcome = await effects.dispatchPrompt({
 		type: "prompt",
 		stepLabel: "Step 1 of 1: Work",
 		promptText: "Do work",
 	});
+	assert.deepEqual(outcome, { stopped: true });
 });
 
 test.each(["error", "max-tokens", "refusal"] as const)(
@@ -1082,7 +1052,7 @@ test("canContinueSubagent follows the provider's continuable support", () => {
 
 	assert.equal(
 		makeEffects({
-			prepareContinuable: () => Promise.resolve({}),
+			continuable: true,
 		}).canContinueSubagent({}),
 		true,
 	);
@@ -1090,7 +1060,7 @@ test("canContinueSubagent follows the provider's continuable support", () => {
 	assert.equal(makeEffects(undefined).canContinueSubagent({}), false);
 	assert.equal(
 		makeEffects({
-			prepareContinuable: () => Promise.resolve({}),
+			continuable: true,
 		}).canContinueSubagent({ provider: "custom" }),
 		true,
 	);

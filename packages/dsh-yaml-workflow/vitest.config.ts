@@ -17,7 +17,22 @@ export default defineConfig(
 			},
 		},
 		test: {
-			exclude: ["src/e2e/**", "node_modules/**"],
+			exclude: ["node_modules/**"],
+			coverage: {
+				exclude: [
+					"src/**/types.ts",
+					"src/**/*.spec.ts",
+					"src/**/*.spec.tsx",
+					"src/**/*.test.ts",
+					"src/**/*.test.tsx",
+					"src/**/*.stories.tsx",
+					"src/**/stories/**",
+					"src/e2e/**",
+					"src/**/test-support.ts",
+					"src/state/run-state.ts",
+					"src/**/*.d.ts",
+				],
+			},
 		},
 	}),
 );

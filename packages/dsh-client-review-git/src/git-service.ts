@@ -379,14 +379,33 @@ export async function readCommit(
 }
 
 // GitButler keeps its synthesized refs (the workspace merge and the target mirror) in this
-// namespace. The leaf names are an implementation detail, so exclude the whole namespace instead of
-// naming `gitbutler/workspace`: the workspace merge contains every applied stack commit, so it would
-// otherwise match any commit and win the HEAD preference.
+// namespace. Branch anchoring excludes the whole namespace instead of naming `gitbutler/workspace`:
+// the workspace merge contains every applied stack commit, so it would otherwise match any commit
+// and win the HEAD preference.
 const butlerRefPrefix = "refs/heads/gitbutler/";
+// The integration branch tip is the workspace merge commit. Unlike the target mirror, it is never a
+// review target: in a workspace HEAD points here, but the branch commit is what gets reviewed.
+const butlerWorkspaceRef = `${butlerRefPrefix}workspace`;
 
 /** Whether a local ref is a GitButler-internal ref that must never anchor a review. */
 function isButlerRef(ref: string): boolean {
 	return ref.startsWith(butlerRefPrefix);
+}
+
+/** Whether `sha` is the tip of GitButler's workspace merge ref. */
+async function isButlerWorkspaceCommit(
+	repository: string,
+	sha: string,
+	signal: AbortSignal,
+): Promise<boolean> {
+	const tip = (
+		await git(
+			repository,
+			["for-each-ref", "--format=%(objectname)", butlerWorkspaceRef],
+			signal,
+		)
+	).trim();
+	return tip === sha;
 }
 
 /**
@@ -557,6 +576,10 @@ export async function resolveCommitReview(
 		await git(cwd, ["rev-parse", "--show-toplevel"], signal)
 	).trim();
 	const sha = await resolveCommit(repository, target.commit, signal);
+	if (await isButlerWorkspaceCommit(repository, sha, signal))
+		throw new Error(
+			`${sha.slice(0, 7)} is the GitButler workspace merge commit, not a virtual-branch commit. Pass the commit SHA from \`but --json status\` (stacks[].branches[].commits[].commitId) instead of HEAD.`,
+		);
 	const [commit, butler, configured] = await Promise.all([
 		readCommit(repository, sha, signal),
 		inspectButler(repository, signal),

@@ -2,7 +2,7 @@
 
 ## Summary
 
-Adds a `/handoff` command that turns a session log into a short resume brief. `/handoff` starts a new session beside the current one with the brief loaded, on the same model or on a model picked from a list.
+Adds a `/handoff` command that turns a session log into a short resume brief. `/handoff` starts a new session beside the current one with the brief loaded, on the same model or on a model picked from a list, and records the source session's approved tools for a gate plugin to read.
 
 ## Table of Contents
 
@@ -42,9 +42,9 @@ dsh plugin --profile <profile> add @lukstei/dsh-session-handoff
 
 The shipped [`cordis.patch.yml`](cordis.patch.yml) mounts `id: session-handoff` with default thresholds (see [Configuration](#configuration) to override them in your profile `cordis.patch.yml`).
 
-Required Host services (`inject`): `commands`, `llm`, `sessionQuery`, `workingDirectory`, `sessionController`, `sessionTitle`, `workspaceRegistry`, `sessionProjections`. Workspace dependencies: [`@lukstei/dsh-scratch-dir`](../dsh-scratch-dir/README.md) (`scratchDirectory()`), [`@lukstei/dsh-util`](../dsh-util/README.md) (`buildHandoffArgs` for the carried Sidecar card, review scope parsing for the Git cards).
+Required Host services (`inject`): `commands`, `llm`, `sessionQuery`, `workingDirectory`, `sessionController`, `sessionTitle`, `workspaceRegistry`, `sessionProjections`. Workspace dependencies: [`@lukstei/dsh-scratch-dir`](../dsh-scratch-dir/README.md) (`scratchDirectory()`), [`@lukstei/dsh-util`](../dsh-util/README.md) (`buildHandoffArgs` for the carried Sidecar card, `carriedApprovalsArgs` and `TOOL_APPROVALS_RECORD` for the carried approvals, review scope parsing for the Git cards).
 
-The client half needs `@deepseek-ai/dsh-api-session-controller` and [`@lukstei/dsh-client-session-tabs`](../dsh-client-session-tabs/README.md). Build it with `pnpm build` (emits `dist/client.js`); rebuild and restart after changing `src/client/`. The client bundle is marked `immediately` because no route lazily pulls it in; without stage-one prefetch its watcher would never register.
+The client half needs `@deepseek-ai/dsh-api-session-controller`, `@deepseek-ai/dsh-client-ui-chat` and [`@lukstei/dsh-client-session-tabs`](../dsh-client-session-tabs/README.md). Build it with `pnpm build` (emits `dist/client.js`); rebuild and restart after changing `src/client/`. The client bundle is marked `immediately` because no route lazily pulls it in; without stage-one prefetch its watcher would never register.
 
 ```text
 /handoff
@@ -85,7 +85,7 @@ Server-side and client-side entries.
 
 A small gauge button beside the send button marks a session worth handing off: yellow at 100k prompt tokens, red at 150k. After 5 idle minutes the prompt cache is cold and the bars drop to 70k and 100k. Both bars are also capped at 60% and 80% of the model's context window. For ACP agent sessions, which never report usage to DSH, it reads the agent's context usage from `@zaimokuza/dsh-acp-adapter` once per finished turn. The adapter is an optional peer dependency: without it the ring only covers regular DSH sessions. Clicking the button runs `/handoff` directly; it is disabled while a turn is running or a handoff is in flight. Thresholds live in `src/client/level.ts`.
 
-Code imports (no mount): [`@lukstei/dsh-scratch-dir`](../dsh-scratch-dir/README.md) (`scratchDirectory`), [`@lukstei/dsh-util`](../dsh-util/README.md) (`buildHandoffArgs`; `presentedReviewScopeSchema`, `reviewCommit` from `review`).
+Code imports (no mount): [`@lukstei/dsh-scratch-dir`](../dsh-scratch-dir/README.md) (`scratchDirectory`), [`@lukstei/dsh-util`](../dsh-util/README.md) (`buildHandoffArgs`; `carriedApprovalsArgs`, `TOOL_APPROVALS_RECORD` from `approvals`; `TOOL_APPROVALS_RECORD` from `approval-record`; `presentedReviewScopeSchema`, `reviewCommit` from `review`; `installStyles` from `client/styles.ts`).
 
 Used by: nothing.
 
@@ -107,9 +107,10 @@ Any other argument is an error naming the expected form. A session with no turns
 5. Runs `/kanban {"action":"init","createdAt":…}` against the new agent so it appears on the Kanban board. No `prompt` is sent, since that would seed the composer draft with the follow-up text.
 6. Copies the source session's kanban links by replaying its `add-link` commands against the new agent, except `Resumed from session` links that earlier versions added.
 7. Copies the source session's Git review cards: its successful `git-review` command runs are appended to the new session (`command/run` + `command/done`, original `callId`, `scope` and origin) at the first `agent/pre-step`, after `turn/start`, with that turn's number. A run that has no origin yet records the source session and its own turn, so a chained handoff still names the session the commit was presented in. The conversation node of the review plugin rejects a card whose turn has not started, hence the hook. Without the review plugin the events are inert.
-8. Seeds the new session's Sidecar card: one `sidecar-handoff` command run carrying the source session's timeline, problems and language, written before the first turn. The live request/outcome block and the source card's failure notice are not carried. The record also tells the Sidecar plugin that this first turn only reads the brief, so it never summarizes it. Without the Sidecar plugin the events are inert.
-9. Writes `HANDOFF.md` into the new session's scratch directory and queues the read-the-brief follow-up.
-10. Returns `Handoff launched: <id>`.
+8. Carries the source session's approved tools: one `session-tool-approvals` command run and done pair, written before the first turn, holds the source session id and every tool name the source had granted an `allowed-once` approval to, including per-call `ask`/unlisted grants, not only `ask-once` ones (the gate reads the set only for `ask-once`). A reader folds it as approved tools for the new session; the client hides its transcript row, and without that reader the events are inert. Approvals the source inherited from its own fork prefix are not carried, while a previous handoff's carried approvals are.
+9. Seeds the new session's Sidecar card: one `sidecar-handoff` command run carrying the source session's timeline, problems and language, written before the first turn. The live request/outcome block and the source card's failure notice are not carried. The record also tells the Sidecar plugin that this first turn only reads the brief, so it never summarizes it. Without the Sidecar plugin the events are inert.
+10. Writes `HANDOFF.md` into the new session's scratch directory and queues the read-the-brief follow-up.
+11. Returns `Handoff launched: <id>`.
 
 When the source session is the shown one, the client puts the new session in its place, moves any unsent composer text (including `@` mentions and quotes) into the new composer, and shows an info notice when the source draft held file or image attachments (which stay behind). A source that is not shown keeps its draft. Without the client bundle the session is created but not opened.
 
@@ -129,7 +130,7 @@ Empty sections render `none`. Output is deterministic for a given log. `request/
 
 ### Parent button
 
-An up-arrow button before the session title (`sessionTabs.title.prefix`, id `session-handoff.parent`) opens that session's handoff parent in a window. Every session title has it, in the toolbar and in each window header: clicking in the top window walks up the chain and closing a window walks back, while clicking higher up first closes the windows above that title. It is hidden when that session has no parent (subagent windows included) or the parent is deleted. The parent id is the `handoffParent` session projection, folded from the handoff follow-up in the session's first user message, so sessions handed off before the button existed have it too. The native view has no session toolbar and so no button.
+An up-arrow button before the session title (`sessionTabs.title.prefix`, id `session-handoff.parent`, order `0`, so it sorts ahead of the kanban session links at order `10`) opens that session's handoff parent in a window. Every session title has it, in the toolbar and in each window header: clicking in the top window walks up the chain and closing a window walks back, while clicking higher up first closes the windows above that title. It is hidden when that session has no parent (subagent windows included) or the parent is deleted. The parent id is the `handoffParent` session projection, folded from the handoff follow-up in the session's first user message, so sessions handed off before the button existed have it too. The native view has no session toolbar and so no button.
 
 -----
 
@@ -186,6 +187,8 @@ One queued follow-up user message in the receiving session:
 ```text
 The handoff brief for session <id> is at <path>/HANDOFF.md.
 
+This session continues the session chain listed in that brief. Treat that chain and this session as one whole session: earlier work in the chain belongs to this session, and "this session" includes the whole chain.
+
 Read that file now, then reply with a short Markdown summary in this exact structure and stop:
 - **Goal:** <1-2 sentences>
 - **State:** <1-2 sentences>
@@ -198,7 +201,7 @@ The model then reads `HANDOFF.md` with its own file tools. It gets no tool, syst
 
 #### Token effect
 
-About 60 tokens for the message, plus the brief when read. Brief size grows with the number of user messages (up to about 800 chars each before the last 5 turns, which are quoted longer).
+About 110 tokens for the message, plus the brief when read. Brief size grows with the number of user messages (up to about 800 chars each before the last 5 turns, which are quoted longer).
 
 #### KV Cache effect
 
@@ -236,6 +239,7 @@ Unset fields use the values above. A model's context window still caps the bars 
 - The brief is a heuristic summary of the log; tool outputs, reasoning and request headers are not included.
 - `## Turns` size is unbounded in the number of user messages.
 - Unsent composer text, `@` mentions, and quotes carry over on handoff, while browser-owned file/image attachments cannot cross sessions (the new session shows an info notice).
+- Once-per-session tool approvals carry over to the handoff child only; forks and sub-agents ask again.
 - The number comes from the source title alone, so handing off twice from the same session yields `<title> (1)` twice.
 
 <a id="dev-note"></a>

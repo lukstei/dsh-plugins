@@ -1,0 +1,22 @@
+{
+	"status": "completed",
+	"step": 2,
+	"pauseReason": null,
+	"outputs": {},
+	"title": "Basic Print Pipeline",
+	"prompts": 0,
+	"subagents": 0,
+	"displays": [
+		{
+			"kind": "print",
+			"step": 0,
+			"text": "Starting deployment"
+		},
+		{
+			"kind": "print",
+			"step": 1,
+			"text": "Deploy complete"
+		}
+	],
+	"lastResult": "success"
+}

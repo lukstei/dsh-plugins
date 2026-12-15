@@ -1,0 +1,39 @@
+{
+	"status": "completed",
+	"step": 14,
+	"pauseReason": null,
+	"outputs": {
+		"status_msg": "all systems green"
+	},
+	"title": "Conditional Steps Workflow",
+	"prompts": 1,
+	"subagents": 0,
+	"displays": [
+		{
+			"kind": "step",
+			"step": 1,
+			"label": "Step 2 of 14: Generate Report Output"
+		},
+		{
+			"kind": "print",
+			"step": 4,
+			"text": "Status: all systems green"
+		},
+		{
+			"kind": "print",
+			"step": 7,
+			"text": "Prod environment"
+		},
+		{
+			"kind": "print",
+			"step": 9,
+			"text": "Not staging"
+		},
+		{
+			"kind": "print",
+			"step": 11,
+			"text": "Negated false ran"
+		}
+	],
+	"lastResult": "success"
+}

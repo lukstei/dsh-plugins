@@ -1,0 +1,22 @@
+{
+	"status": "completed",
+	"step": 2,
+	"pauseReason": null,
+	"outputs": {},
+	"title": "Parametrized Rollout [production]",
+	"prompts": 1,
+	"subagents": 0,
+	"displays": [
+		{
+			"kind": "print",
+			"step": 0,
+			"text": "Deploying v2.0.0 to production"
+		},
+		{
+			"kind": "step",
+			"step": 1,
+			"label": "Step 2 of 2: Execute"
+		}
+	],
+	"lastResult": "success"
+}

@@ -59,7 +59,7 @@ Step types at a glance (full schema in the [README](https://github.com/lukstei/d
 | Step | Written as | What happens |
 |---|---|---|
 | Prompt | `prompt: "..."` or a bare string | Sends the prompt and waits for the agent to finish |
-| Print | `print: "..."` | Writes a message to the chat, no model call |
+| Print | `print: "..."` | Writes a message to the chat, no model call; long output starts collapsed to about five lines |
 | Gate-only | `gate: "..."` | The gate text is the prompt, then the run pauses |
 | Subagent | `subagent: true` or a model string, plus `output` | Runs the prompt in a subagent and stores its final reply; the subagent is told not to send interim messages |
 | Foreach | `subagent` plus `foreach: "{{outputs.list}}"` | One subagent per list item, run concurrently |
@@ -74,7 +74,6 @@ Run states shown on the workflow card:
 | `paused` (failed) | ✕ Failed | A step failed; the card names the step and the error. Retry or discard |
 | `completed` | ✓ Done | All steps finished |
 | `aborted` | ✕ Aborted | Discarded or cancelled |
-| `aborted` with a stored error (older runs) | ✕ Failed | A failure recorded before the failed-pause state existed; **Retry** and **Discard** both work |
 
 ## Controls & gestures
 
@@ -82,8 +81,8 @@ Run states shown on the workflow card:
 
 | Where | Gesture | Result |
 |---|---|---|
-| Composer | slash command `/wf <file> [key=value ...] [instructions]` | Queues and runs a workflow |
-| Composer | slash command `/wf-resume [instructions]` | Resumes a paused workflow or retries the failed step; instructions go to the resumed step |
+| Composer | slash command `/wf <file> [key=value ...] [instructions]` | Starts a workflow |
+| Composer | slash command `/wf-resume [instructions]` | Resumes a paused workflow or retries the failed step; instructions go to the resumed step; an aborted run cannot be resumed |
 | Composer | slash command `/wf-abort` | Discards the active or paused workflow |
 | Composer | slash command `/wf-list` | Lists valid workflows in `.agents/wf` and `~/.agents/wf` with their parameters |
 | Composer | slash command `/wf-validate <file> [key=value ...]` | Checks a workflow without running it |
@@ -99,6 +98,8 @@ Run states shown on the workflow card:
 | Composer toolbar **Retry** button (only after a failure) | click | Sends `/wf-resume` to re-run the failed step; any text in the prompt box is sent as feedback |
 | Composer toolbar **Retry** button | hover | Tooltip names the failed step and the last error |
 | Workflow card, command path | hover | Tooltip shows the full path |
+| Print step output in the chat (long output) | click | Expands the output; click again to collapse it to about five lines |
+| Print step **Show more** / **Show less** button | click | Expands or collapses the print output |
 
 :::
 
@@ -136,16 +137,16 @@ steps:
 
 ## Good to know
 
-- A pending request keeps the command, not the YAML. The file is reloaded when the request starts, so edits made while it waits apply.
-- Requests run one at a time in the order received; a paused or failed workflow holds the queue until you resume or discard it.
+- Only one workflow can be active per session: `/wf` is rejected while a workflow is running or paused. Resume or discard it first.
 - **When a step fails** the run pauses instead of continuing, so no later step runs on broken input:
   - A prompt turn that ends in an error, at the output-token limit, or blocked before it ran fails the step; a turn you stopped is a pause, not a failure.
   - A subagent that ends with `error`, `max-tokens` or `refusal` fails the step, even when the step declares no outputs.
   - Missing declared outputs fail the step after the built-in retries.
 - **Retry keeps progress.** The failed step runs again; earlier steps and their outputs are reused. In a parallel subagent wave, every item that finished keeps its result, so only failed items are dispatched again. A failed subagent continues in its own session when its provider allows it, so it does not start from scratch.
 - **Restart recovery** pauses a run the Host process left mid-step and resumes it at that step, never past it. A subagent wave interrupted by the restart is dispatched again on resume; its earlier subagent sessions are not reused. A session you only read keeps showing Running... until you resume, stop, or send a message.
-- **Discard clears the failure.** `/wf-abort` or **Discard** drops the failure and the stored progress, so the **Retry** button disappears. `/wf-resume` can still resume a discarded run at its current step; the toolbar just stops offering it.
+- **Discard is terminal.** `/wf-abort` or **Discard** drops the failure and the stored progress, so the **Retry** button disappears. An aborted run cannot be resumed.
 - Arguments are validated before a run is accepted. An unresolved `{{args.*}}` fails validation before any step runs.
+- Long print output starts collapsed to about five lines. Click the output or **Show more** to expand it, and click again or **Show less** to collapse it; short output is shown in full without a toggle.
 - Model Experience: each prompt step is one message with step instructions and rules; print steps and gates cost no tokens. A skill catalog entry and two tools (`wf_validate`, `save_output`) are added while relevant.
 
 ## Install

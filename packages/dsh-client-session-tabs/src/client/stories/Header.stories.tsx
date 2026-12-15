@@ -71,9 +71,9 @@ function Legend() {
 		],
 		[
 			"Session links",
-			"Left, after the title",
+			"Left, after the ↑ parent button",
 			"Kanban",
-			"sessionTabs.title.suffix; only while the session carries links",
+			"sessionTabs.title.prefix, order 10 (after the parent button, order 0); only while the session carries links",
 		],
 		[
 			"Jobs pill",
@@ -231,7 +231,7 @@ const GALLERY: readonly {
 		options: { actions: [], reveal: true },
 	},
 	{
-		label: "Title prefix and suffix slots: handoff parent, session links",
+		label: "Title prefix slot: handoff parent, then session links",
 		options: { actions: [], parentLink: true, sessionLinks: true },
 	},
 	{ label: "Jobs pill: one job", options: { actions: ["jobs"], jobs: "one" } },

@@ -3,19 +3,23 @@ import type {
 	ISessions,
 	SessionReference,
 } from "@deepseek-ai/dsh-api-session-controller/client";
+import type {} from "@deepseek-ai/dsh-client-ui-chat/client";
 import type {} from "@deepseek-ai/dsh-client-ui-commands/client";
 import type { InputState } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type {} from "@deepseek-ai/dsh-client-ui-model-selection/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type {} from "@lukstei/dsh-client-session-tabs/client-contract";
+import { TOOL_APPROVALS_RECORD } from "@lukstei/dsh-util/approval-record";
 import { clientSessionService } from "@lukstei/dsh-util/hack/client-sessions";
 import type {} from "@zaimokuza/dsh-acp-adapter/remote";
+import { createElement } from "react";
 import { launchedSessionId } from "../launch.ts";
 import { CONFIG_GLOBAL, type LimitsConfig } from "../limits.ts";
 import { type AcpUsageSubscribe, setAcpUsageSubscriber } from "./acp-usage.ts";
 import { ParentButton } from "./parent-button.ts";
 import { HandoffRing } from "./ring.ts";
+import { registerHandoffStyles } from "./styles.ts";
 
 export const inject = [
 	"sessions",
@@ -25,6 +29,8 @@ export const inject = [
 	"modelDirectories",
 	"conversation",
 ];
+
+const PLUGIN_ID = "dsh-session-handoff";
 
 const ATTACHMENTS_DROPPED_NOTICE =
 	"Attached files or images from the previous session's draft were not carried over.";
@@ -69,6 +75,8 @@ export function apply(ctx: Context): void {
 	const off = new Map<SessionId, () => void>();
 	/** One reference per running `/handoff`, by command id, so switching sessions cannot drop its result. */
 	const running = new Map<string, SessionReference>();
+
+	ctx.effect(() => registerHandoffStyles(PLUGIN_ID), "session-handoff: styles");
 
 	// Same effect as the Kanban Done button: record done.
 	const markDone = async (id: SessionId): Promise<void> => {
@@ -248,11 +256,31 @@ export function apply(ctx: Context): void {
 		() =>
 			ctx.slots.inject("sessionTabs.title.prefix", () =>
 				ctx.slots.register(
-					{ name: "sessionTabs.title.prefix", id: "session-handoff.parent" },
+					// order 0 keeps the ↑ button first among prefix entries, ahead of the kanban links (order 10)
+					{
+						name: "sessionTabs.title.prefix",
+						id: "session-handoff.parent",
+						order: 0,
+					},
 					ParentButton,
 				),
 			),
 		"session-handoff: parent button",
+	);
+
+	// The carried approval record is bookkeeping for the sandbox gate, not a command the
+	// user ran. The chat keeps a row around an empty command view, so the view leaves a
+	// marker that lets the stylesheet take the whole row out of the flow.
+	ctx.effect(
+		() =>
+			ctx.slots.inject("conversation.chat.commandview", () =>
+				ctx.slots.register(
+					{ name: "conversation.chat.commandview", key: TOOL_APPROVALS_RECORD },
+					() =>
+						createElement("span", { hidden: true, "data-handoff-record": "" }),
+				),
+			),
+		"session-handoff: commandview",
 	);
 
 	// Optional: the ACP adapter's remote exists only while that plugin is mounted. Outside this

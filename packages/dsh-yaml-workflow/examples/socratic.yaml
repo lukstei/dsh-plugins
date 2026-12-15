@@ -8,7 +8,7 @@ args:
     description: "Wait after triage"
   model:
     type: string
-    default: ":high"
+    default: "inherit"
     required: false
     description: "Subagent model"
   instructions:

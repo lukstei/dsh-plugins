@@ -14,31 +14,29 @@ import type { Session } from "@deepseek-ai/dsh-session";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import { AgentToolRegistry } from "@deepseek-ai/dsh-tools/pipeline";
 import { readSessionLog } from "@lukstei/dsh-util/hack/session-log-refold";
+import {
+	listWorkflows,
+	validateWorkflowInvocation,
+	validateWorkflowTarget,
+} from "./adapter/commands.ts";
+import {
+	discardNewRun,
+	type NewRunRequest,
+	newRunRefusal,
+	repairNewRun,
+	requestNewResume,
+	saveNewOutput,
+	saveOutputOffered,
+	startNewRun,
+	workflowContextStarted,
+} from "./adapter/entry.ts";
 import { parseModelShortcuts, type WorkflowConfig } from "./config.ts";
 import { DshWorkflowEffectContext } from "./effects.ts";
-import { parseListOutput } from "./parser.ts";
-import {
-	discardWorkflow,
-	isWorkflowExecuting,
-	listWorkflows,
-	pauseInterruptedRun,
-	requestWorkflow,
-	requestWorkflowResume,
-	startPendingWorkflows,
-	validateWorkflowTarget,
-} from "./runner.ts";
 import {
 	WORKFLOW_SKILL_CONTENT,
 	WORKFLOW_SKILL_DESCRIPTION,
 	WORKFLOW_SKILL_NAME,
 } from "./skill.ts";
-import {
-	foldWorkflowEvent,
-	foldWorkflowState,
-	initialWorkflowRunSummary,
-	toWorkflowRunSummaryRecord,
-} from "./transitions.ts";
-import { workflowRunSummarySchema } from "./types.ts";
 
 export type { Agent } from "@deepseek-ai/dsh-agent";
 export type {
@@ -65,7 +63,6 @@ declare module "@deepseek-ai/cordis" {
 export const name = "dsh-workflow-runner";
 export const inject = [
 	"commands",
-	"sessionProjections",
 	"subagents",
 	"tools",
 	"skills",
@@ -90,25 +87,19 @@ export async function apply(
 	const modelShortcuts = parseModelShortcuts(config.modelShortcuts);
 	const log = ctx.logger("dsh-workflow-runner");
 	const sessionEffects = new WeakMap<Session, DshWorkflowEffectContext>();
+	// A run starts after the `/wf` command's own `command/done`, so its records follow the command lifecycle.
+	const pendingNewRuns = new Map<string, NewRunRequest>();
 	ctx.on("session/event", (session, event) => {
 		if (event.type !== "command/done") return;
 		const effects = sessionEffects.get(session);
-		if (effects !== undefined) startPendingWorkflows(effects);
+		if (effects === undefined) return;
+		const pending = pendingNewRuns.get(session.id);
+		if (pending === undefined) return;
+		pendingNewRuns.delete(session.id);
+		void startNewRun(pending, effects).then((result) => {
+			if (result.kind === "error") log.warn(result.text ?? "");
+		});
 	});
-
-	const projectionHandle = await ctx.sessionProjections.register({
-		key: "workflow",
-		stateSchema: workflowRunSummarySchema,
-		init: () => initialWorkflowRunSummary(),
-		apply: (state, event) => foldWorkflowEvent(state, event),
-		wire: {
-			viewSchema: workflowRunSummarySchema.nullable(),
-			view: toWorkflowRunSummaryRecord,
-		},
-		stateVersion: 1,
-	});
-
-	ctx.effect(() => () => projectionHandle.dispose());
 
 	ctx.effect(() =>
 		ctx.skills.register({
@@ -155,71 +146,17 @@ export async function apply(
 				if (!agent) {
 					return { success: false, message: "No active agent session" };
 				}
-				const events = readSessionLog(agent.session);
-				const run = foldWorkflowState(events);
-				if (!run) {
-					return {
-						success: false,
-						message: "No active workflow run found",
-					};
-				}
-				if (run.state.status !== "running") {
-					return {
-						success: false,
-						message: "Workflow is not currently running",
-					};
-				}
-				const currentStepIndex = run.state.stepIndex;
-				const step = run.workflow.steps[currentStepIndex];
-				if (!step || step.kind === "print" || !step.outputs) {
-					return {
-						success: false,
-						message: `Current step ${currentStepIndex + 1} does not declare any outputs`,
-					};
-				}
-				const targetOutput = step.outputs[args.name];
-				if (
-					!targetOutput ||
-					(targetOutput.type !== "string" && targetOutput.type !== "list")
-				) {
-					return {
-						success: false,
-						message: `Current step does not declare a string or list output named '${args.name}'`,
-					};
-				}
-
-				let serializedValue = args.value;
-				if (targetOutput.type === "list") {
-					const parsed = parseListOutput(args.name, args.value, targetOutput);
-					if (parsed.kind === "error") {
-						return {
-							success: false,
-							message: parsed.message,
-						};
-					}
-					serializedValue = JSON.stringify(parsed.value);
-				}
-
-				const effects = new DshWorkflowEffectContext({
-					ctx,
-					agent,
-					log,
-					modelShortcuts,
-					subagentWith: config.subagentWith,
-				});
-				effects.recordOutput(
-					currentStepIndex,
+				return saveNewOutput(
+					new DshWorkflowEffectContext({
+						ctx,
+						agent,
+						log,
+						modelShortcuts,
+						subagentWith: config.subagentWith,
+					}),
 					args.name,
-					serializedValue,
-					targetOutput.type,
-					undefined,
-					run.invocation.runId,
+					args.value,
 				);
-
-				return {
-					success: true,
-					message: `Successfully saved output '${args.name}'`,
-				};
 			},
 		}),
 	);
@@ -301,28 +238,24 @@ export async function apply(
 
 	ctx.tools.include(offeredTools);
 	const offerTools = (agent: Agent): void => {
-		const summary = projectionHandle.stateOf(agent.session);
+		const events = readSessionLog(agent.session);
 		const names: string[] = [];
-		if (summary.status === "running") names.push("save_output");
-		if (summary.status !== "idle" || summary.skillInvoked)
-			names.push("wf_validate");
+		if (saveOutputOffered(events, agent.session.id)) names.push("save_output");
+		if (workflowContextStarted(events)) names.push("wf_validate");
 		offeredTools.set(agent, names);
 	};
 	ctx.on("agent/created", ({ agent }) => {
 		offerTools(agent);
 		// A throw here vetoes agent creation, so a repair failure is logged, not propagated.
 		try {
-			if (!isWorkflowExecuting(agent.id)) {
-				pauseInterruptedRun(
-					new DshWorkflowEffectContext({
-						ctx,
-						agent,
-						log,
-						modelShortcuts,
-						subagentWith: config.subagentWith,
-					}),
-				);
-			}
+			const attached = new DshWorkflowEffectContext({
+				ctx,
+				agent,
+				log,
+				modelShortcuts,
+				subagentWith: config.subagentWith,
+			});
+			repairNewRun(attached);
 		} catch (error: unknown) {
 			log.warn(
 				`Workflow restart recovery failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -349,11 +282,19 @@ export async function apply(
 				subagentWith: config.subagentWith,
 			});
 			sessionEffects.set(invocation.agent.session, effects);
-			return requestWorkflow(
+			const refusal = newRunRefusal(effects);
+			if (refusal !== undefined) return refusal;
+			const validated = await validateWorkflowInvocation(
 				invocation.rawInput,
 				effects,
 				invocation.commandId,
 			);
+			if (validated.kind === "error") return validated;
+			pendingNewRuns.set(invocation.agent.session.id, {
+				doc: validated.doc,
+				invocation: validated.invocation,
+			});
+			return { kind: "success", text: "Workflow starting" };
 		},
 	});
 
@@ -369,11 +310,7 @@ export async function apply(
 				modelShortcuts,
 				subagentWith: config.subagentWith,
 			});
-			return requestWorkflowResume(
-				effects,
-				invocation.rawInput,
-				invocation.signal,
-			);
+			return requestNewResume(effects, invocation.rawInput, invocation.signal);
 		},
 	});
 
@@ -388,7 +325,7 @@ export async function apply(
 				modelShortcuts,
 				subagentWith: config.subagentWith,
 			});
-			return discardWorkflow({ effects });
+			return discardNewRun(effects);
 		},
 	});
 
@@ -462,30 +399,6 @@ export {
 	type WorkflowValidationContext,
 } from "./rules.ts";
 
-// Re-export runtime execution functions
-export {
-	discardWorkflow,
-	executeValidatedWorkflow,
-	executeWorkflow,
-	isWorkflowExecuting,
-	listWorkflows,
-	pauseInterruptedRun,
-	resumeWorkflow,
-	type ValidatedWorkflow,
-	validateWorkflowInvocation,
-	validateWorkflowTarget,
-} from "./runner.ts";
-
-// Re-export pure transitions and folding
-export {
-	applyAbort,
-	applyGatePause,
-	applyStepPause,
-	computeStepTransition,
-	foldWorkflowState,
-	type TransitionParams,
-} from "./transitions.ts";
-
 // Re-export domain types and schemas
 export {
 	type FileOutputBase,
@@ -502,8 +415,6 @@ export {
 	SubagentConfigSchema,
 	type SubagentStep,
 	SubagentStepSchema,
-	type TransitionResult,
-	WORKFLOW_EVENT_NAME,
 	type WorkflowArg,
 	WorkflowArgSchema,
 	type WorkflowDocument,
@@ -512,21 +423,9 @@ export {
 	WorkflowFileSchema,
 	type WorkflowFileStep,
 	WorkflowFileStepSchema,
-	type WorkflowFoldResult,
 	type WorkflowGroup,
-	type WorkflowInitPayloadData,
 	type WorkflowInvocation,
-	type WorkflowOutputPayloadData,
 	type WorkflowParamSummary,
-	type WorkflowPayload,
-	type WorkflowPrintPayloadData,
-	type WorkflowRun,
-	type WorkflowState,
-	type WorkflowStatePayloadData,
-	WorkflowStateSchema,
-	type WorkflowStatus,
-	WorkflowStatusSchema,
 	type WorkflowStep,
-	type WorkflowStepPayloadData,
 	type WorkflowSummary,
 } from "./types.ts";

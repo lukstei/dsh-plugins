@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	formatJobDuration,
 	isJobLive,
+	isJobVisible,
 	JOB_PILL_ACTIVE_AFTER_MS,
 	JOB_PILL_ACTIVE_LINGER_MS,
 	jobDotState,
@@ -11,6 +12,7 @@ import {
 	jobStateLabel,
 	nextJobActivityAt,
 	orderedJobs,
+	visibleJobs,
 } from "../src/client/jobs-view.ts";
 
 const job = ({
@@ -138,6 +140,23 @@ describe("background jobs view logic", () => {
 		expect(
 			jobPillCopy([live, done], 1_000 + JOB_PILL_ACTIVE_AFTER_MS).label,
 		).toBe("1/2 jobs");
+	});
+
+	it("shows a live row only after the entry delay and settled rows at once", () => {
+		const live = job({ id: "live", startedAt: 1_000 });
+		const settled = job({
+			id: "settled",
+			status: "completed",
+			startedAt: 1_000,
+			finishedAt: 1_100,
+		});
+		const nowInsideDelay = 1_000 + JOB_PILL_ACTIVE_AFTER_MS - 1;
+
+		expect(isJobVisible(live, nowInsideDelay)).toBe(false);
+		expect(isJobVisible(live, 1_000 + JOB_PILL_ACTIVE_AFTER_MS)).toBe(true);
+		expect(isJobVisible(settled, 1_050)).toBe(true);
+		expect(visibleJobs([live, settled], nowInsideDelay)).toEqual([settled]);
+		expect(visibleJobs([live, settled], 1_500)).toEqual([live, settled]);
 	});
 
 	it("keeps an announced job counted through the linger after it settles", () => {

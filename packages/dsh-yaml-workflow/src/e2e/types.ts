@@ -1,5 +1,5 @@
 /**
- * PURPOSE: Type contracts for behavioral E2E testing scenarios and execution.
+ * PURPOSE: Type contracts for the in-memory workflow test runner's behavior hooks.
  * CONTRACT: Zero runtime dependencies except pure TypeScript interfaces.
  */
 
@@ -11,6 +11,8 @@ export interface PromptInterruptionBehavior {
 	readonly abort?: boolean;
 	readonly pause?: boolean;
 	readonly error?: string;
+	/** Ends the turn without an abort signal, modeling a user stop (D3). */
+	readonly stopped?: boolean;
 }
 
 export interface SubagentBehavior {
@@ -45,11 +47,6 @@ export interface SubagentBehavior {
 	>;
 }
 
-export interface PrintInterruptionBehavior {
-	readonly abort?: boolean;
-	readonly pause?: boolean;
-}
-
 export interface AgentBehavior {
 	readonly initiallyBusy?: boolean;
 	readonly resolveBusyAfterMs?: number;
@@ -78,8 +75,6 @@ export interface OutputSimulation {
 
 export interface WorkflowRunnerBehavior {
 	readonly promptInterruption?: PromptInterruptionBehavior;
-	readonly printInterruption?: PrintInterruptionBehavior;
-	readonly abortAfterStepIndex?: number;
 	readonly abortBeforeComplete?: boolean;
 	readonly subagent?: SubagentBehavior;
 	readonly agent?: AgentBehavior;
@@ -98,64 +93,4 @@ export interface WorkflowRunnerBehavior {
 export interface DispatchedSubagentInvocation {
 	readonly effect: Extract<WorkflowEffect, { type: "subagent" }>;
 	readonly signal?: AbortSignal;
-}
-
-export type ScenarioAction =
-	| {
-			readonly type: "request";
-			readonly targetPath: string;
-			readonly runId: string;
-	  }
-	| {
-			readonly type: "write";
-			readonly targetPath: string;
-			readonly content: string;
-	  }
-	| { readonly type: "drain" }
-	| {
-			readonly type: "execute";
-			readonly targetPath: string;
-			readonly runId?: string;
-			readonly abortBeforeStart?: boolean;
-			readonly pauseBeforeStart?: boolean;
-	  }
-	| {
-			readonly type: "resume";
-			readonly instructions?: string;
-			readonly abortBeforeStart?: boolean;
-			readonly pauseBeforeStart?: boolean;
-	  }
-	| {
-			readonly type: "discard";
-	  };
-
-export interface ExpectedStateAssertion {
-	readonly status?: "running" | "paused" | "completed" | "aborted";
-	readonly stepIndex?: number;
-	readonly pauseReason?: "gate" | "interrupted" | "failed";
-	readonly outputs?: Record<string, string | readonly string[]>;
-}
-
-export interface ExpectedEventsAssertion {
-	readonly actions?: readonly string[];
-	readonly noErrors?: boolean;
-	readonly commandCount?: number;
-}
-
-export interface ScenarioDefinition {
-	readonly sessionId?: string;
-	readonly targetPath?: string;
-	readonly files?: Record<string, string>;
-	readonly modelShortcuts?: Record<string, string>;
-	readonly resume?: {
-		readonly instructions?: string;
-	};
-	readonly actions?: readonly ScenarioAction[];
-	readonly behavior?: WorkflowRunnerBehavior;
-	readonly expectedResult?: {
-		readonly kind: "success" | "error";
-		readonly textPattern?: string;
-	};
-	readonly expectedState?: ExpectedStateAssertion;
-	readonly expectedEvents?: ExpectedEventsAssertion;
 }

@@ -1,5 +1,6 @@
 import { Context } from "@deepseek-ai/cordis";
 import { expect, test } from "vitest";
+import * as zod from "zod";
 
 test("workflow-runner client activation smoke test", async () => {
 	let clientPlugin: unknown;
@@ -24,6 +25,8 @@ test("workflow-runner client activation smoke test", async () => {
 							jsxs: () => null,
 						};
 					}
+					// zod is a host-provided platform module, like react.
+					if (mod === "zod") return zod;
 					return {};
 				});
 			},
@@ -83,7 +86,7 @@ test("workflow-runner client activation smoke test", async () => {
 		"wf",
 		"wf-resume",
 		"wf-abort",
-		"wf-event",
+		"wf-run",
 		"wf-list",
 		"wf-validate",
 	]);

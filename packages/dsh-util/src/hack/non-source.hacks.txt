@@ -3,17 +3,6 @@
 # Fields as in src/hack/*.ts headers, one per line, plus optional `@proposed` / `@site`.
 # Read by scripts/upstream-hacks.ts; lines before the first `@dsh-hack` are ignored.
 
-@dsh-hack H-N-1-launch-fingerprint
-@kind private-surface
-@env host
-@layer acp-adapter
-@detect manual
-@gap any `command` / `args` / `env` / `HOME` edit of an ACP profile blocks its existing sessions with `ACP_RECONCILIATION_REQUIRED`
-@breaks if the adapter fork is rebased and the `acpLaunchFingerprintsCompatible` edit (checks `profileId` + `descriptorId` only) is lost, profile edits block sessions again
-@removal-trigger upstream makes launch-identity strictness configurable, or restarts the runtime on edit instead of blocking
-@proposed configurable launch-identity strictness
-@site the local adapter fork's launch-fingerprint.ts (`acp-adapter-compatibility` edit)
-
 @dsh-hack H-N-2-approval-persistence
 @kind capability-gap
 @env host
@@ -123,3 +112,14 @@
 @removal-trigger the host exports its event map on the plugin `Context`, so `ctx.on("session/event", ...)` is typed without a cast
 @proposed typed `session/event` map on the plugin `Context`
 @site packages/dsh-yaml-workflow/src/effects.ts
+
+@dsh-hack H-N-12-allow-always-binary-approval
+@kind private-surface
+@env host
+@layer acp-adapter
+@detect manual
+@gap the ACP adapter renders standard tool permission requests carrying `allow_always` on the generic question card and offers no way to withhold persistent choices; the local fork accepts one `allow_always` beside `allow_once` / `reject_once` as a binary gate and withholds it
+@breaks if the adapter fork is rebased and the `binaryApprovalOptions` edit is lost, or upstream changes the permission option shapes, standard tool approvals show `allow_always` on the question card again
+@removal-trigger upstream dsh-acp-adapter hides persistent permission choices, routes these requests to the binary card, or otherwise supports suppressing `allow_always` (or this fork edit lands upstream)
+@proposed adapter option or API to withhold persistent permission choices, or binary-card routing for standard `allow_always` tool gates
+@site the local adapter fork's src/domain/policy/permissions.ts (branch fix/allow-always-binary-approval)

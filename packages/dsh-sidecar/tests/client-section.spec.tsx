@@ -72,6 +72,7 @@ afterEach(() => {
 	act(() => root.unmount());
 	container.remove();
 	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 });
 
 /** A complete card; `overrides` replace single fields. */
@@ -164,7 +165,6 @@ function render(
 	{
 		revealTurn = async () => "shown",
 		canOpenForeign = true,
-		optionsInTitleRow = false,
 		openReview,
 		inputActions,
 		presentation,
@@ -174,7 +174,6 @@ function render(
 	}: {
 		revealTurn?: SidecarSectionProps["revealTurn"];
 		canOpenForeign?: boolean;
-		optionsInTitleRow?: boolean;
 		openReview?: SidecarSectionProps["openReview"];
 		inputActions?: SidecarSectionProps["inputActions"];
 		presentation?: SidecarSectionProps["presentation"];
@@ -191,7 +190,6 @@ function render(
 		dismissOverlay,
 		revealTurn,
 		canOpenForeign,
-		optionsInTitleRow,
 		openReview,
 		useProjection: (key: string) => (key === "sidecar" ? value : undefined),
 		useSessions: (
@@ -257,23 +255,58 @@ const earlierToggle = (): HTMLButtonElement => {
 	return button;
 };
 
-/** The card's one control, at the top of the card. */
-const optionsButton = (): HTMLButtonElement => {
-	const button = container.querySelector<HTMLButtonElement>(
-		".dsh-sidecar-options-button",
-	);
-	if (button === null) throw new Error("missing the options button");
-	return button;
-};
+/** The transcript the card is shown beside; Chat marks the answer row with its turn. */
+function transcriptOfAnswer(): HTMLElement {
+	const transcript = document.createElement("div");
+	transcript.setAttribute("data-conversation-content", "");
+	transcript.setAttribute("data-conversation-session", "session-1");
+	transcript.innerHTML =
+		'<div data-chat-turn="4" data-chat-flow-kind="assistant-step">' +
+		"<p>You can also open Ladle to inspect the layout.</p>" +
+		"</div>";
+	document.body.append(transcript);
+	return transcript;
+}
 
-/** One row of the options menu, by its visible text. */
-const menuRow = (text: string): HTMLButtonElement => {
-	const row = [
-		...container.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'),
-	].find((item) => item.textContent === text);
-	if (row === undefined) throw new Error(`missing the menu row "${text}"`);
-	return row;
-};
+/** A live block whose next step quotes the transcript above. */
+function nextStepTurn(): NonNullable<CardView["current"]> {
+	return {
+		turn: 4,
+		instruction: { text: "Render the card" },
+		outcome: { text: "Rendered both panels" },
+		nextSteps: [
+			{
+				kind: "optional",
+				text: "Run visual review",
+				quote: "open Ladle to inspect the layout",
+			},
+		],
+	};
+}
+
+/** The next step's pressable body, where the peek handlers sit. */
+function nextStepButton(): HTMLButtonElement {
+	const button = rowOf("Run visual review").querySelector<HTMLButtonElement>(
+		'button[data-row-part="body"]',
+	);
+	if (button === null) throw new Error("the next step has no body button");
+	return button;
+}
+
+/** The quoted words as painted, joined. */
+function paintedPassage(transcript: HTMLElement): string {
+	return [...transcript.querySelectorAll("[data-sidecar-source]")]
+		.map((span) => span.textContent)
+		.join("");
+}
+
+/** happy-dom never matches :focus-visible, so the keyboard branch is driven from the test. */
+function focusVisible(button: HTMLButtonElement, visible: boolean): void {
+	const matches = button.matches.bind(button);
+	vi.spyOn(button, "matches").mockImplementation((selector: string) =>
+		selector === ":focus-visible" ? visible : matches(selector),
+	);
+}
 
 describe("SidecarSection", () => {
 	it("renders nothing without a card", () => {
@@ -312,9 +345,8 @@ describe("SidecarSection", () => {
 		render(card());
 
 		expect(rows().map((row) => row.textContent)).toEqual([
-			"Past goals (1)",
 			"Build the sidecar plugin",
-			"1 resolved problem",
+			"Show earlier",
 			"Earlier question",
 			"Hidden row leaves a gap",
 			"How will it show progress?",
@@ -334,7 +366,8 @@ describe("SidecarSection", () => {
 		expect(
 			issue.querySelector('[role="img"][aria-label="Open problem"]'),
 		).not.toBeNull();
-		act(() => rowOf("1 resolved problem").querySelector("button")?.click());
+		// Resolved problems fold first, so the collapsed card holds them under Show earlier.
+		act(() => earlierToggle().click());
 		expect(
 			rowOf("Old problem").querySelector('[data-icon="check"]'),
 		).not.toBeNull();
@@ -455,10 +488,10 @@ describe("SidecarSection", () => {
 		expect(container.querySelector(".dsh-activity-dot")?.className).toBe(
 			"dsh-activity-dot is-alert",
 		);
-		expect(rowOf("Permission")).not.toBeNull();
+		expect(rowOf("Permission needed")).not.toBeNull();
 	});
 
-	it("folds past goals above the active goal and preserves their source turns", async () => {
+	it("keeps past goals inside the Show earlier disclosure, above the active goal's history", async () => {
 		const revealTurn = vi.fn(async () => "shown" as const);
 		render(
 			card({
@@ -471,14 +504,14 @@ describe("SidecarSection", () => {
 			{ revealTurn },
 		);
 
-		const [pastGoals] = disclosures();
-		expect(pastGoals.textContent).toBe("Past goals (1)");
-		expect(pastGoals.getAttribute("aria-expanded")).toBe("false");
+		const [earlier] = disclosures();
+		expect(earlier.textContent).toBe("Show earlier");
+		expect(earlier.getAttribute("aria-expanded")).toBe("false");
 		expect(
 			rows()
 				.slice(0, 2)
 				.map((row) => row.textContent),
-		).toEqual(["Past goals (1)", "Current objective"]);
+		).toEqual(["Current objective", "Show earlier"]);
 		expect(container.textContent).not.toContain("Earlier objective");
 		await act(async () =>
 			rowOf("Current objective").querySelector("button")?.click(),
@@ -488,14 +521,14 @@ describe("SidecarSection", () => {
 			turn: 4,
 		});
 
-		act(() => pastGoals.click());
-		expect(pastGoals.getAttribute("aria-expanded")).toBe("true");
-		expect(rows()[1]?.textContent).toBe("Earlier objective");
+		act(() => earlier.click());
+		expect(earlier.getAttribute("aria-expanded")).toBe("true");
+		expect(rows()[2]?.textContent).toBe("Earlier objective");
 		await act(async () =>
 			rowOf("Earlier objective").querySelector("button")?.click(),
 		);
 		expect(revealTurn).toHaveBeenLastCalledWith({ session: "s0", turn: 4 });
-		act(() => pastGoals.click());
+		act(() => earlier.click());
 		expect(container.textContent).not.toContain("Earlier objective");
 	});
 
@@ -522,6 +555,70 @@ describe("SidecarSection", () => {
 		expect(container.textContent).not.toContain("Question at 2");
 	});
 
+	it("keeps a visible row's expansion when Show earlier opens above it", () => {
+		// happy-dom has no layout: report every content span as taller than its
+		// three-line box, which is what the clamp measurement reads.
+		vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(
+			function (this: Element) {
+				return this.getAttribute("data-row-part") === "content" ? 60 : 0;
+			},
+		);
+		vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(20);
+		render(
+			card({
+				timeline: [
+					{ kind: "goal", turn: 1, text: "Session objective" },
+					...Array.from({ length: 4 }, (_, index) => ({
+						kind: "ask" as const,
+						turn: index + 2,
+						text: `Question at ${index + 2}`,
+					})),
+				],
+				problems: [],
+				current: null,
+			}),
+		);
+
+		act(() => expanderOf("Question at 5").click());
+		expect(expanderOf("Question at 5").getAttribute("aria-label")).toBe(
+			"Show less",
+		);
+
+		act(() => earlierToggle().click());
+		expect(rowOf("Question at 2").textContent).toBe("Question at 2");
+		expect(expanderOf("Question at 5").getAttribute("aria-label")).toBe(
+			"Show less",
+		);
+	});
+
+	it("collapses Show earlier again after the rows it folded go away and come back", () => {
+		const commits = [1, 2, 3, 4].map((turn) => ({
+			id: `c${turn}`,
+			turn: turn + 1,
+			sha: String(turn).repeat(40),
+			subject: `Commit ${turn}`,
+			scope: scopeOf(String(turn).repeat(40), `Commit ${turn}`),
+		}));
+		render(
+			card({
+				timeline: [{ kind: "goal", turn: 1, text: "Session objective" }],
+				problems: [],
+				current: null,
+				commits,
+			}),
+		);
+		act(() => earlierToggle().click());
+		expect(earlierToggle().textContent).toBe("Hide earlier");
+
+		act(() => setRowVisible("commits", false));
+		expect(disclosures()).toHaveLength(0);
+
+		act(() => setRowVisible("commits", true));
+		expect(earlierToggle().getAttribute("aria-expanded")).toBe("false");
+		expect(earlierToggle().textContent).toBe("Show earlier");
+		expect(container.textContent).not.toContain("Commit 1");
+	});
+
 	it("shows a presented commit at its turn, including the live turn's", async () => {
 		const revealTurn = vi.fn(async () => "shown" as const);
 		const commits = [
@@ -543,10 +640,8 @@ describe("SidecarSection", () => {
 		render(card({ commits }), { revealTurn });
 
 		expect(rows().map((row) => row.textContent)).toEqual([
-			"Past goals (1)",
 			"Build the sidecar plugin",
-			"1 resolved problem",
-			"Earlier question",
+			"Show earlier",
 			"Hidden row leaves a gap",
 			"Ship it",
 			"How will it show progress?",
@@ -644,11 +739,11 @@ describe("SidecarSection", () => {
 			}),
 		);
 
-		// The block still describes turn 6, but turn 7 is the live group, so the five-turn
-		// window starts one turn later and turn 7 sits above the Turn block.
+		// The block still describes turn 6, but the live rows keep the newest three countable
+		// rows, so turn 7 sits above the Turn block and turns 1 to 4 fold away.
 		expect(earlierToggle().textContent).toBe("Show earlier");
-		expect(container.textContent).not.toContain("Question at 1");
-		expect(container.textContent).toContain("Question at 2");
+		expect(container.textContent).not.toContain("Question at 4");
+		expect(container.textContent).toContain("Question at 5");
 		expect(
 			rows()
 				.slice(-3)
@@ -674,9 +769,8 @@ describe("SidecarSection", () => {
 		);
 
 		expect(rows().map((row) => row.textContent)).toEqual([
-			"Past goals (1)",
 			"Build the sidecar plugin",
-			"1 resolved problem",
+			"Show earlier",
 			"Earlier question",
 			"Hidden row leaves a gap",
 			"How will it show progress?",
@@ -724,11 +818,10 @@ describe("SidecarSection", () => {
 		];
 		render(card({ commits }));
 
-		// A copied row keeps its origin's turn and does not join this session's group.
+		// A copied row keeps its origin's turn and sorts ahead of this session's own turns.
 		expect(rows().map((row) => row.textContent)).toEqual([
-			"Past goals (1)",
 			"Build the sidecar plugin",
-			"1 resolved problem",
+			"Show earlier",
 			"Ship it",
 			"Earlier question",
 			"Hidden row leaves a gap",
@@ -792,20 +885,19 @@ describe("SidecarSection", () => {
 		render(card({ commits }));
 		expect(container.textContent).toContain("Ship it");
 
-		act(() => optionsButton().click());
-		act(() => menuRow("Commits, shown").click());
+		act(() => setRowVisible("commits", false));
 
 		expect(container.textContent).not.toContain("Ship it");
 		expect(container.textContent).toContain("Build the sidecar plugin");
 		expect(localStorage.getItem("dsh-sidecar:rows:v1")).toBe(
 			JSON.stringify({ commits: false }),
 		);
-		// The menu stays open, so the reader switches the kind back without reopening it.
-		act(() => menuRow("Commits, hidden").click());
+		// Turning commits back on restores the rows.
+		act(() => setRowVisible("commits", true));
 		expect(container.textContent).toContain("Ship it");
 	});
 
-	it("keeps the options button when the hidden commits were the whole card", () => {
+	it("keeps the empty card mounted when the hidden commits were the whole card", () => {
 		const commits = [
 			{
 				id: "r1",
@@ -817,23 +909,21 @@ describe("SidecarSection", () => {
 		];
 		render(card({ timeline: [], problems: [], commits, current: null }));
 
-		act(() => optionsButton().click());
-		act(() => menuRow("Commits, shown").click());
+		act(() => setRowVisible("commits", false));
 
 		expect(container.textContent).not.toContain("Ship it");
 		expect(container.querySelector("[data-sidecar-card] section")).toBeNull();
-		expect(optionsButton()).not.toBeUndefined();
+		expect(container.querySelector("[data-sidecar-card]")).not.toBeNull();
 	});
 
-	it("leaves the options button out when the panel draws it in the title row", () => {
-		render(card(), { optionsInTitleRow: true });
+	it("never draws the options button inside the card", () => {
+		render(card());
 
-		expect(container.querySelector(".dsh-sidecar-options-row")).toBeNull();
 		expect(container.querySelector(".dsh-sidecar-options-button")).toBeNull();
 		expect(container.textContent).toContain("Build the sidecar plugin");
 	});
 
-	it("shows the count of open problems in the collapsed older turns and expands them above recent turns", () => {
+	it("always lists open problems and folds the older countable rows under Show earlier", () => {
 		render(
 			card({
 				timeline: Array.from({ length: 7 }, (_, index) => ({
@@ -854,21 +944,26 @@ describe("SidecarSection", () => {
 			}),
 		);
 
-		expect(earlierToggle().textContent).toBe("Show earlier (1 open problem)");
-		expect(container.textContent).not.toContain("Open early");
+		// Open problems never fold; the four oldest questions and the resolved problem sit under the
+		// disclosure, since the three newest countable rows are the questions from turns 5 to 7.
+		expect(earlierToggle().textContent).toBe("Show earlier");
+		expect(container.textContent).toContain("Open early");
 		expect(container.textContent).toContain("Open late");
+		expect(container.textContent).not.toContain("Question at 2");
+		expect(container.textContent).not.toContain("Done early");
 		act(() => earlierToggle().click());
 		expect(earlierToggle().getAttribute("aria-expanded")).toBe("true");
 		expect(
 			rows()
-				.slice(1, 6)
+				.slice(1, 7)
 				.map((row) => row.textContent),
 		).toEqual([
 			"Question at 1",
 			"Open early",
 			"Question at 2",
-			"1 resolved problem",
+			"Done early",
 			"Question at 3",
+			"Question at 4",
 		]);
 		// The Turn block keeps the request row, then the outcome row its turn owns.
 		expect(
@@ -877,7 +972,7 @@ describe("SidecarSection", () => {
 				.map((row) => row.textContent),
 		).toEqual(["Current request", "No outcome"]);
 		act(() => earlierToggle().click());
-		expect(container.textContent).not.toContain("Open early");
+		expect(container.textContent).not.toContain("Question at 1");
 	});
 
 	it("never shows a needs-you list, a next list or a dismiss control", () => {
@@ -920,28 +1015,24 @@ describe("SidecarSection", () => {
 		expect(container.textContent).toContain("Couldn’t update this card");
 	});
 
-	it("folds resolved problems into one expandable line and reopens them in place", () => {
+	it("folds resolved problems under Show earlier and draws no separate line", () => {
 		const initial = card();
 		const [problem, ...rest] = initial.problems;
 		render(initial);
+		expect(container.textContent).not.toContain("resolved problem");
 		expect(container.textContent).not.toContain("Old problem");
-		expect(container.textContent).toContain("1 resolved problem");
+		expect(container.textContent).toContain("Hidden row leaves a gap");
 
+		act(() => earlierToggle().click());
+		expect(rowOf("Old problem").hasAttribute("data-done")).toBe(true);
+		act(() => earlierToggle().click());
+
+		// Resolving the open problem moves it out of the collapsed list at once.
 		render(card({ problems: [{ ...problem, resolvedTurn: 4 }, ...rest] }));
 		expect(container.textContent).not.toContain("Hidden row leaves a gap");
-		const toggle = disclosures().find((button) =>
-			button.textContent?.includes("2 resolved problems"),
-		);
-		expect(toggle?.getAttribute("aria-expanded")).toBe("false");
-		act(() => toggle?.click());
+		act(() => earlierToggle().click());
 		expect(rowOf("Hidden row leaves a gap").hasAttribute("data-done")).toBe(
 			true,
-		);
-		expect(rowOf("Old problem").hasAttribute("data-done")).toBe(true);
-
-		render(initial);
-		expect(rowOf("Hidden row leaves a gap").hasAttribute("data-done")).toBe(
-			false,
 		);
 	});
 
@@ -968,7 +1059,39 @@ describe("SidecarSection", () => {
 		]);
 	});
 
-	it("leaves unlocated history plain and keeps it available in the earlier-turn disclosure", () => {
+	it("orders an unlocated question before every located row, so it folds first", () => {
+		render(
+			card({
+				timeline: [
+					{ kind: "goal", turn: 1, text: "Session objective" },
+					// edge case: turn 0 is not a real turn, so the question has no place in the flow.
+					{ kind: "ask", turn: 0, text: "Loose question" },
+					...Array.from({ length: 3 }, (_, index) => ({
+						kind: "ask" as const,
+						turn: index + 2,
+						text: `Question at ${index + 2}`,
+					})),
+				],
+				problems: [],
+				current: null,
+			}),
+		);
+		// The three located questions take the three countable slots, so the unlocated one folds.
+		expect(container.textContent).not.toContain("Loose question");
+		act(() => earlierToggle().click());
+		expect(
+			rows()
+				.slice(2)
+				.map((row) => row.textContent),
+		).toEqual([
+			"Loose question",
+			"Question at 2",
+			"Question at 3",
+			"Question at 4",
+		]);
+	});
+
+	it("leaves unlocated open problems plain and always visible", () => {
 		render(
 			card({
 				timeline: [],
@@ -978,7 +1101,7 @@ describe("SidecarSection", () => {
 				current: null,
 			}),
 		);
-		act(() => earlierToggle().click());
+		expect(disclosures()).toHaveLength(0);
 		expect(rowOf("Unknown source").querySelector("[data-jump]")).toBeNull();
 	});
 
@@ -1333,5 +1456,106 @@ describe("SidecarSection", () => {
 		);
 		act(() => button?.click());
 		expect(insertQuote).not.toHaveBeenCalled();
+	});
+
+	it("highlights the answer passage a hovered next step was quoted from", () => {
+		const transcript = transcriptOfAnswer();
+		render(card({ current: nextStepTurn() }));
+		const button = nextStepButton();
+		act(() => {
+			button.dispatchEvent(
+				new MouseEvent("mouseover", {
+					bubbles: true,
+					relatedTarget: document.body,
+				}),
+			);
+		});
+		expect(paintedPassage(transcript)).toBe("open Ladle to inspect the layout");
+
+		act(() => {
+			button.dispatchEvent(
+				new MouseEvent("mouseout", {
+					bubbles: true,
+					relatedTarget: document.body,
+				}),
+			);
+		});
+		expect(transcript.querySelector("[data-sidecar-source]")).toBeNull();
+		// Unwrapped, not merely unpainted: the answer reads as Chat wrote it.
+		expect(transcript.textContent).toBe(
+			"You can also open Ladle to inspect the layout.",
+		);
+		transcript.remove();
+	});
+
+	it("highlights on keyboard focus and clears on blur", () => {
+		const transcript = transcriptOfAnswer();
+		render(card({ current: nextStepTurn() }));
+		const button = nextStepButton();
+		// happy-dom reports no :focus-visible, so the handler's keyboard guard is stubbed on.
+		focusVisible(button, true);
+
+		act(() => {
+			button.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+		});
+		expect(paintedPassage(transcript)).toBe("open Ladle to inspect the layout");
+
+		act(() => {
+			button.dispatchEvent(
+				new FocusEvent("focusout", {
+					bubbles: true,
+					relatedTarget: document.body,
+				}),
+			);
+		});
+		expect(transcript.querySelector("[data-sidecar-source]")).toBeNull();
+		transcript.remove();
+	});
+
+	it("leaves the transcript alone when a press focuses the row", () => {
+		const transcript = transcriptOfAnswer();
+		render(card({ current: nextStepTurn() }));
+		const button = nextStepButton();
+		// A press focuses the row too; only keyboard focus reveals the source.
+		focusVisible(button, false);
+
+		act(() => {
+			button.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+		});
+		expect(transcript.querySelector("[data-sidecar-source]")).toBeNull();
+		transcript.remove();
+	});
+
+	it("clears the highlight when the live block it belongs to is replaced", () => {
+		const transcript = transcriptOfAnswer();
+		render(card({ current: nextStepTurn() }));
+		const button = nextStepButton();
+		act(() => {
+			button.dispatchEvent(
+				new MouseEvent("mouseover", {
+					bubbles: true,
+					relatedTarget: document.body,
+				}),
+			);
+		});
+		expect(paintedPassage(transcript)).toBe("open Ladle to inspect the layout");
+
+		// The next turn replaces the block the pointer still rests on; removal under a
+		// stationary pointer fires no mouseout, so the block lifetime owns the clear.
+		render(
+			card({
+				current: {
+					turn: 5,
+					instruction: { text: "Next request" },
+					outcome: null,
+				},
+			}),
+		);
+
+		expect(transcript.querySelector("[data-sidecar-source]")).toBeNull();
+		expect(transcript.textContent).toBe(
+			"You can also open Ladle to inspect the layout.",
+		);
+		transcript.remove();
 	});
 });

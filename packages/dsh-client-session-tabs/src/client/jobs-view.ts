@@ -23,6 +23,20 @@ export const JOB_PILL_ACTIVE_AFTER_MS = 500;
  */
 export const JOB_PILL_ACTIVE_LINGER_MS = 1_000;
 
+/**
+ * Whether a job may appear as a pill/menu row at `now`: settled rows always
+ * show, while live rows wait out the entry delay so a short-lived foreground
+ * job never mounts the pill or enters an open menu.
+ */
+export const isJobVisible = (job: JobView, now: number): boolean =>
+	!isJobLive(job) || now >= job.startedAt + JOB_PILL_ACTIVE_AFTER_MS;
+
+/** The rows shown in the pill and its menu at `now`. */
+export const visibleJobs = (
+	jobs: readonly JobView[],
+	now: number,
+): readonly JobView[] => jobs.filter((job) => isJobVisible(job, now));
+
 /** The window in which the pill's label counts one job as ongoing. */
 interface JobActivityWindow {
 	/** Epoch ms the label starts counting the job. */
@@ -163,11 +177,11 @@ export interface JobPillCopy {
 }
 
 /**
- * Trigger copy for one session's roster. Only jobs that kept the pill's entry
- * delay count in the numerator, so short commands never flip it; the menu
- * itself always lists the live state. The single-job tooltip stays truthful,
- * because its label cannot change either way, and a multi-job roster says
- * "finished" only once nothing is live.
+ * Trigger copy for one session's visible roster. Only jobs that kept the
+ * pill's entry delay count in the numerator, so short commands never flip it.
+ * The single-job tooltip stays truthful, because its label cannot change
+ * either way, and a multi-job roster says "finished" only once nothing is
+ * live.
  */
 export const jobPillCopy = (
 	jobs: readonly JobView[],

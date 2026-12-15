@@ -83,7 +83,7 @@ describe("paneCss.load", () => {
 				].map(([, local]) => local),
 			),
 		].filter((local) => local in generated.default);
-		expect(declared).toEqual(expect.arrayContaining(["root", "header"]));
+		expect(declared).toEqual(expect.arrayContaining(["root", "body"]));
 		for (const local of declared) {
 			expect(generated.cssText).toContain(`.${generated.default[local]}`);
 		}

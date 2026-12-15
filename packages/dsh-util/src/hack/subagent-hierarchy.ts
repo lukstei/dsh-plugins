@@ -17,8 +17,8 @@ import type { SessionId } from "@deepseek-ai/dsh-session/types";
 
 /** The hierarchy fields one session list row exposes. */
 export interface SessionHierarchy {
-	/** Coarse durable origin: `subagent` for delegated work, `side` for a continuation. */
-	readonly origin?: "subagent" | "side" | undefined;
+	/** Coarse durable origin: `subagent` for delegated work, `side` for a continuation, `rewind` for a rewind. */
+	readonly origin?: "subagent" | "side" | "rewind" | undefined;
 	/** The session that started this one, when the row is a child. */
 	readonly parentId?: SessionId | undefined;
 	/** Host running state, a display fallback for rows outside the requested ids. */

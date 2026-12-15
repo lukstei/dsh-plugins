@@ -3,7 +3,7 @@ import { MessageId, ToolCallId } from "@deepseek-ai/dsh-llm";
 import { GIT_REVIEW_TOOL } from "@lukstei/dsh-util/review";
 import type { PresentedReviewScope } from "@lukstei/dsh-util/types";
 import { test } from "vitest";
-import { gitReviewDefinition } from "./review-turn.ts";
+import { gitReviewDefinition, reviewWindowTitle } from "./review-turn.ts";
 
 type TestEvent = Parameters<typeof gitReviewDefinition.match>[0];
 
@@ -114,6 +114,21 @@ function location(state: ReturnType<typeof start>) {
 		null,
 	);
 }
+
+test("builds the window title from the repository, branch, short sha and subject", () => {
+	assert.equal(
+		reviewWindowTitle(scope),
+		"repo / feature/auth · 1234567 · Reject outer shell evaluation",
+	);
+	assert.equal(
+		reviewWindowTitle(bare),
+		"repo · 1234567 · Reject outer shell evaluation",
+	);
+	assert.equal(
+		reviewWindowTitle({ ...bare, repository: "/" }),
+		"/ · 1234567 · Reject outer shell evaluation",
+	);
+});
 
 test("starts tracking on turn/start", () => {
 	const state = start(3);

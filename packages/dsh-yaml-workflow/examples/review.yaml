@@ -1,388 +1,334 @@
-name: "Review {{args.instructions}}"
-description: "Unified review workflow combining correctness review and technical antipattern scanning, followed by consolidated triage and either verified fixes (fix=true, default) or a proposed PR comment file (fix=false)."
+# Workflow semantics
+# - Confirm the scope, then run the enabled scans read-only.
+# - Verify and deduplicate findings in triage. Show triage before remediation.
+#   With wait=true, pause there for user input.
+# - With fix=true, apply eligible local fixes within the reviewed scope.
+#   With fix=false, draft PR comments without changing source, version control, or the remote PR.
+# - The brief records scope and evidence. Edit authority comes from workflow
+#   arguments, explicit user instructions, and governing rules.
 
+name: Review {{args.instructions}}
+description: Review a confirmed scope for correctness and technical antipatterns, report consolidated triage, then apply and
+  verify eligible fixes (fix=true, default) or draft PR comments (fix=false).
 args:
   wait:
     type: bool
     default: false
-    description: "Wait after triage"
+    description: Pause after showing triage, before fixes or comment drafting
   model:
     type: string
-    default: "inherit"
+    default: inherit
     required: false
-    description: "Subagent model"
+    description: Reviewer model. inherit uses the runner's inherited model without an override
   instructions:
     type: string
     default: None
     required: false
-    description: "Optional scope (a folder/package, commit, range, or PR; default: all changes made in this session) and/or ad-hoc operator instructions or focus areas"
+    description: Optional folder/package, commit, inclusive range, branch or PR scope and focus. A bare scope is accepted.
   review:
     type: bool
     default: true
-    description: "Run correctness, edge cases, and maintainability review"
+    description: Run correctness, edge cases, and maintainability review
   smells:
     type: bool
     default: true
-    description: "Run technical antipattern and code smell scan"
+    description: Run technical antipattern and code smell scan
   fix:
     type: bool
     default: true
-    description: "Apply and verify accepted fixes; false writes and presents proposed PR comments without changing code"
-
+    description: Authorize eligible local source fixes within the reviewed scope. False produces a comment draft without editing
+      source or changing version control.
 steps:
-  - name: "Define Scope & Brief"
-    prompt: |
-      Prepare a short brief for reviewers without conversation history:
-      - User request and acceptance criteria, if known.
-      - Relevant constraints and intentional exclusions, if known.
-      - Verification commands, if known.
-      - Repository path and the scope, determined from the user instructions below:
-        1. If they name a folder or package, use FOLDER mode: write "Mode: folder", give the folder or package path, and do NOT include any git command. Reviewers read the code in that folder as it is now. Confirm the scope by listing the folder.
-        2. Else if they name a specific commit, commit range, or PR, use EXPLICIT mode: write "Mode: explicit" and give exactly one of:
-           - a single commit hash (`git show --no-ext-diff --unified=5 <commit>`)
-           - two commit hashes `<start>` and `<end>` (both inclusive, reviewed via `git diff --no-ext-diff --unified=5 <start>^ <end>`)
-           - the exact command for a remote diff (e.g. `gh` or `glab`) if the changes are in a PR.
-           Confirm the scope by running the command.
-        3. Else (including "None") use SESSION mode, the default: write "Mode: session". Scope is everything changed in this session. Include whichever of these apply:
-           - Commits made in this session: `git diff --no-ext-diff --unified=5 <first>^ <last>`, where <first> and <last> are the first and last commit hashes made in this session (a single commit: `git show --no-ext-diff --unified=5 <commit>`).
-           Confirm the scope by running each command. If nothing was changed in this session, say so and stop, so the user can pass a scope in the instructions.
-      Always include `--no-ext-diff --unified=5` in `git diff` / `git show` commands so subagents get consistent context lines around each hunk.
-
-      User instructions: {{args.instructions}}
-    outputs:
-      scope_brief:
-        type: string
-        description: "User intent, repository path, scope (mode plus diff commands or folder path), and relevant constraints"
-
-  - name: "Correctness Review"
-    if: "{{args.review}}"
-    subagent: "{{args.model}}"
-    output: review_findings
-    prompt: |
-      Perform a read-only review for correctness, edge cases, potential bugs, overengineering, and maintainability.
-
-      Use the ponytail skill.
-
-      Priorities: correctness bugs and unhandled edge cases first, then maintainability and overengineering (take into account the original users intention, not only the proposed solution).
-      Review the actual code against the scope brief below. The design decisions and assumptions in the brief may be wrong, but only challenge them if they cause concrete problems (bugs, fragility, requirement violations), not for stylistic preference. 
-      Do not modify code, write files, judge requirements or architecture, or report anything outside the rules.
-      Follow the scope brief. In mode session or explicit, run every provided command exactly (read untracked files directly); if a command fails, report the exact error. In mode folder there is no diff: read the code in the given folder as it is now.
-      Read surrounding code and callers to understand the code. In mode session or explicit, report only issues introduced or newly exposed by the change, explaining the triggering input or execution path and the before/after behavior, and do not report existing debt merely because it is in a changed file or perform a whole-file audit. In mode folder, everything in the folder is in scope: report issues in the code as it stands, explaining the triggering input or execution path and the actual behavior.
-
-      <scope-brief>
-      {{outputs.scope_brief}}
-      </scope-brief>
-
-      <output-rules>
-      - Write findings directly in the output; do not write a separate file.
-      - Number every finding (R1, R2, ...).
-      - For each finding give: title, severity (critical | major | minor), location (file:line), description, and a suggested fix.
-      - Only report issues you can point to in the code. Do not speculate.
-      </output-rules>
-
-  - name: "Antipattern Scan"
-    if: "{{args.smells}}"
-    subagent: "{{args.model}}"
-    output: smell_findings
-    prompt: |
-      Perform a technical, read-only scan of the changes identified in the brief for the antipatterns listed.
-      Do not modify code, write files, judge requirements or architecture, or report anything outside the rules.
-      Follow the scope brief. In mode session or explicit, run every provided command exactly (read untracked files directly); if a command fails, report the exact error. In mode folder there is no diff: read the code in the given folder as it is now.
-      Read surrounding code and callers as evidence. In mode session or explicit, report only violations introduced or newly exposed by the change; existing debt in a changed file is not a finding. In mode folder, everything in the folder is in scope: report violations in the code as it stands, and for "Change relevance" write "folder scope" plus the current behavior.
-      Skip non-source files. First priority non-test code, second priority test code.
-
-      <scope-brief>
-      {{outputs.scope_brief}}
-      </scope-brief>
-
-      Each rule has a Test question. A matching pattern is a candidate, not a finding.
-      Report only a verified violation with a concrete failure or maintenance consequence, or an explicit applicable project-rule violation introduced by the diff.
-      Check the project's architecture, persisted contracts, and documented exceptions before applying a rule. A preferred representation or missing comment alone does not establish a defect.
-      Examples are illustrative, not exhaustive.
-
-      ## State & derivation
-
-      AP1 Derivable state
-      Rule: Do not store a value that can be computed from other state or props.
-      Test: Can it be recomputed from data available at the point of use?
-      Flag: const [fullName, setFullName] = useState(...); useEffect(() => setFullName(`${first} ${last}`), [first, last]);
-      OK: const fullName = `${first} ${last}`;
-      Exception: expensive values that are memoized; state initialized from props/inputs that is intended to diverge as an editable draft before being committed.
-
-      ## Compatibility
-
-      AP2 Speculative backwards compatibility
-      Rule: Do not add parameters, union branches, or adapters for hypothetical future callers or old versions that no longer exist in this repository.
-      Test: Does every code path or parameter branch have an active caller in the current repository?
-      Flag: function load(opts: Options | string) { ... } when no caller passes a string.
-      OK: a migration for a persisted format that exists in production, documented with `// edge case:`.
-
-      ## Type safety
-
-      AP3 `any` / misplaced `unknown`
-      Rule: Never `any`. `unknown` only at I/O boundaries (network, file, storage, parsed JSON, `catch`), narrowed before property access or domain use.
-      Test: Does the value come from outside the typed program, and is it narrowed before being used in domain logic?
-      Flag: function merge(a: any, b: any); function process(data: unknown) { return (data as User).name; }
-      OK: const raw: unknown = JSON.parse(text); const user = parseUser(raw);
-      Exception: generic pass-through plumbing (e.g. loggers, telemetry wrappers, error boundaries) that forwards `unknown` without inspecting it.
-
-      AP4 Unjustified casts
-      Rule: Avoid casts (`as T`, `as unknown as T`, `!`). A necessary cast requires a `// type-safe: <reason>` comment explaining why the types cannot express the invariant.
-      Test: Does the changed cast bypass a real type invariant, or violate an explicit applicable project rule? Could narrowing or a better type remove it? Missing comment syntax alone is not sufficient.
-      Flag: const el = document.getElementById('x') as HTMLInputElement;
-      OK: the same line preceded by `// type-safe: #x is guaranteed to be an input by the static template` (only when narrowing is genuinely impractical).
-      Exception: `as const`, `satisfies`.
-
-      AP5 Duck-typed multi-case types
-      Rule: Mutually exclusive domain states owned by this codebase are modeled as discriminated unions with a literal tag.
-      Test: Does code decide between mutually exclusive cases by checking whether a field exists or is truthy?
-      Flag: type Result = { data?: Data; error?: string }; if (result.error) { ... }
-      OK: type Result = { status: 'ok'; data: Data } | { status: 'error'; error: string };
-      Exception: external API DTOs before mapping to domain types; non-exclusive configuration/options objects where multiple fields can be set simultaneously; established persisted representations explicitly required by the project's architecture, unless the change introduces a concrete invalid-state failure.
-
-      ## Optionality & defaults
-
-      AP6 Leaked optionality
-      Rule: Optional or nullable only if absence is a real domain state. The caller resolves "might be missing" before calling.
-      Test: Do all call sites already know the value exists? Is the nullable return ever actually null?
-      Flag: function render(user?: User) { if (!user) return null; ... } when all callers already have a non-null `User`.
-      OK: function render(user: User); caller: if (user) render(user).
-      Exception: idiomatic UI component props where optionality simplifies parent composition.
-
-      AP7 Speculative defaults & silent fallbacks
-      Rule: Do not mask missing required domain data with invented fallbacks (`??`, `||`, default params). Do not hardcode defaults for business decisions the caller must make explicitly.
-      Test: Does the fallback silently hide missing/corrupted data, or make an implicit business decision on behalf of the caller?
-      Flag: user.name ?? 'Unknown' when name is required; function charge(amount: number, currency = 'USD').
-      OK: a documented domain constant; sensible technical defaults on optional configuration (e.g. pagination page size, retry backoff) where overriding is optional.
-
-      ## Defensive logic
-
-      AP8 Defensive type checks
-      Rule: Do not re-check at runtime what the static types already guarantee. Use runtime assertions only for domain invariants the type system cannot express.
-      Test: Would the check ever trigger if all callers respect the TypeScript signature?
-      Flag: if (!Array.isArray(items)) throw ...; if (!items) return 0; on a non-nullable `Item[]` parameter.
-      OK: if (items.length === 0) return 0; assert(items.length <= MAX_BATCH, 'exceeds provider limit');
-      Exception: validation of external/untrusted input at an I/O boundary.
-
-      AP9 Speculative heuristics
-      Rule: Conditions use a definitive discriminator, not guesses inferred from indirect signals or substrings.
-      Test: Does the condition infer a state ("probably X because Y") instead of reading an explicit field or code?
-      Flag: user.email.endsWith('@company.com') as admin check; response.message.includes('not found').
-      OK: user.role === 'admin'; error.code === 'NOT_FOUND'.
-      Exception: third-party SDK/runtime errors that expose no structured code, provided the check is isolated at the adapter boundary and marked with `// edge case:`.
-
-      ## Documentation
-
-      AP10 Undocumented non-intuitive branches
-      Rule: Branches or workarounds that contradict normal domain expectations need `// smell: <reason>` (internal debt) or `// edge case: <reason>` (domain or external quirk).
-      Test: Does the branch look contradictory or like a bug to a competent reader, and does it lack a prefixed comment explaining why?
-      Flag: if (order.total === 0 && order.items.length > 0) return; // no comment
-      OK: the same line with `// edge case: promo orders are billed 0 and must not reach the payment provider`.
-      Exception: standard guard clauses (e.g. early return on empty array) whose purpose is self-evident.
-
-      ## Duplication & encapsulation
-
-      AP11 Business logic duplication
-      Rule: The same business concern (calculation, validation, classification, mapping) lives in one place.
-      Test: If this business rule changed tomorrow, would you have to update more than one place in sync?
-      Flag: the same `items.reduce(...) * 1.2` in cart.ts and invoice.ts.
-      OK: one `totalWithTax()` used by both.
-      Exception: superficially similar code for concerns that evolve independently; trivial one-liners; tests; generated code.
-
-      AP12 Encapsulation violation
-      Rule: Keep internal module details internal. Export only what another module imports or what is part of a declared public API.
-      Test: Is the exported symbol unused outside its own module and not part of a public entry point?
-      Flag: `export const TAX_FACTOR = 1.2;` used only inside its own file.
-      OK: not exported.
-      Exception: public package entry points; exports required by a framework convention; types needed by exported signatures; pure helpers explicitly marked `/** @internal */` for direct unit testing.
-
-      AP14 Structural & type-shape duplication
-      Rule: Do not copy-paste multi-step orchestration flows (e.g., validate -> transform -> persist -> map error), adapter boilerplate, or near-identical type/schema declarations when a shared helper, higher-order wrapper, or type composition (`Pick`, `Omit`, shared base type) can express the common structure.
-      Test: Do two or more routines or types in the diff (or newly duplicated from an existing module) share the same multi-step skeleton or field definitions, differing only in 1-2 values, types, or a single callback?
-      Flag: Two API handlers repeating the exact same 15-line auth, parsing, telemetry, and error-mapping sequence around a 1-line service call; redefining `type CreateUserInput = { name: string; email: string; ... }` with 6 identical fields already on `User`.
-      OK: `withApiHandler(schema, async (req, ctx) => service.call(req))`; `type CreateUserInput = Pick<User, 'name' | 'email' | ...>`.
-      Exception: 2-3 line idioms where indirection hurts readability more than repetition; flows that look similar today but belong to decoupled domain boundaries expected to diverge; test setup blocks where explicit inline data is clearer than shared fixtures.
-
-      ## Error handling & async
-
-      AP13 Swallowed or degraded errors
-      Rule: Do not catch errors only to log and return a fake success/empty value, or rethrow a new `Error(e.message)` without preserving `{ cause: e }`.
-      Test: Does the `catch` block discard the stack trace/cause, or silently hide an unexpected failure from the caller?
-      Flag: catch (e) { console.error(e); return []; } or catch (e) { throw new Error(`Failed: ${e.message}`); }
-      OK: catch (e) { throw new DomainError('Failed to load', { cause: e }); }
-      Exception: intentional fault-isolation boundaries (e.g. optional preference/cache reads) established by documented contracts or clear local behavior. Missing `// edge case:` syntax alone is not a finding; identify an unexpected failure or an explicit project-rule violation introduced by the diff.
-
-      Guidance:
-      - Only report what you can point to in the code. Do not speculate.
-      - Do not flag anything that matches a rule's OK pattern or Exception.
-      - Report each spot once, under the most specific rule.
-      - Mode session or explicit: apply every rule to the changed hunks and newly affected behavior, not to every line in changed files. Mode folder: apply every rule to the code in the folder.
-      - For rules that depend on callers or external files (AP2, AP6, AP11, AP12, AP14), search outside the diff to verify them. If evidence is unavailable, record the verification limitation without reporting an unverified candidate as a finding.
-      - For duplication rules (AP11, AP14), when a new calculation, validation, type shape, or multi-step helper is added in the diff, grep the codebase for similar function names, domain terms, field lists, or error messages to check if it duplicates an existing implementation outside the diff.
-      - Do not report unrelated cleanup or an optional backlog of existing debt.
-
-      <output-rules>
-      - Write findings directly in the output; do not write a separate file.
-      - Number findings S1, S2, ...
-      - Format per finding:
-        - **S<n>** [AP<id>] `<file>:<line>` - <short title>
-          - Also at: <other locations, only if the rule spans several>
-          - Code: <minimal snippet>
-          - Why: <verified violation and concrete consequence, or explicit applicable project rule>
-          - Change relevance: <changed hunk or newly exposed path, including before/after behavior>
-          - Suggested fix: <concise direction>
-      - Group findings by rule ID.
-      </output-rules>
-
-  - name: "Consolidated Triage"
-    prompt: |
-      Triage all findings from the Review and Antipattern Scan subagents. The subagents lack full conversational context, so some findings will be false positives.
-
-      <enabled-scans>
-      review: {{args.review}}
-      smells: {{args.smells}}
-      </enabled-scans>
-
-      <review-findings>
-      {{outputs.review_findings}}
-      </review-findings>
-
-      <smell-findings>
-      {{outputs.smell_findings}}
-      </smell-findings>
-
-      <scope-brief>
-      {{outputs.scope_brief}}
-      </scope-brief>
-
-      Rules:
-      - Distinguish a user-disabled analysis (see `<enabled-scans>`) from a completed review with no findings or a review blocked by missing diff/evidence; do not label all empty results as skipped.
-      - Verify findings using the brief.
-      - Mode session or explicit: pre-existing code is not automatically out of scope. If the change newly enables a failing input or execution path, accept the concrete regression as in scope, and keep the planned fix limited to that failure and its required callers/tests. Mode folder: everything in the folder is in scope; use "Out of scope" only for valid findings outside the folder or unrelated to the review focus.
-      - Every reported finding (R<n>, S<n>) must appear in exactly one section below. Never omit any. Reference the original ID.
-      - Reject false positives and legitimate exceptions, one-line reason each.
-      - Valid findings unrelated to the original task or not introduced/exposed by the change go under "Out of scope", not "Rejected". This section accounts for already reported findings; do not expand it into an audit.
-      - Reject mechanical rule matches without evidence, unsupported claims, and legitimate architectural/contract exceptions. Missing comment syntax alone does not establish a defect.
-      - Rate complexity by the total change including all callers, call sites, and tests that must be updated, not by the single line.
-      - You may group related or minor findings together.
-      - Verify claims against the code before accepting or rejecting.
-
-      Output format:
-
-      ## Accepted to be fixed
-      - **A1** (<original ID>): <finding name> - severity: <critical | major | minor>, complexity: <low | medium | high>
-        - Finding: <Comprehensive description of the finding>
-        - Fix: <Description of the planned fix, including affected callers and target module if extracting shared code>
-
-      ## Out of scope (valid, needs attention)
-      - **O1** (<original ID>): <finding name> - severity: <critical | major | minor>
-        - Finding: <Comprehensive description of the finding>
-        - Why out of scope: <Reason>
-
-      ## Rejected
-      - **X1** (<original ID>): <finding name> - <false positive | legitimate exception>
-        - Finding: <Comprehensive description of the finding>
-        - Reason: <Description of the reason for rejection>
-
-      ## Remarks
-      - **M1**: <Any additional noteworthy remarks or context for the findings and fixes>
-    outputs:
-      accepted:
-        type: string
-        description: "The 'Accepted to be fixed' section, with planned fixes"
-      out_of_scope:
-        type: string
-        description: "The 'Out of scope' section"
-
-  - name: "Accepted"
-    print: |
-      {{outputs.accepted}}
-
-  - name: "Out of scope"
-    print: |
-      {{outputs.out_of_scope}}
-
-  - gate: "{{args.wait}}"
-
-  - name: "Propose PR Comments"
-    if: "!{{args.fix}}"
-    prompt: |
-      Write proposed PR comments for the accepted findings below, including high-complexity findings:
-      {{outputs.accepted}}
-
-      Load the no-ai-slop skill before drafting the comments.
-      Do not modify source files, apply fixes, create commits, or publish PR comments. Write only the report requested here.
-
-      Write proposed-pr-comments.md in the session artifact directory as a numbered Markdown list, one entry per accepted finding:
-      1. <Short problem title>
-         - Finding: <accepted ID and original review/scan IDs>
-         - Location: <linked file and line>
-         - Severity: <critical | major | minor>
-         - Problem: <incorrect assumption or behavior>
-         - Context: <verified behavior or API semantic and supporting evidence>
-         - Impact: <concrete consequence>
-         - Proposed comment:
-           > <concise comment ready to paste into the PR>
-
-      Comment rules:
-      - Start directly, for example "Can you check this" or "This looks wrong to me:".
-      - Explain the incorrect assumption or behavior in plain language.
-      - State the actual behavior or API semantic that makes it a bug.
-      - End with the concrete impact, such as redelivery, regression, data loss, or unnecessary throttling.
-      - Be very concise. Include only technical details needed to understand the problem.
-      - Do not invent API semantics or consequences. For maintainability findings, describe the verified rule violation and its concrete maintenance impact without claiming a runtime bug.
-
-      Exclude rejected findings. Keep these out-of-scope findings as separate context after the list, without drafting comments for them:
-      {{outputs.out_of_scope}}
-
-      If there are no accepted findings, write "No proposed PR comments." instead of the numbered list.
-      Call present with the completed report path so the user can open the file.
-
-  - name: "Fix & Verify"
-    if: "{{args.fix}}"
-    prompt: |
-      Implement the accepted fixes with complexity low or medium:
-      {{outputs.accepted}}
-
-      Do not implement high-complexity fixes. Instead, list them as skipped.
-
-      Guidelines:
-      - Fix the underlying code rather than silencing rules with comments. Use `// type-safe:`, `// smell:`, or `// edge case:` ONLY when refactoring the types or control flow is genuinely impossible or out of scope.
-      - Update all affected callers and tests. Do not add casts or `any` to make it compile, and do not introduce new antipatterns from the list.
-      - Duplication (AP11, AP14): extract one function, wrapper, or shared type named after the business/domain concept into an appropriate shared domain/utility module (avoid introducing circular imports) and migrate all in-scope call sites. No boolean flag or option parameters to force diverging cases together; report those instead.
-      - Unnecessary export (AP12): remove the `export` keyword (and any barrel re-export). Delete the symbol entirely if it is unused everywhere.
-      - Keep track of anything new you introduce (files, types, functions, dependencies) so you can report it in the summary.
-
-      After the changes, run the relevant tests, linter and typecheck/build, and report the results honestly. If something fails, fix it or report it clearly.
-
-      Finish with a summary in this format:
-
-      ## Fixed
-      - <ID>: <what was changed>
-
-      ## Skipped (high complexity)
-      - <ID>: <finding, severity, why skipped, suggested approach>
-      Flag any critical or major items here prominently with "⚠️ NEEDS DECISION".
-
-      ## Out of scope, needs attention
-      {{outputs.out_of_scope}}
-      (Condense to one line per item.)
-
-      ## New additions
-      List only genuinely new things introduced by the fixes that are worth the user's attention. Omit trivial or incidental changes, and write "None" if there are none.
-      - **Files**: <path> - <purpose>
-      - **Types / functions**: <name> (<file>) - <what it does and why it was needed>
-      - **Dependencies**: <package@version> - <why added, and whether it is runtime or dev>
-      (Omit any sub-category that has no entries.)
-
-      ### Reviewer Flags
-      Write as the reviewer's skeptic, not a changelog. Include every item a reviewer could reasonably challenge, nothing else. Most likely objection first. Trivial or uncontroversial change: "No concerns."
-
-      Per item, plain language, assuming I haven't seen the code:
-
-      **[path:line](path#Lline) · <what, 5-10 words>**
-      - Why you might object: <concrete concern>
-      - Why I did it: <reason, or "spec unclear" + alternative>
-      - Cost to change: low | med | high
-
-      Then one line each: ⚠️ guesses <80% sure, and anything unverified.
+- name: Define Scope & Brief
+  prompt: |
+    Prepare a brief that another reviewer can use without the conversation history. Do not add to the brief to read AGENT.md files.
+    Keep the brief focused on the user's goal, requirements, relevant evidence, and confirmed review scope.
+    When recording an explicit user restriction, identify its source.
+    Do not invent permissions, prohibitions, or approval requirements, carry reviewer-only rules into later steps, or add unrelated instructions.
+
+    The brief should follow this template:
+
+    # Review brief for <short human readable scope description>
+    
+    ## Original user goal and requirements (if known)
+    <summary of the user goal, requirements, acceptance criteria, all semantics preserved>
+
+    ## Context
+    <relevant context to understanding the implementation and it's constraints, e.g. found evidence, related files, known constraints, etc.>
+
+    ## Review Scope
+    <resolved review scope + read-only inspection commands>
+
+    Resolve the scope. A bare scope value is valid. Separate scope from focus instructions. If two interpretations are plausible or the evidence is insufficient, record what is missing and ask for the specific scope information. Keep the scope unresolved until it can be confirmed.
+
+    - Folder/package: Resolve and record the path. Review its current source. Record the worktree and any relevant changes already present. No diff is required.
+    - Commit: Record the full commit hash and inspect it with `git show --no-ext-diff --unified=5 <commit>`.
+    - Multiple commit hashes: Resolve and deduplicate them. If all commits lie on a single ancestry chain, review one inclusive range from the earliest to the latest. Otherwise, record the resolved commits in input order and review each separately. If resolution or ancestry is uncertain, record what’s missing and ask for clarification before proceeding.
+    - Inclusive range: Resolve the first and last commits and the base before the first. Verify the range belongs to the intended history, and handle a root commit without assuming it has a parent. Record the base, head, and relevant commit list.
+    - Branch: Identify the actual fork or stack base using authoritative branch metadata or an explicit base supplied by the user. For an ordinary unstacked branch, use the merge base with the confirmed target branch. Record the base, head, and branch-owned commits in oldest-to-newest order. A nearby local branch tip is insufficient evidence of the stack base.
+    - PR: Resolve the repository, PR number, and base and head revisions. Read the PR diff and inspect surrounding code at the reviewed revisions. Record any unavailable revision or coverage gap. PR scope alone grants no permission to edit or publish on the remote.
+
+    Use `--no-ext-diff --unified=5` for `git diff` and `git show`. Confirm the scope by inspecting the resolved inputs. For committed changes, read surrounding code and callers at the relevant revisions. If the edit target is unavailable or cannot safely accommodate the fix, complete the review and mark the affected fixes as deferred. Recheck the target before editing. Mark scope status as Confirmed, No changes, or Unresolved. Include the confirmed read-only inspection commands or folder path.
+    
+    At the end of the turn, reply with the resolved scope and the scope status (Confirmed, No changes, or Unresolved).
+
+    User instructions: {{args.instructions}}
+  outputs:
+    scope_brief:
+      type: string
+      description: Self-contained review brief
+- name: Scope Brief
+  print: |
+    {{outputs.scope_brief}}
+- name: Correctness Review
+  if: '{{args.review}}'
+  subagent: "{{args.model}}"
+  output: review_findings
+  prompt: |
+    Perform a read-only correctness review. Actively look for bugs, regressions,
+    mishandled edge cases, and other observable behavior problems that can pass
+    syntax and type checks. Use the user's goal, acceptance criteria, and existing
+    contracts to establish what should happen. Trace the affected execution paths
+    to find concrete cases where the implementation behaves differently.
+
+    Let the change guide the investigation. Identify the assumptions the behavior
+    depends on, then look for a reachable input, state, or sequence of events that
+    breaks one of them. Trace each candidate far enough to establish the triggering
+    conditions and the concrete consequence. Use surrounding code and tests as
+    evidence, and check whether an existing guard or caller invariant rules out
+    the trigger.
+
+    For a diff, compare behavior at the reviewed revisions and report failures
+    introduced or newly exposed by the change. For a folder, assess the current
+    behavior against its supported contract. If the expected behavior is ambiguous
+    and that ambiguity changes the verdict, state the open question and its
+    consequence.
+
+    Start with the inspection commands in the brief. Use additional read-only checks to inspect relevant callers, tests, and contracts while keeping findings within the confirmed scope. Keep source and external state unchanged.
+
+    <scope-brief>
+    {{outputs.scope_brief}}
+    </scope-brief>
+
+    If the brief records Unresolved, report Blocked, identify the missing scope information, and stop before inspecting the code. If it records No changes, report Completed with no findings. Otherwise, report Completed, Partial, or Blocked and explain what any coverage gap prevented you from verifying.
+
+    Number findings R1, R2, and so on. For each, give a title, file and line,
+    triggering conditions, expected and actual behavior, supporting evidence,
+    concrete consequence, relevance to the reviewed scope, and a suggested fix
+    or next check. Assign confirmed defects a severity of Critical, Major, or
+    Minor. Report credible risks separately, including low risks, and name the
+    specific evidence still needed to confirm each one. Consolidate duplicates
+    and omit unsupported candidates.
+- name: Antipattern Scan
+  if: '{{args.smells}}'
+  subagent: "{{args.model}}"
+  output: smell_findings
+  prompt: |
+    Perform a read-only antipattern scan. Follow the scope brief and preserve source and external state. If scope is unresolved or inspection fails, report what could not be checked and why. Report status: Completed, Partial, or Blocked. For a confirmed empty scope, report Completed with no changes and no findings.
+
+    For a diff, inspect the changed hunks, affected behavior, and relevant callers. Report violations introduced or newly exposed by the change. For a folder, review its current source and write "folder scope" plus the current behavior under Change relevance. Scan non-test source first, then test source. Apply only rules relevant to the language and project.
+
+    <scope-brief>
+    {{outputs.scope_brief}}
+    </scope-brief>
+
+    A pattern match is a candidate. Confirm a concrete failure, maintenance consequence, or explicit applicable project-rule violation. Check surrounding code, external consumers, persisted contracts, and documented exceptions before reporting. Keep credible evidence-backed risks distinct from verified defects. Record missing evidence as a verification limit when it prevents a conclusion. A preferred representation or missing comment alone is insufficient.
+
+    Use the embedded Code writing rules below as the primary review policy. Apply them using the repo's language versions, tooling, and conventions. Report each issue once under the most specific AP ID.
+
+    AP1 Derived state
+    Rule: Compute values from existing state. Persist derived values when caching or historical snapshots require it. Prefer native representations where they fit.
+    Test: Can the value be recomputed at its point of use? Can the stored copy drift from its source?
+    Exception: Justified caches, historical snapshots, and editable drafts that intentionally diverge.
+
+    AP2 Trust boundaries
+    Rule: Validate incoming data and enforce permissions at each trust boundary. Establish invariants internal code can rely on.
+    Test: Is input validated and authority checked where it enters? For a repeated guard, do the actual callers already establish the invariant?
+    Exception: Runtime checks at real trust boundaries and assertions for invariants the type system cannot express.
+
+    AP3 Explicit contracts and signals
+    Rule: Use schemas, interfaces, and domain types to represent valid states. Use authoritative signals, keep internals private, and surface invalid states.
+    Test: Check unchecked types, casts or non-null assertions that bypass invariants, invalid field combinations, leaked optionality, silent defaults, heuristic signals, and exports without a consumer or contract.
+    Exception: Opaque pass-through values, justified assertions, technical defaults, and documented adapter or export contracts.
+
+    AP4 Failure modes
+    Rule: Handle empty or missing data, partial failures, out-of-order execution, and concurrent access explicitly. Preserve error causes when translating failures.
+    Test: Can failure be mistaken for success? Can retries, ordering, or concurrent calls violate an invariant?
+    Exception: Intentional fault isolation with a documented fallback contract.
+
+    AP5 Compatibility
+    Rule: Preserve supported behavior during rollout and rollback. Add compatibility paths for active obligations or approved migrations and retire them when consumers are gone. Update in-repo callers directly where contracts permit. Obtain approval before breaking external contracts.
+    Test: Which callers, stored data, or coexisting versions need this path? Can each supported version read the data it may encounter?
+
+    AP6 Cohesion
+    Rule: Give units clear responsibilities and shallow control flow. Split materially different modes, name significant side effects, and preserve useful behavior and safeguards when removing obsolete code.
+    Test: Does the unit mix unrelated decisions or effects? Do mode branches evolve separately? Does a cleanup remove behavior callers rely on?
+    Exception: A thin orchestrator coordinating steps for one coherent operation.
+
+    AP7 Functional core, imperative shell
+    Rule: Keep business logic pure and push side effects to the edges.
+    Test: Can the business decision be tested with explicit inputs? Do time, randomness, I/O, or persistence make the result depend on hidden state?
+    Exception: Thin adapters and orchestration whose responsibility is performing effects.
+
+    AP8 Abstraction
+    Rule: Share logic that should evolve together. Extract helpers that clarify a domain concept or isolate complexity. Avoid speculative wrappers, config, and abstractions.
+    Test: Would the same contract change require updates in multiple locations? Do repeated orchestration or type shapes belong to the same responsibility? Does a proposed helper remove real complexity or add indirection?
+    Exception: Short local idioms, explicit test fixtures, and similar code owned by different domains.
+
+    AP9 Behavioral test coverage
+    Rule: Cover material business rules and supported behavior that the change adds, changes, or newly exposes. In folder scope, assess material behavior within the requested focus. Prioritize cases by consequence, without a coverage percentage target.
+    Test: Identify the rule, a reachable scenario, and the expected observable outcome. Check whether an existing test exercises that scenario and would fail if the rule regressed. Include boundary cases and failure paths when they can change a meaningful outcome.
+    Exception: An interaction assertion is sufficient when the interaction itself is the observable contract, such as charging exactly once on retry.
+
+    AP10 Explicit dependencies
+    Rule: Pass dependencies directly and minimize shared mutable state and hidden ordering assumptions.
+    Test: Can this operation run independently? Could another request, test, or initializer change its behavior through shared state?
+    Exception: Shared resources with clear ownership, lifecycle, and concurrency guarantees.
+
+    AP11 Comments
+    Rule: Explain why a surprising branch, workaround, or invariant exists. Follow repo-specific comment conventions.
+    Test: Could a maintainer reasonably remove this code without seeing the constraint it protects?
+    Exception: Self-evident guards and behavior already explained by a clear local contract.
+
+    Guidance:
+    - Report each spot once under the most specific rule.
+    - Search beyond the diff for callers, exports, or similar logic when a finding depends on them (AP2, AP3, AP5, AP8). Record unavailable evidence as a coverage limit.
+    - For duplication, use relevant domain terms, field lists, error strings, or function names to check for existing implementations.
+    - Keep the review focused on the confirmed scope. Keep verified defects, evidence-backed risks, and verification limits distinct.
+
+    Report inline as S1, S2, etc. Include the AP ID, title, file and line, minimal evidence, concrete consequence, change relevance, and suggested fix or next check. Include additional locations where relevant. Report scan status and group findings by rule.
+# A runner-level reviewer failure pauses the workflow before triage. Resume retries the failed step.
+- name: Consolidated Triage
+  prompt: |
+    Use the scope brief to verify every reviewer finding against the code. Reviewers have limited context. Treat their output as evidence and retain original R and S IDs. Consolidate duplicates and give each original ID one disposition. In diff modes, a concrete failure newly exposed by the change is in scope. In folder mode, review current behavior within the folder and requested focus. Put valid findings outside that scope in Out of scope. Use Rejected for false positives, unsupported candidates, and legitimate exceptions, with brief reasons. Account for credible risks and unknowns even when there is no verified defect to fix.
+
+    <enabled-scans>
+    review: {{args.review}}
+    smells: {{args.smells}}
+    </enabled-scans>
+
+    <review-findings>
+    {{outputs.review_findings}}
+    </review-findings>
+
+    <smell-findings>
+    {{outputs.smell_findings}}
+    </smell-findings>
+
+    <scope-brief>
+    {{outputs.scope_brief}}
+    </scope-brief>
+
+    <run-mode>
+    fix: {{args.fix}}
+    wait: {{args.wait}}
+    </run-mode>
+
+    For each scan, use Disabled, Completed, Partial, or Blocked. If triage runs and an enabled scan has no usable result, mark that scan Blocked and explain the coverage gap. Report coverage and whether a completed scan found anything. An incomplete scan cannot establish that the unchecked area is clean.
+
+    Write a self-contained report in this order:
+    - Understood: one line of turn intent.
+    - Decision / Action Required: items needing the user's choice, approval, ratification, or manual action. Omit the group when empty.
+    - Outcome: reviewed scope and triage result. Give overall Effort for the proposed fix set, its main driver, and any decision that materially changes the estimate.
+    - Review: scan status and coverage, material limitations, and finding IDs. Use Residual Risks for systemic risks and item references. Surface nonblocking High risks up front. Report verified defects at every severity when they have a concrete observable consequence. Report maintainability findings when they establish a specific maintenance cost or an applicable project-rule violation. Report credible risks, including Low and accepted risks, when supported by a reachable scenario, a concrete consequence, and the evidence still needed to resolve any uncertainty. Group related risks and cite the affected finding IDs.
+    - Review Recommended: findings or risks that warrant attention without requiring immediate input. Include valid out-of-scope findings here with the reason they are outside scope.
+    - Informational / Accepted Defaults: report accepted defaults and compact disposition notes, including each rejected original reviewer ID and its reason. Omit empty groups. Prioritize technical risk within groups.
+
+    Give each user-facing item a stable R[N] ID, using R[N.1] for dependent subitems. Retain the source R1/S1 IDs for traceability. Keep R[N] stable through triage, drafting, and verification. Use this item format:
+    - **R[N] — <direct question or finding title>** · `Type: ... | Risk: ... | Origin: ...` [flags]
+      - **Why & Context:** Current situation, what triggered the item, linked file and line, evidence, consequence, constraints, and any unknown that changes the decision. Include severity for verified defects and effort for a proposed fix.
+      - **Options** (genuine choices only): Use R[N]a, R[N]b, etc. Mark the recommended option when supported and explain the deciding trade-off. Give each option's consequence, trade-offs, distinct risks, and Effort with the main driver. Rate option risks where they differ and state shared risks once.
+      - **Required action** (when applicable): State exactly what the user needs to decide, approve, or do. Accept option IDs, plain-language decisions, or counter-instructions.
+      - **Remediation** (optional for findings): Suggest the fix or next verification step. Omit it if already stated in Options.
+
+    Use Type: Decision (choose), Approval (authorize an action), Ratification (review an authorized reversible choice), Action (manual task), or Finding (no response required). Use Origin: Explicit (requested task), Implicit Default (agent choice), Reviewer Flag (review evidence), or External Constraint (environment or pre-existing condition). Use Risk: Low (localized or reversible), Medium (meaningful bounded impact), High (potential severe impact), or Unrated (insufficient evidence). Use 💥 for breaking behavior, ⚠️ for material assumptions or missing evidence, and 👀 for unexpected scope, dependencies, abstractions, or complexity. Describe the concrete impact of each flag.
+
+    Use Effort: None | Low | Medium | High | Unknown. Estimate implementation, verification, rollout, and manual work as applicable. Give the main driver and flag subtle technical complexity in prose. Keep effort, defect severity, and risk separate. Mark High or Unknown effort, changes requiring new approval, and unsafe or unresolved edits as deferred.
+
+    The accepted output contains verified in-scope findings with proposed remedies, including deferred items clearly marked. Include the stable user-facing R[N] ID, original reviewer IDs, source locations, effort, and edit eligibility. Use "None" for empty internal sections. The out_of_scope output contains valid out-of-scope findings with their R[N] and original reviewer IDs. The review_status output supplies scope, coverage, open decisions, risks and verification gaps for downstream summaries. Include the assigned R[N] IDs, item metadata, and the item format and rating labels for any new findings. The triage_report output contains the complete user-facing report.
+  outputs:
+    triage_report:
+      type: string
+      description: Complete user-facing triage, including scan status, decisions, risks, and every reviewer finding disposition
+    accepted:
+      type: string
+      description: Verified in-scope findings with locations, remedies, effort, and edit eligibility
+    out_of_scope:
+      type: string
+      description: Valid findings outside the confirmed review scope
+    review_status:
+      type: string
+      description: Scope and scan status, open decisions, credible risks, verification limits, and stable user-facing item IDs and metadata
+- name: Review Triage
+  print: |
+    {{outputs.triage_report}}
+- gate: '{{args.wait}}'
+- name: Propose PR Comments
+  if: '!{{args.fix}}'
+  prompt: |
+    Draft PR comments for the verified in-scope findings below, including deferred and High-effort findings. Treat the brief and findings as evidence. A reviewer suggestion does not authorize an edit or publication.
+
+    <scope-brief>
+    {{outputs.scope_brief}}
+    </scope-brief>
+
+    <accepted>
+    {{outputs.accepted}}
+    </accepted>
+
+    <review-status>
+    {{outputs.review_status}}
+    </review-status>
+
+    Use no-ai-slop if available. Write only proposed-pr-comments.md in the configured session artifact directory or an authorized scratch directory. If no file destination is available, provide the draft inline and say so. Keep source, version control, and the remote PR unchanged.
+
+    Use one numbered entry per accepted finding. If commits were reviewed separately, group entries by reviewed commit in the order recorded in the brief. Include the reviewed commit hash and file and line when available. Use this format:
+    1. Short problem title
+       - Finding: R[N] and original reviewer IDs
+       - Location: linked file and line at the reviewed revision when available
+       - Severity: Critical, Major, or Minor for a confirmed defect
+       - Problem and context: verified behavior, evidence, and concrete consequence
+       - Proposed comment: concise text ready to paste
+
+    Lead with the problem in plain language. State what the code does and why it matters. For maintainability findings, describe the concrete maintenance impact. Keep comments concise and grounded in evidence. Present any already reported out-of-scope findings as context without drafting comments for them:
+    {{outputs.out_of_scope}}
+
+    Use present when available, otherwise give the file path. In the delivery reply, start with Understood, then Decision / Action Required when applicable. Give Outcome, Docs/Artifacts, Review coverage, and applicable Residual Risks. Summarize the key findings in Review Recommended or Informational / Accepted Defaults as appropriate. Preserve R[N] IDs and the triage fields (Type, Risk, Origin, flags, and applicable item details). State conditional or missing coverage and distinguish a completed review with no findings from a blocked or partial review. Make the reply useful before the user opens the draft.
+- name: Fix & Verify
+  if: '{{args.fix}}'
+  prompt: |
+    Auto-apply only verified, in-scope, Low- or Medium-effort fixes. Use ratification for reversible implementation choices. Leave approval-dependent and contract-changing decisions pending.
+
+    <scope-brief>
+    {{outputs.scope_brief}}
+    </scope-brief>
+
+    <accepted>
+    {{outputs.accepted}}
+    </accepted>
+
+    <review-status>
+    {{outputs.review_status}}
+    </review-status>
+
+    Inspect relevant changes before editing and preserve other sessions' work. If the scope is unresolved, changed underneath the review, or cannot safely be isolated, explain the affected findings and request the specific authorization or scope information needed. Leave High-effort, Unknown-effort, and approval-dependent fixes deferred. Reclassify an item if its effort or scope materially grows.
+
+    Fix the underlying cause and update affected callers and tests. For an accepted AP9 finding, add or strengthen the smallest test that exercises the identified scenario and asserts its observable outcome. When the test covers a confirmed defect, verify that it fails before the fix and passes afterward when feasible. Preserve public, persisted, and framework contracts and existing safeguards. Keep meaningful comments about domain exceptions or type invariants. Choose fixes that follow local architecture and avoid new casts, unnecessary abstractions, or coupling between independent concerns. For duplication, share logic when consumers should evolve together. Remove exports only after checking in-repo, framework, and external use.
+
+    When feasible, establish a relevant baseline before fixes. Afterward, run applicable targeted tests and lint, typecheck, or build checks. Inspect the final diff for correctness, scope, isolation, and regressions. Use evidence to investigate failures and distinguish introduced, pre-existing, and environmental failures. State skipped checks and why. Mark a change as verified only to the extent checks actually passed.
+
+    Finish with a self-contained report in the triage format:
+    - Understood: one line of turn intent.
+    - Decision / Action Required: deferred items needing the user's input. Preserve the R[N] ID and item format. Ask exactly what the user needs to decide, approve, or do. Give genuine options with their effort when applicable. Omit the group when empty.
+    - Changed: old → new behavior and why, with R[N] references. Include significant new files, dependencies, or types when relevant. If no edits were made, report Outcome instead.
+    - Verified: full or targeted checks that passed, failed, were skipped, or were blocked. Explain significant gaps and identify fixed but unverified items.
+    - Execution Status / Blockers when applicable: incomplete work and the cause. Reference the related items.
+    - Architecture for substantive changes: Sound, Compromise, or Needs redesign, with the reason and any material consequence.
+    - Review and Residual Risks: actual coverage, substantive post-fix concerns, and all outstanding credible risks, including low and accepted risks. Give affected paths, evidence gaps, consequences, and item IDs. Surface nonblocking High risks up front.
+    - Review Recommended and Informational / Accepted Defaults when applicable. Show valid out-of-scope findings and deferred work under the appropriate group.
+
+    Use the original R[N] IDs for existing items and assign unused IDs to distinct new findings. Keep Type, Risk, Origin, structural flags and applicable item details consistent with triage. Give effort for deferred remedies and for each genuine option. Omit empty groups and use "None identified" only after checking.
+
+    <out-of-scope>
+    {{outputs.out_of_scope}}
+    </out-of-scope>

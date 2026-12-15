@@ -50,7 +50,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	},
 }));
 
-import { RowOptionsMenu } from "../src/client/RowOptionsMenu.tsx";
+import { SidecarOptionsButton } from "../src/client/RowOptionsMenu.tsx";
 import { setRowVisible } from "../src/client/row-visibility.ts";
 
 let container: HTMLDivElement;
@@ -74,7 +74,7 @@ afterEach(() => {
 
 function render(): void {
 	act(() => {
-		root.render(<RowOptionsMenu />);
+		root.render(<SidecarOptionsButton />);
 	});
 }
 
@@ -98,7 +98,7 @@ const press = (element: HTMLElement): void => {
 	act(() => element.click());
 };
 
-describe("RowOptionsMenu", () => {
+describe("SidecarOptionsButton", () => {
 	it("renders one tiny options button and no menu until it is pressed", () => {
 		render();
 

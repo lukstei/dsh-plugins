@@ -1,10 +1,12 @@
 import type { ChatNode } from "@deepseek-ai/dsh-client-ui-chat/client";
 import type { PropsRenderFactories } from "@deepseek-ai/dsh-client-ui-slots";
-import { SessionId } from "@deepseek-ai/dsh-session/types";
 // @ts-expect-error react-dom lacks bundled type declarations in devDependencies
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
-import { WorkflowPrintStep } from "./WorkflowPrintStep.tsx";
+import {
+	WorkflowPrintStep,
+	WorkflowPrintStepView,
+} from "./WorkflowPrintStep.tsx";
 
 vi.mock("./WorkflowStyles.tsx", () => ({ WorkflowStyles: () => null }));
 
@@ -23,7 +25,6 @@ const cases = [
 			data: {
 				text: "Workflow queued:\n\n    /wf first.yaml env=prod",
 				runId: "first",
-				sessionId: SessionId("demo-session"),
 			},
 		} satisfies ChatNode<"wf-print">,
 	},
@@ -40,7 +41,6 @@ const cases = [
 			groupTree: "process" as const,
 			data: {
 				text: "Starting deployment",
-				sessionId: "demo-session" as SessionId,
 				runId: "demo-run",
 			},
 		},
@@ -58,7 +58,6 @@ const cases = [
 			groupTree: "process" as const,
 			data: {
 				text: "Selected services:\n- `auth-service`: v1.2\n- `billing`: v2.0",
-				sessionId: "demo-session" as SessionId,
 				runId: "demo-run",
 			},
 		},
@@ -76,7 +75,6 @@ const cases = [
 			groupTree: "process" as const,
 			data: {
 				text: "```yaml\nversion: 1\nenv: production\n```",
-				sessionId: "demo-session" as SessionId,
 				runId: "demo-run",
 			},
 		},
@@ -104,3 +102,46 @@ test.each(cases)(
 		);
 	},
 );
+
+test.each([
+	{ label: "short collapsed output", overflowing: false, expanded: false },
+	{ label: "overflowing collapsed output", overflowing: true, expanded: false },
+	{ label: "expanded output", overflowing: true, expanded: true },
+])("renders print step view: $label", ({ overflowing, expanded }) => {
+	const renderFactorySlot = vi.fn((_name: string, _props: object) => (
+		<div data-markdown="" />
+	)) satisfies PropsRenderFactories["renderFactorySlot"];
+	const html = renderToStaticMarkup(
+		<WorkflowPrintStepView
+			text={"line\n".repeat(8)}
+			expanded={expanded}
+			overflowing={overflowing}
+			contentRef={() => {}}
+			onToggle={() => {}}
+			renderFactorySlot={renderFactorySlot}
+		/>,
+	);
+	expect(html).toMatchSnapshot();
+});
+
+test("Show more and Show less call toggle callback", () => {
+	const renderFactorySlot = vi.fn(() => <div data-markdown="" />);
+	for (const expanded of [false, true]) {
+		const onToggle = vi.fn();
+		const element = WorkflowPrintStepView({
+			text: "line\n".repeat(8),
+			expanded,
+			overflowing: true,
+			contentRef: () => {},
+			onToggle,
+			renderFactorySlot,
+		});
+		const root = element.props.children[1];
+		expect(root).toBeTruthy();
+		const button = (root as { props: { children: unknown[] } }).props
+			.children[1];
+		expect(button).toBeTruthy();
+		(button as { props: { onClick: () => void } }).props.onClick();
+		expect(onToggle).toHaveBeenCalledTimes(1);
+	}
+});

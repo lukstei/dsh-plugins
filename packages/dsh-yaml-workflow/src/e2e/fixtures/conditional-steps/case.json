@@ -11,12 +11,5 @@
 				}
 			}
 		]
-	},
-	"expectedState": {
-		"status": "completed",
-		"stepIndex": 14,
-		"outputs": {
-			"status_msg": "all systems green"
-		}
 	}
 }

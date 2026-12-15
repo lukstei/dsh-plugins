@@ -719,6 +719,19 @@ function remoteHead(git: (...args: string[]) => string): void {
 	git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
 }
 
+function workspaceCommit(
+	git: (...args: string[]) => string,
+	...parents: string[]
+): string {
+	return git(
+		"commit-tree",
+		`${parents[0]}^{tree}`,
+		...parents.flatMap((parent) => ["-p", parent]),
+		"-m",
+		"GitButler Workspace Commit",
+	);
+}
+
 test("anchors a presented commit to its branch against the remote default branch", async () => {
 	const { cwd, git, signal } = fixture();
 	git("checkout", "-q", "-b", "feature");
@@ -838,6 +851,58 @@ test("never anchors a commit to a GitButler-internal ref", async () => {
 	assert.equal(scope.kind, "branch");
 	if (scope.kind !== "branch") return;
 	assert.equal(scope.ref, "refs/heads/feature");
+});
+
+test("rejects the GitButler workspace merge commit", async () => {
+	const { cwd, git, signal } = fixture();
+	git("checkout", "-q", "-b", "feature");
+	writeFileSync(join(cwd, "feature.txt"), "feature\n");
+	git("add", ".");
+	git("commit", "-m", "Add feature");
+	const feature = git("rev-parse", "HEAD");
+	git("checkout", "-q", "main");
+	const workspace = workspaceCommit(git, "main", feature);
+	git("update-ref", "refs/heads/gitbutler/workspace", workspace);
+	await assert.rejects(
+		resolveCommitReview(cwd, { repository: ".", commit: workspace }, signal),
+		new RegExp(
+			`${workspace.slice(0, 7)} is the GitButler workspace merge commit.*but --json status`,
+		),
+	);
+});
+
+test("still reviews a branch commit while the GitButler workspace ref exists", async () => {
+	const { cwd, git, signal } = fixture();
+	git("checkout", "-q", "-b", "feature");
+	writeFileSync(join(cwd, "feature.txt"), "feature\n");
+	git("add", ".");
+	git("commit", "-m", "Add feature");
+	const sha = git("rev-parse", "HEAD");
+	git("checkout", "-q", "main");
+	remoteHead(git);
+	const workspace = workspaceCommit(git, "main", sha);
+	git("update-ref", "refs/heads/gitbutler/workspace", workspace);
+	const scope = await resolveCommitReview(
+		cwd,
+		{ repository: ".", commit: sha },
+		signal,
+	);
+	assert.equal(scope.kind, "branch");
+	if (scope.kind !== "branch") return;
+	assert.equal(scope.ref, "refs/heads/feature");
+});
+
+test("still reviews a commit pointed to by the GitButler target mirror", async () => {
+	const { cwd, git, signal } = fixture();
+	const sha = git("rev-parse", "HEAD");
+	git("update-ref", "refs/heads/gitbutler/target", sha);
+	remoteHead(git);
+	const scope = await resolveCommitReview(
+		cwd,
+		{ repository: ".", commit: sha },
+		signal,
+	);
+	assert.equal(scope.kind, "commit");
 });
 
 test("presents a commit without an anchor when no branch has a baseline", async () => {

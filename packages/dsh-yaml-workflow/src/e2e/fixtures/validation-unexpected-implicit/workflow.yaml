@@ -1,3 +1,0 @@
-name: Unexpected Implicit
-steps:
-  - print: "Hello"

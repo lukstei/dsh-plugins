@@ -1,0 +1,24 @@
+{
+	"status": "completed",
+	"step": 2,
+	"pauseReason": null,
+	"outputs": {
+		"metrics_file": ".agents/scratch/e2e-output-retry/metrics.json"
+	},
+	"title": "Artifact Generation With Retry",
+	"prompts": 2,
+	"subagents": 0,
+	"displays": [
+		{
+			"kind": "step",
+			"step": 0,
+			"label": "Step 1 of 2: Export Metrics"
+		},
+		{
+			"kind": "print",
+			"step": 1,
+			"text": "Exported metrics at .agents/scratch/e2e-output-retry/metrics.json"
+		}
+	],
+	"lastResult": "success"
+}

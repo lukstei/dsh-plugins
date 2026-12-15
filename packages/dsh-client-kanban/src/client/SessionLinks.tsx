@@ -81,7 +81,7 @@ export function TitleSessionLinks({
 	openSession,
 	openLink,
 }: Pick<
-	PropsRuntime<"sessionTabs.title.suffix">,
+	PropsRuntime<"sessionTabs.title.prefix">,
 	"sessionId" | "useSessions" | "openSession"
 > & {
 	readonly openLink: (id: SessionId, open: (id: SessionId) => void) => void;

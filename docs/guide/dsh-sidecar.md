@@ -11,7 +11,7 @@ description: See each session's goal, current request and problems at a glance.
 
 ## What it does
 
-**Timeline** keeps the current session goal visible as the conversation progresses, and by default Sidecar sets the session title from your first goal (updating it only if that first goal is renamed, never when you switch goals or rename a session yourself). A **Goal refinement** records a question or direction that shapes the result you want. Expand **Past goals** to see earlier objectives, **Show earlier** for older timeline entries, or **N resolved problems** to see what was resolved. The **Turn** block below the timeline shows your current request and the outcome row. While the request summary is still being written, three moving dots stand in for the text; if no summary ever arrives, the row reads **No request summary**. The outcome row carries the session's activity dot — green while the session runs, yellow when it waits for review, grey when it is on hold or done, red when it needs you — with nothing beside it while the turn is active, three moving dots once the turn stops while its outcome is still being written, **No outcome** when the turn ended without a result, or the alert name while the session waits for you. The card's own words are set in smaller, quieter text, so a placeholder never looks like a written result. Only a turn that finishes normally gets a written outcome. Below the outcome, a **Next steps** heading lists steps taken from the agent's answer only. Steps the agent is blocked on (it needs your answer) come first, in bolder text with a small **Required** pill at the right edge, then the optional ones. Each row leads with a reply icon: click it to add the agent's quoted passage to your reply box.
+**Timeline** keeps the current session goal visible as the conversation progresses, and by default Sidecar sets the session title from your first goal (updating it only if that first goal is renamed, never when you switch goals or rename a session yourself). A **Goal refinement** records a question or direction that shapes the result you want. Expand **Show earlier** to see older timeline entries, earlier objectives and resolved problems. The **Turn** block below the timeline shows your current request and the outcome row. While the request summary is still being written, three moving dots stand in for the text; if no summary ever arrives, the row reads **No request summary**. The outcome row carries the session's activity dot — green while the session runs, yellow when it waits for review, grey when it is on hold or done, red when it needs you — with nothing beside it while the turn is active, three moving dots once the turn stops while its outcome is still being written, **No outcome** when the turn ended without a result, or the alert name while the session waits for you. The card's own words are set in smaller, quieter text, so a placeholder never looks like a written result. Only a turn that finishes normally gets a written outcome. Below the outcome, a **Next steps** heading lists steps and optional decisions taken from the agent's answer only. Steps the agent is blocked on (it needs your answer) come first, in bolder text with a small **Required** pill at the right edge, then the optional steps and decisions. Each row leads with a reply icon: hover it to highlight the part of the agent's answer that carries the step's detail in the transcript, or click it to add that quoted passage to your reply box.
 
 A small options button at the end of the **Timeline** title row opens a menu that switches parts of the timeline on or off. Today it offers **Commits**, shown until you hide it.
 
@@ -25,14 +25,15 @@ A small options button at the end of the **Timeline** title row opens a menu tha
 
 | Where | Gesture | Result |
 | --- | --- | --- |
-| Sidecar card, **Past goals** | click | Show or hide earlier session goals. |
+| Sidecar card, **Show earlier** | click | Show or hide older timeline entries and earlier goals. |
 | Sidecar card, a commit row (session workspace with the Git review plugin) | click | Open the commit in the Git review window. |
 | Sidecar card, a goal or another row with a jump action | click | Jump to the source turn and highlight it briefly. |
 | Sidecar card, a row carried from a handed-off session (session workspace only) | click | Open the previous session in a window and jump to the turn there. |
 | Sidecar card, a row under **Next steps** | click | Add the agent's quoted passage to your reply box (does not scroll). |
+| Sidecar card, a row under **Next steps** | hover | Highlight the passage of the agent's answer the step was taken from in the transcript (the transcript does not scroll). |
 | Sidecar card, a row longer than three lines | click the chevron at its end | Expand or collapse the full text. |
 | Sidecar card, a row's leading icon | hover | Name the row and, on the **Turn** outcome row, the session's activity state. |
-| Sidecar card, the options button at the end of the **Timeline** title row | click | Open the menu that shows or hides a kind of timeline entry. |
+| **Timeline** title row, the options button at its end | click | Open the menu that shows or hides a kind of timeline entry. |
 
 ## Settings you might change
 
@@ -65,6 +66,7 @@ In your profile `cordis.patch.yml`:
 - A commit row sits at the turn where the commit was presented, also after a handoff, and it appears as soon as it is presented — including in the turn that is still running. The card takes the current turn from your latest message, so a commit never waits for the summary; the brief turn of a handed-off session does not count as a message of yours.
 - The options menu works on every session at once and remembers your choice in that browser; another browser starts with every kind shown.
 - A handoff can show the previous session’s current request and outcome until your first local request. Carried rows can open the source turn from the session-tabs workspace. In the native Session panel they are plain text.
+- A next step highlights its source only while that answer is on screen: a folded answer, a transcript of another session that is not open, or a quote whose words are not in the answer leaves nothing highlighted. A highlighted row keeps its click behavior, and the highlight clears when the pointer or focus leaves or when the turn block it belongs to is replaced.
 - A jump can take a moment if the transcript needs to load an older turn. If the turn cannot be shown, the row can display a notice.
 
 ## Install

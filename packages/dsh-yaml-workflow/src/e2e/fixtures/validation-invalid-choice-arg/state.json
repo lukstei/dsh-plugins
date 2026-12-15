@@ -1,7 +1,0 @@
-{
-	"latestRun": null,
-	"lastResult": {
-		"kind": "error",
-		"text": "Argument error in workflow 'workflow.yaml': Invalid value 'invalid' for argument 'env'. Allowed choices: staging, prod"
-	}
-}

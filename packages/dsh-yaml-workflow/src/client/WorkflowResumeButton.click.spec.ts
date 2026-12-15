@@ -9,6 +9,7 @@ import { Children, isValidElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as context from "./context.ts";
 import * as store from "./store.ts";
+import { runState } from "./test-support.ts";
 import { WorkflowResumeButton } from "./WorkflowResumeButton.tsx";
 
 vi.mock("./WorkflowStyles.tsx", () => ({ WorkflowStyles: () => null }));
@@ -41,7 +42,7 @@ test.each(["admitted", "rejected", "edited", "acknowledged"])(
 				steps: [{ kind: "prompt", name: "Work", prompt: "work" }],
 			},
 			invocation: { runId: "resume", targetPath: "wf.yml", resolvedArgs: {} },
-			state: { status: "paused", stepIndex: 0, pauseReason: "interrupted" },
+			state: runState({ status: "paused", step: 0, reason: "interrupted" }),
 		});
 		let draft = "retry with tests";
 		let revision = 0;
@@ -157,12 +158,12 @@ test("Retry renders and dispatches /wf-resume for a failed run", async () => {
 			steps: [{ kind: "prompt", name: "Work", prompt: "work" }],
 		},
 		invocation: { runId: "retry", targetPath: "wf.yml", resolvedArgs: {} },
-		state: {
+		state: runState({
 			status: "paused",
-			stepIndex: 0,
-			pauseReason: "failed",
+			step: 0,
+			reason: "failed",
 			error: "provider returned 500",
-		},
+		}),
 	});
 	const props = {
 		sessionId: SessionId("retry-click"),

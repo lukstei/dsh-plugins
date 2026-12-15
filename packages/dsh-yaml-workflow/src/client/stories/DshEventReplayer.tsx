@@ -1,8 +1,14 @@
 import type { ChatNode } from "@deepseek-ai/dsh-client-ui-chat/client";
+import { SessionId } from "@deepseek-ai/dsh-session/types";
 import type React from "react";
 import { useEffect, useState } from "react";
-import { WORKFLOW_EVENT_NAME } from "../../fold.ts";
-import type { WorkflowPayload } from "../../types.ts";
+import {
+	parseRunRecord,
+	RUN_RECORD_NAME,
+	type RunRecord,
+} from "../../runner/records.ts";
+import { projectRun } from "../run.ts";
+import { setWorkflowState } from "../store.ts";
 import { WorkflowCommandCard } from "../WorkflowCommandCard.tsx";
 import { WorkflowPrintStep } from "../WorkflowPrintStep.tsx";
 import { WorkflowStepRow } from "../WorkflowStepRow.tsx";
@@ -10,10 +16,8 @@ import { WorkflowStepRow } from "../WorkflowStepRow.tsx";
 export type DshEvent = {
 	readonly type: "command/run";
 	readonly data: {
-		readonly commandId?: string;
 		readonly name?: string;
 		readonly args: string;
-		readonly sessionId?: string;
 	};
 };
 
@@ -31,94 +35,75 @@ interface ReplayerState {
 	>;
 }
 
+function node<K extends "wf-step" | "wf-print">(
+	kind: K,
+	id: string,
+	data: ChatNode<K>["data"],
+): ChatNode<K> {
+	return {
+		key: id,
+		kind,
+		id,
+		target: "chat",
+		anchorSeq: 0,
+		location: { kind: "unresolved" },
+		visibility: "visible",
+		groupTree: "process",
+		data,
+	} as ChatNode<K>;
+}
+
 function reduceDshEvents(events: readonly DshEvent[]): ReplayerState {
-	let card: ChatNode<"wf-state"> | undefined;
+	const records: RunRecord[] = [];
 	const entries: ReplayerState["entries"] = [];
 
 	for (const event of events) {
-		const data = event.data;
-		if (data.name !== WORKFLOW_EVENT_NAME) continue;
-		// cast: local story fixtures encode workflow payloads as JSON strings.
-		const payload = JSON.parse(data.args) as WorkflowPayload;
-		const runId = payload.runId;
-		if (payload.action === "init") {
-			card = {
-				key: runId,
-				kind: "wf-state",
-				id: runId,
-				target: "chat",
-				anchorSeq: 0,
-				location: { kind: "unresolved" },
-				visibility: "visible",
-				groupTree: "process",
-				data: {
-					workflow: payload.workflow,
-					invocation: payload.invocation,
-					state: {
-						stepIndex: 0,
-						status: "running",
-					},
-				},
-			};
-		} else if (payload.action === "state") {
-			if (card) {
-				const { action: _, ...delta } = payload;
-				card = {
-					...card,
-					data: {
-						...card.data,
-						state: {
-							...card.data.state,
-							...delta,
-						},
-					},
-				};
-			}
-		} else if (payload.action === "step") {
+		if (event.data.name !== RUN_RECORD_NAME) continue;
+		const record = parseRunRecord(event.data.args);
+		if (record === undefined)
+			throw new Error(`Invalid ${RUN_RECORD_NAME} fixture: ${event.data.args}`);
+		records.push(record);
+		if (record.kind !== "display") continue;
+		const { display } = record;
+		if (display.kind === "step")
 			entries.push({
 				kind: "step",
-				id: payload.id,
-				node: {
-					key: payload.id,
-					kind: "wf-step",
-					id: payload.id,
-					target: "chat",
-					anchorSeq: 0,
-					location: { kind: "unresolved" },
-					visibility: "visible",
-					groupTree: "process",
-					data: {
-						stepIndex: payload.stepIndex,
-						label: payload.label,
-						kind: payload.kind,
-						sessionId: payload.sessionId,
-						runId: payload.runId,
-					},
-				},
+				id: display.id,
+				node: node("wf-step", display.id, {
+					step: display.step,
+					label: display.label,
+					runId: display.runId,
+				}),
 			});
-		} else if (payload.action === "print") {
+		else
 			entries.push({
 				kind: "print",
-				id: payload.id,
-				node: {
-					key: payload.id,
-					kind: "wf-print",
-					id: payload.id,
+				id: display.id,
+				node: node("wf-print", display.id, {
+					text: display.text,
+					runId: display.runId,
+				}),
+			});
+	}
+
+	const run = projectRun(records);
+	const card: ChatNode<"wf-state"> | undefined =
+		run === undefined
+			? undefined
+			: {
+					key: run.state.runId,
+					kind: "wf-state",
+					id: run.state.runId,
 					target: "chat",
 					anchorSeq: 0,
 					location: { kind: "unresolved" },
 					visibility: "visible",
 					groupTree: "process",
-					data: {
-						text: payload.text,
-						runId: payload.runId,
-						sessionId: payload.sessionId,
-					},
-				},
-			});
-		}
-	}
-
+					data: run,
+				};
+	// The rows read the run from the store, so replaying publishes it there.
+	if (run !== undefined)
+		setWorkflowState(SessionId(run.state.owner), run, run.state.runId);
 	return { card, entries };
 }
 

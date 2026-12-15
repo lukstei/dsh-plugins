@@ -211,7 +211,7 @@ test.each(["absent", "before", "after"])(
 					{
 						kind: "slot",
 						slotName: "gitdiff.review",
-						title: "Review aaaaaaa",
+						title: "repo · aaaaaaa · Commit title",
 						props: { scope },
 						badge: "Review",
 					},

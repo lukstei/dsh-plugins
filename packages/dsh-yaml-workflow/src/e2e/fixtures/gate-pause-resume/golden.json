@@ -1,0 +1,27 @@
+{
+	"status": "completed",
+	"step": 2,
+	"pauseReason": null,
+	"outputs": {},
+	"title": "Production Release Gate",
+	"prompts": 1,
+	"subagents": 0,
+	"displays": [
+		{
+			"kind": "step",
+			"step": 0,
+			"label": "Step 1 of 2: Step 1"
+		},
+		{
+			"kind": "step",
+			"step": 0,
+			"label": "Paused at gate: Release manager approval"
+		},
+		{
+			"kind": "print",
+			"step": 1,
+			"text": "Release candidate published"
+		}
+	],
+	"lastResult": "success"
+}

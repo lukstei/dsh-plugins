@@ -1,5 +1,6 @@
 import { Context } from "@deepseek-ai/cordis";
 import { type Agent, agentEvents } from "@deepseek-ai/dsh-agent";
+import { MemorySessionDataService } from "@deepseek-ai/dsh-agent-loop-testkit";
 import { CommandId } from "@deepseek-ai/dsh-commands";
 import {
 	buildSessionHeader,
@@ -15,7 +16,11 @@ import { NativeToolRegistry, ToolStep } from "@deepseek-ai/dsh-tools/pipeline";
 import { expect, test } from "vitest";
 import * as plugin from "../src/index.ts";
 
-function createAgent(store: SessionStore, id: string) {
+function createAgent(
+	store: SessionStore,
+	sessionData: Context["sessionData"],
+	id: string,
+) {
 	const sessionId = SessionId(id);
 	const session = store.prepare(
 		new ArraySessionData(
@@ -26,6 +31,7 @@ function createAgent(store: SessionStore, id: string) {
 				undefined,
 				"snapshot",
 			),
+			sessionData,
 		),
 		{ mode: "create" },
 	);
@@ -46,6 +52,7 @@ function appendKanban(session: Session, payload: object) {
 
 test("real services: the link tool is declared only while the session is on the board", async () => {
 	const ctx = new Context();
+	await ctx.plugin(MemorySessionDataService);
 	const agents = new Map<string, Agent>();
 	ctx.provide("systemPrompt", { tools: () => () => {} });
 	ctx.provide("commands", { register: () => () => {} });
@@ -64,7 +71,7 @@ test("real services: the link tool is declared only while the session is on the 
 			{ inject: ["tools"] },
 		),
 	);
-	const restored = createAgent(store, "restored");
+	const restored = createAgent(store, ctx.sessionData, "restored");
 	appendKanban(restored.session, { action: "init", createdAt: 1 });
 	agents.set(restored.id, restored);
 	const fiber = ctx.plugin(plugin, {});
@@ -74,7 +81,7 @@ test("real services: the link tool is declared only while the session is on the 
 		ToolStep.capture(ctx.tools, agent).declarations.map((tool) => tool.name);
 	expect(declared(restored)).toEqual(["kanban_add_link"]);
 
-	const live = createAgent(store, "live");
+	const live = createAgent(store, ctx.sessionData, "live");
 	agents.set(live.id, live);
 	await agentEvents(ctx, live).serial("agent/created", { source: "startup" });
 	expect(declared(live)).toEqual([]);

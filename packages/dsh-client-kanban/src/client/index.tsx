@@ -357,11 +357,13 @@ export function apply(ctx: ClientContext): void {
 
 			tabsCtx.effect(
 				() =>
-					tabsCtx.slots.inject("sessionTabs.title.suffix", () =>
+					tabsCtx.slots.inject("sessionTabs.title.prefix", () =>
 						tabsCtx.slots.register(
 							{
-								name: "sessionTabs.title.suffix",
+								name: "sessionTabs.title.prefix",
 								id: "kanban.session-links",
+								// the handoff parent button is order 0; links sort after it, so the order is explicit rather than registration order
+								order: 10,
 								inject: () => ({
 									openLink: (id: SessionId, open: (id: SessionId) => void) =>
 										followLink(id, () => open(id)),

@@ -4,7 +4,6 @@
  * FORBIDDEN: No I/O, no filesystem, no runtime state, no network, no side effects.
  */
 
-import type { SessionId } from "@deepseek-ai/dsh-session";
 import type { JsonSchemaNode, ObjectJsonSchema } from "@deepseek-ai/dsh-tools";
 import { z } from "zod";
 
@@ -413,147 +412,10 @@ export interface WorkflowDocument {
 export interface WorkflowInvocation {
 	readonly targetPath: string;
 	readonly runId: string;
-	// edge case: historical initialization events did not record the original input.
+	// edge case: not every test or persisted definition records the original input.
 	readonly rawInput?: string;
 	readonly resolvedArgs: Record<string, string>;
 }
-
-export const WorkflowStatusSchema = z.enum([
-	"running",
-	"paused",
-	"aborted",
-	"completed",
-]);
-
-export type WorkflowStatus = z.infer<typeof WorkflowStatusSchema>;
-
-export const workflowRunSummarySchema = z.object({
-	status: z.enum(["idle", "running", "paused", "aborted", "completed"]),
-	runId: z.string().optional(),
-	stepIndex: z.number().int().nonnegative().optional(),
-	skillInvoked: z.boolean().default(false),
-});
-
-export type WorkflowRunSummary = z.infer<typeof workflowRunSummarySchema>;
-
-export const WaveItemResultSchema = z.object({
-	outputText: z.string().optional(),
-	structured: z.unknown().optional(),
-});
-
-export type WaveItemResult = z.infer<typeof WaveItemResultSchema>;
-
-export const WaveItemFailureSchema = z.object({
-	childId: z.string().optional(),
-	/** Derived preset the failed attempt started with, so a retry can restore it. */
-	presetId: z.string().optional(),
-	/** Base preset the derived preset was built from, so a retry restores the same composition. */
-	presetBase: z.string().optional(),
-	/** Capabilities the derived preset dropped, so a retry restores the same composition. */
-	presetDropped: z.array(z.enum(SUBAGENT_CAPABILITY_NAMES)).optional(),
-	stopReason: z.string(),
-	message: z.string(),
-});
-
-export type WaveItemFailure = z.infer<typeof WaveItemFailureSchema>;
-
-/**
- * Per-item results of one subagent step that has not finished yet, keyed by item index
- * (`_` for a step without `foreach`). Persisted so a failed run keeps the sibling work
- * it already paid for.
- */
-export const WaveStepProgressSchema = z.object({
-	done: z.record(z.string(), WaveItemResultSchema).optional(),
-	failed: z.record(z.string(), WaveItemFailureSchema).optional(),
-});
-
-export type WaveStepProgress = z.infer<typeof WaveStepProgressSchema>;
-
-export const WaveProgressSchema = z.record(z.string(), WaveStepProgressSchema);
-
-export type WaveProgress = z.infer<typeof WaveProgressSchema>;
-
-export const WorkflowStateSchema = z.object({
-	stepIndex: z.number().int().nonnegative(),
-	status: WorkflowStatusSchema,
-	pauseReason: z.enum(["gate", "interrupted", "failed"]).optional(),
-	outputs: z
-		.record(z.string(), z.union([z.string(), z.array(z.string()).readonly()]))
-		.readonly()
-		.optional(),
-	waveProgress: WaveProgressSchema.optional(),
-	error: z.string().optional(),
-});
-
-export type WorkflowState = z.infer<typeof WorkflowStateSchema>;
-
-export interface WorkflowRun {
-	readonly workflow: WorkflowDocument;
-	readonly invocation: WorkflowInvocation;
-	readonly state: WorkflowState;
-}
-
-export type WorkflowFoldResult = WorkflowRun;
-
-// --- Workflow Command Payloads (Strict Typing & Discriminated Union) ---
-
-export interface WorkflowInitPayloadData {
-	readonly workflow: WorkflowDocument;
-	readonly invocation: WorkflowInvocation;
-	readonly sessionId: SessionId;
-	readonly runId: string;
-}
-
-export type WorkflowStatePayloadData = Partial<WorkflowState> & {
-	readonly sessionId: SessionId;
-	readonly runId: string;
-};
-
-export interface WorkflowStepPayloadData {
-	readonly id: string;
-	readonly stepIndex: number;
-	readonly label: string;
-	readonly kind: "success" | "error";
-	readonly sessionId: SessionId;
-	readonly runId: string;
-}
-
-export interface WorkflowPrintPayloadData {
-	readonly id: string;
-	readonly text: string;
-	readonly sessionId: SessionId;
-	readonly runId: string;
-}
-
-export interface WorkflowOutputPayloadData {
-	readonly stepIndex: number;
-	readonly name: string;
-	readonly value: string;
-	readonly outputType: "file" | "string" | "list";
-	readonly base?: FileOutputBase;
-	readonly sessionId: SessionId;
-	readonly runId: string;
-}
-
-export { WORKFLOW_EVENT_NAME } from "./fold.ts";
-
-export type WorkflowPayload =
-	| {
-			readonly action: "request";
-			readonly rawInput: string;
-			readonly sessionId: SessionId;
-			readonly runId: string;
-	  }
-	| {
-			readonly action: "request-failed";
-			readonly sessionId: SessionId;
-			readonly runId: string;
-	  }
-	| ({ readonly action: "init" } & WorkflowInitPayloadData)
-	| ({ readonly action: "state" } & WorkflowStatePayloadData)
-	| ({ readonly action: "step" } & WorkflowStepPayloadData)
-	| ({ readonly action: "print" } & WorkflowPrintPayloadData)
-	| ({ readonly action: "output" } & WorkflowOutputPayloadData);
 
 export interface ParsedInvocation {
 	readonly targetPath: string;
@@ -586,16 +448,12 @@ export type WorkflowEffect =
 			readonly type: "prompt";
 			readonly promptText: string;
 			readonly stepLabel: string;
-			readonly gate?: string;
-			readonly outputs?: WorkflowStepOutputsMap;
 	  }
 	| {
 			readonly type: "subagent";
 			readonly promptText: string;
 			readonly stepLabel: string;
 			readonly config: SubagentConfig;
-			readonly foreach?: string;
-			readonly gate?: string;
 			readonly outputs?: WorkflowStepOutputsMap;
 			readonly output?: string;
 			readonly outputSchema?: ObjectJsonSchema;
@@ -608,42 +466,7 @@ export type WorkflowEffect =
 			readonly resumePresetBase?: string;
 			/** Capabilities that derived preset dropped (absent on older checkpoints). */
 			readonly resumePresetDropped?: readonly SubagentCapability[];
-	  }
-	| {
-			readonly type: "print";
-			readonly text: string;
-			readonly stepLabel: string;
-	  }
-	| {
-			readonly type: "gate_pause";
-			readonly gate: string;
-			readonly stepLabel: string;
-	  }
-	| {
-			readonly type: "step_pause";
-			readonly stepIndex: number;
-			readonly stepLabel: string;
-	  }
-	| {
-			readonly type: "abort";
-			readonly stepIndex: number;
-			readonly totalSteps: number;
-			readonly isAfter: boolean;
-	  }
-	| {
-			readonly type: "skip";
-			readonly stepIndex: number;
-			readonly stepLabel: string;
-	  }
-	| {
-			readonly type: "complete";
-			readonly totalSteps: number;
 	  };
-
-export interface TransitionResult {
-	readonly nextState: WorkflowState;
-	readonly effect: WorkflowEffect;
-}
 
 export interface WorkflowParamSummary {
 	readonly name: string;
@@ -664,16 +487,4 @@ export interface WorkflowSummary {
 export interface WorkflowGroup {
 	readonly title: string;
 	readonly workflows: readonly WorkflowSummary[];
-}
-
-declare module "@deepseek-ai/dsh-session-projection/types" {
-	interface SessionProjectionMap {
-		workflow: WorkflowRunSummary | null;
-	}
-}
-
-declare module "@deepseek-ai/dsh-session-projection" {
-	interface SessionProjectionMap {
-		workflow: WorkflowRunSummary | null;
-	}
 }

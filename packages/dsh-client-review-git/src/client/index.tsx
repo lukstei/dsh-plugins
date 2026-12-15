@@ -3,18 +3,14 @@ import type {} from "@deepseek-ai/dsh-api-gateway/client";
 import type {} from "@deepseek-ai/dsh-client-ui-chat/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
-import {
-	GIT_REVIEW_TOOL,
-	reviewCommit,
-	shortSha,
-} from "@lukstei/dsh-util/review";
+import { GIT_REVIEW_TOOL } from "@lukstei/dsh-util/review";
 import type { PresentedReviewScope } from "@lukstei/dsh-util/types";
 import contribution from "../../lib/typert.remote-client.js";
 import "./contract.ts";
 import { GitDiffPane } from "./GitDiffPane.tsx";
 import { GitReviewCard } from "./GitReviewCard.tsx";
 import { GitReviewRow } from "./GitReviewRow.tsx";
-import { gitReviewDefinition } from "./review-turn.ts";
+import { gitReviewDefinition, reviewWindowTitle } from "./review-turn.ts";
 
 export const inject = ["slots", "remote", "uiConversation"] as const;
 
@@ -75,7 +71,7 @@ export async function apply(ctx: Context): Promise<void> {
 				tabsCtx.sessionTabs.open(sessionId, {
 					kind: "slot",
 					slotName: "gitdiff.review",
-					title: `Review ${shortSha(reviewCommit(scope).sha)}`,
+					title: reviewWindowTitle(scope),
 					props: { scope },
 					badge: "Review",
 				});

@@ -1,0 +1,36 @@
+{
+	"status": "completed",
+	"step": 3,
+	"pauseReason": null,
+	"outputs": {
+		"score": "[\"95\",\"75\"]",
+		"services": "[\"gateway\",\"payment\"]",
+		"status": "[\"passed\",\"warning\"]"
+	},
+	"title": "Foreach Subagent Multi Outputs",
+	"prompts": 1,
+	"subagents": 2,
+	"displays": [
+		{
+			"kind": "step",
+			"step": 0,
+			"label": "Step 1 of 3: Identify Services"
+		},
+		{
+			"kind": "step",
+			"step": 1,
+			"label": "Step 2 (1/2): Audit Service [gateway]"
+		},
+		{
+			"kind": "step",
+			"step": 1,
+			"label": "Step 2 (2/2): Audit Service [payment]"
+		},
+		{
+			"kind": "print",
+			"step": 2,
+			"text": "Audit results for - gateway\n- payment:\nStatuses:\n- passed\n- warning\nScores:\n- 95\n- 75"
+		}
+	],
+	"lastResult": "success"
+}
