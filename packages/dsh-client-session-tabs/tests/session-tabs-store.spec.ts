@@ -217,12 +217,16 @@ describe("SessionTabsStore", () => {
 
 		it("only drops the windows of a session that is not shown", () => {
 			sessionTabsStore.select(sid("s2"));
-			sessionTabsStore.open(sid("s2"), {
-				kind: "file",
-				address: "session:s2:/a.ts",
-				ownerSessionId: sid("s2"),
-				path: "/a.ts",
-			});
+			sessionTabsStore.open(
+				sid("s2"),
+				{
+					kind: "file",
+					address: "session:s2:/a.ts",
+					ownerSessionId: sid("s2"),
+					path: "/a.ts",
+				},
+				{ stack: true },
+			);
 			sessionTabsStore.select(sid("s1"));
 			selectPanel.mockClear();
 			sessionTabsStore.close(sid("s2"));
@@ -278,6 +282,78 @@ describe("SessionTabsStore", () => {
 		});
 	});
 
+	describe("openStandalone", () => {
+		it("closes the old root and its windows and promotes the session window", () => {
+			const live = new Set<{ release: ReturnType<typeof vi.fn> }>();
+			const customSessions = {
+				retain: vi.fn(() => {
+					const reference = {
+						release: vi.fn(() => {
+							live.delete(reference);
+						}),
+					};
+					live.add(reference);
+					return reference;
+				}),
+				list: {
+					getSnapshot: () => ({
+						phase: "ready",
+						ids: [],
+						byId: {
+							s1: { id: sid("s1"), displayTitle: "Root" },
+							s2: { id: sid("s2"), displayTitle: "Window" },
+							s3: { id: sid("s3"), displayTitle: "Above" },
+						},
+					}),
+				},
+			} as unknown as ISessions;
+			sessionTabsStore.setCallbacks(
+				selectPanel,
+				openSession,
+				() => customSessions,
+				() => activePanel,
+			);
+			sessionTabsStore.select(sid("s1"));
+			sessionTabsStore.open(
+				sid("s1"),
+				{
+					kind: "session",
+					target: sid("s2"),
+				},
+				{ stack: true },
+			);
+			sessionTabsStore.open(
+				sid("s1"),
+				{
+					kind: "session",
+					target: sid("s3"),
+				},
+				{ stack: true },
+			);
+			const selected: string[] = [];
+			const off = sessionTabsStore.onSelect((id) => selected.push(id));
+			sessionTabsStore.openStandalone(sid("s2"));
+			off();
+			const state = sessionTabsStore.getSnapshot();
+			expect(state.selectedId).toBe(sid("s2"));
+			expect(state.overlayStacks.size).toBe(0);
+			expect(state.overlays.size).toBe(0);
+			expect(live.size).toBe(1);
+			expect(selected).toEqual([sid("s2")]);
+			expect(selectPanel).toHaveBeenLastCalledWith("session-tabs");
+		});
+
+		it("ignores sessions that are not windows of the shown root", () => {
+			setList({ byId: { s2: { id: sid("s2") } } });
+			sessionTabsStore.select(sid("s1"));
+			const listener = vi.fn();
+			sessionTabsStore.subscribe(listener);
+			sessionTabsStore.openStandalone(sid("s2"));
+			expect(sessionTabsStore.getSnapshot().selectedId).toBe(sid("s1"));
+			expect(listener).not.toHaveBeenCalled();
+		});
+	});
+
 	describe("native view", () => {
 		it("opens the shown session natively and returns", () => {
 			sessionTabsStore.select(sid("s1"));
@@ -300,18 +376,26 @@ describe("SessionTabsStore", () => {
 	describe("overlays", () => {
 		it("stacks file windows on the shown session", () => {
 			sessionTabsStore.select(sid("s1"));
-			sessionTabsStore.open(sid("s1"), {
-				kind: "file",
-				address: "session:s1:/a.ts",
-				ownerSessionId: sid("s1"),
-				path: "/a.ts",
-			});
-			sessionTabsStore.open(sid("s1"), {
-				kind: "file",
-				address: "session:s1:/b.ts",
-				ownerSessionId: sid("s1"),
-				path: "/b.ts",
-			});
+			sessionTabsStore.open(
+				sid("s1"),
+				{
+					kind: "file",
+					address: "session:s1:/a.ts",
+					ownerSessionId: sid("s1"),
+					path: "/a.ts",
+				},
+				{ stack: true },
+			);
+			sessionTabsStore.open(
+				sid("s1"),
+				{
+					kind: "file",
+					address: "session:s1:/b.ts",
+					ownerSessionId: sid("s1"),
+					path: "/b.ts",
+				},
+				{ stack: true },
+			);
 			const state = sessionTabsStore.getSnapshot();
 			expect(state.overlayStacks.get(sid("s1"))).toHaveLength(2);
 			expect(state.overlays.get(sid("s1"))).toMatchObject({ path: "/b.ts" });
@@ -319,12 +403,16 @@ describe("SessionTabsStore", () => {
 
 		it("drops the existing stack when opening from the bottom", () => {
 			sessionTabsStore.select(sid("s1"));
-			sessionTabsStore.open(sid("s1"), {
-				kind: "file",
-				address: "session:s1:/a.ts",
-				ownerSessionId: sid("s1"),
-				path: "/a.ts",
-			});
+			sessionTabsStore.open(
+				sid("s1"),
+				{
+					kind: "file",
+					address: "session:s1:/a.ts",
+					ownerSessionId: sid("s1"),
+					path: "/a.ts",
+				},
+				{ stack: true },
+			);
 			sessionTabsStore.open(
 				sid("s1"),
 				{
@@ -338,6 +426,25 @@ describe("SessionTabsStore", () => {
 			expect(
 				sessionTabsStore.getSnapshot().overlayStacks.get(sid("s1")),
 			).toHaveLength(1);
+		});
+
+		it("replaces the open windows unless asked to stack", () => {
+			sessionTabsStore.select(sid("s1"));
+			const file = (path: string) => ({
+				kind: "file" as const,
+				address: `session:s1:${path}`,
+				ownerSessionId: sid("s1"),
+				path,
+			});
+			sessionTabsStore.open(sid("s1"), file("/a.ts"));
+			sessionTabsStore.open(sid("s1"), file("/b.ts"), { stack: true });
+			sessionTabsStore.open(sid("s1"), file("/c.ts"));
+			expect(
+				sessionTabsStore
+					.getSnapshot()
+					.overlayStacks.get(sid("s1"))
+					?.map((window) => (window.kind === "file" ? window.path : "?")),
+			).toEqual(["/c.ts"]);
 		});
 
 		it("drops the windows from a position before pushing", () => {
@@ -354,7 +461,7 @@ describe("SessionTabsStore", () => {
 					.overlayStacks.get(sid("s1"))
 					?.map((entry) => (entry.kind === "file" ? entry.path : entry.kind));
 			for (const path of ["/a.ts", "/b.ts", "/c.ts"]) {
-				sessionTabsStore.open(sid("s1"), file(path));
+				sessionTabsStore.open(sid("s1"), file(path), { stack: true });
 			}
 			// a window already on that position and on top stays as it is
 			sessionTabsStore.open(sid("s1"), file("/c.ts"), { from: 2 });
@@ -367,12 +474,16 @@ describe("SessionTabsStore", () => {
 		it("closes from an index and above", () => {
 			sessionTabsStore.select(sid("s1"));
 			for (const path of ["/a.ts", "/b.ts", "/c.ts"]) {
-				sessionTabsStore.open(sid("s1"), {
-					kind: "file",
-					address: `session:s1:${path}`,
-					ownerSessionId: sid("s1"),
-					path,
-				});
+				sessionTabsStore.open(
+					sid("s1"),
+					{
+						kind: "file",
+						address: `session:s1:${path}`,
+						ownerSessionId: sid("s1"),
+						path,
+					},
+					{ stack: true },
+				);
 			}
 			sessionTabsStore.closeOverlay(sid("s1"), 1);
 			expect(
@@ -386,12 +497,16 @@ describe("SessionTabsStore", () => {
 
 		it("keeps a previous session's stack while another session is shown", () => {
 			sessionTabsStore.select(sid("s1"));
-			sessionTabsStore.open(sid("s1"), {
-				kind: "file",
-				address: "session:s1:/a.ts",
-				ownerSessionId: sid("s1"),
-				path: "/a.ts",
-			});
+			sessionTabsStore.open(
+				sid("s1"),
+				{
+					kind: "file",
+					address: "session:s1:/a.ts",
+					ownerSessionId: sid("s1"),
+					path: "/a.ts",
+				},
+				{ stack: true },
+			);
 			sessionTabsStore.select(sid("s2"));
 			expect(sessionTabsStore.getSnapshot().overlays.has(sid("s1"))).toBe(true);
 			sessionTabsStore.select(sid("s1"));
@@ -407,7 +522,11 @@ describe("SessionTabsStore", () => {
 				},
 			});
 			sessionTabsStore.select(sid("s1"));
-			sessionTabsStore.open(sid("s1"), { kind: "session", target: sid("s2") });
+			sessionTabsStore.open(
+				sid("s1"),
+				{ kind: "session", target: sid("s2") },
+				{ stack: true },
+			);
 			expect(
 				sessionTabsStore.getSnapshot().overlays.get(sid("s1")),
 			).toMatchObject({
@@ -429,7 +548,7 @@ describe("SessionTabsStore", () => {
 
 		it("keeps a late window on its own host, not on the shown session", () => {
 			sessionTabsStore.select(sid("s2"));
-			sessionTabsStore.open(sid("s1"), file);
+			sessionTabsStore.open(sid("s1"), file, { stack: true });
 			const { overlays } = sessionTabsStore.getSnapshot();
 			expect(overlays.has(sid("s1"))).toBe(true);
 			expect(overlays.has(sid("s2"))).toBe(false);
@@ -438,8 +557,12 @@ describe("SessionTabsStore", () => {
 		it("puts a window from a session subwindow on the pane holding it", () => {
 			setList({ byId: { s2: { id: sid("s2"), displayTitle: "Second" } } });
 			sessionTabsStore.select(sid("s1"));
-			sessionTabsStore.open(sid("s1"), { kind: "session", target: sid("s2") });
-			sessionTabsStore.open(sid("s2"), file);
+			sessionTabsStore.open(
+				sid("s1"),
+				{ kind: "session", target: sid("s2") },
+				{ stack: true },
+			);
+			sessionTabsStore.open(sid("s2"), file, { stack: true });
 			const { overlayStacks } = sessionTabsStore.getSnapshot();
 			expect(overlayStacks.get(sid("s1"))).toHaveLength(2);
 			expect(overlayStacks.has(sid("s2"))).toBe(false);
@@ -449,12 +572,16 @@ describe("SessionTabsStore", () => {
 	describe("syncSessions", () => {
 		it("prunes stacks and clears a vanished selection", () => {
 			sessionTabsStore.select(sid("s1"));
-			sessionTabsStore.open(sid("s1"), {
-				kind: "file",
-				address: "session:s1:/a.ts",
-				ownerSessionId: sid("s1"),
-				path: "/a.ts",
-			});
+			sessionTabsStore.open(
+				sid("s1"),
+				{
+					kind: "file",
+					address: "session:s1:/a.ts",
+					ownerSessionId: sid("s1"),
+					path: "/a.ts",
+				},
+				{ stack: true },
+			);
 			setList({ ids: [], byId: {} });
 			sessionTabsStore.syncSessions(sessions, new Set());
 			expect(sessionTabsStore.getSnapshot().selectedId).toBeUndefined();
@@ -482,19 +609,27 @@ describe("SessionTabsStore", () => {
 				byId: { s1: {}, s2: {}, sub: {} },
 			});
 			sessionTabsStore.select(sid("s2"));
-			sessionTabsStore.open(sid("s2"), {
-				kind: "slot",
-				slotName: "sessionTabs.test",
-				title: "Review",
-				props: { a: 1 },
-			});
+			sessionTabsStore.open(
+				sid("s2"),
+				{
+					kind: "slot",
+					slotName: "sessionTabs.test",
+					title: "Review",
+					props: { a: 1 },
+				},
+				{ stack: true },
+			);
 			sessionTabsStore.select(sid("s1"));
-			sessionTabsStore.open(sid("s1"), {
-				kind: "file",
-				address: "dsh-resource://file/session/s1/a.ts",
-				ownerSessionId: sid("s1"),
-				path: "a.ts",
-			});
+			sessionTabsStore.open(
+				sid("s1"),
+				{
+					kind: "file",
+					address: "dsh-resource://file/session/s1/a.ts",
+					ownerSessionId: sid("s1"),
+					path: "a.ts",
+				},
+				{ stack: true },
+			);
 			sessionTabsStore.saveFileScroll(
 				sid("s1"),
 				"dsh-resource://file/session/s1/a.ts",
@@ -505,7 +640,11 @@ describe("SessionTabsStore", () => {
 				"dsh-resource://file/session/s1/a.ts",
 				"file text",
 			);
-			sessionTabsStore.open(sid("s1"), { kind: "session", target: sid("sub") });
+			sessionTabsStore.open(
+				sid("s1"),
+				{ kind: "session", target: sid("sub") },
+				{ stack: true },
+			);
 
 			sessionTabsStore.dispose();
 			retained.clear();
@@ -527,12 +666,16 @@ describe("SessionTabsStore", () => {
 		it("does not bring back a closed window", () => {
 			setList({ ids: [sid("s1")], byId: { s1: {} } });
 			sessionTabsStore.select(sid("s1"));
-			sessionTabsStore.open(sid("s1"), {
-				kind: "slot",
-				slotName: "sessionTabs.test",
-				title: "Review",
-				props: {},
-			});
+			sessionTabsStore.open(
+				sid("s1"),
+				{
+					kind: "slot",
+					slotName: "sessionTabs.test",
+					title: "Review",
+					props: {},
+				},
+				{ stack: true },
+			);
 			sessionTabsStore.closeOverlay(sid("s1"));
 			sessionTabsStore.dispose();
 			sessionTabsStore.hydrate(sessions, new Set());
@@ -542,13 +685,21 @@ describe("SessionTabsStore", () => {
 		it("skips a saved session window that can no longer be retained", () => {
 			setList({ ids: [sid("s1")], byId: { s1: {} } });
 			sessionTabsStore.select(sid("s1"));
-			sessionTabsStore.open(sid("s1"), {
-				kind: "slot",
-				slotName: "sessionTabs.test",
-				title: "Review",
-				props: {},
-			});
-			sessionTabsStore.open(sid("s1"), { kind: "session", target: sid("sub") });
+			sessionTabsStore.open(
+				sid("s1"),
+				{
+					kind: "slot",
+					slotName: "sessionTabs.test",
+					title: "Review",
+					props: {},
+				},
+				{ stack: true },
+			);
+			sessionTabsStore.open(
+				sid("s1"),
+				{ kind: "session", target: sid("sub") },
+				{ stack: true },
+			);
 			sessionTabsStore.dispose();
 			vi.mocked(sessions.retain).mockImplementationOnce(() => {
 				throw new Error("unknown session");

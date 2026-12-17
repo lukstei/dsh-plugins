@@ -26,6 +26,7 @@ import {
 	IconChevronLeftOutlineRegular,
 	IconCloseOutlineRegular,
 	IconCopyOutlineRegular,
+	IconFullscreenOutlineRegular,
 	isBehindModal,
 	languageForPath,
 	MarkdownDelegateProvider,
@@ -56,8 +57,10 @@ import {
 import { conversationPanePhase } from "@lukstei/dsh-util/hack/conversation-pane-phase";
 import {
 	createContext,
+	type ReactNode,
 	useContext,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -74,6 +77,8 @@ import { sessionPanelStore } from "./panel-store.ts";
 import { ToolbarStatus } from "./SessionTitle.tsx";
 import { SessionSidePanel } from "./SidePanel.tsx";
 import { sessionTabsStore, type TabOverlay } from "./session-tabs-store.ts";
+import { SIDE_WINDOW_MIN_AVAILABLE } from "./styles.ts";
+import { OVERLAY_VIEW_CLASS, SIDE_WINDOW_CLASS } from "./window-classes.ts";
 
 /** Resolve a Markdown file link against the active overlay document's directory. */
 export function resolveOverlayFilePath(
@@ -352,14 +357,18 @@ function FileOverlay({
 					baseDocumentPath,
 					targetPath,
 				);
-				sessionTabsStore.open(hostSessionId, {
-					kind: "file",
-					address: sessionFileAddress(overlay.ownerSessionId, resolvedPath),
-					ownerSessionId: overlay.ownerSessionId,
-					path: resolvedPath,
-					line: options?.line,
-					endLine: options?.endLine,
-				});
+				sessionTabsStore.open(
+					hostSessionId,
+					{
+						kind: "file",
+						address: sessionFileAddress(overlay.ownerSessionId, resolvedPath),
+						ownerSessionId: overlay.ownerSessionId,
+						path: resolvedPath,
+						line: options?.line,
+						endLine: options?.endLine,
+					},
+					{ stack: true },
+				);
 			},
 		[hostSessionId, overlay.ownerSessionId, baseDocumentPath],
 	);
@@ -763,10 +772,16 @@ export function TabOverlayContent({
 	return null;
 }
 
+/** Where the open window stack renders: inside the pane or beside the frame. */
+export type OverlayPlacement = "stacked" | "side";
+
 /** @internal */
 export interface TabOverlayHostContextValue {
 	sessionId: SessionId;
-	renderSlot: PropsRenderSlots<"sessionTabs.overlay">["renderSlot"];
+	placement: OverlayPlacement;
+	SessionProvider: PropsRenderSlots<"sessionTabs.pane">["SessionProvider"];
+	renderOverlay: (hostSessionId: SessionId) => ReactNode;
+	setRefocusOnClose: (refocus: boolean) => void;
 }
 
 /** @internal */
@@ -786,6 +801,9 @@ export function TabOverlayConversationView({
 }: Pick<ConversationViewsProps, "renderSlot">) {
 	const host = useContext(TabOverlayHostContext);
 	if (host === null) return null;
+	if (host.placement === "side") {
+		return renderSlot("conversation.session", {});
+	}
 	return (
 		<>
 			{/*
@@ -799,10 +817,8 @@ export function TabOverlayConversationView({
 			<div hidden>
 				{renderSlot("conversation.session", { view: DRAFT_ONLY_VIEW })}
 			</div>
-			<div className="dsh-tabs-overlay-view">
-				{host.renderSlot("sessionTabs.overlay", {
-					hostSessionId: host.sessionId,
-				})}
+			<div className={OVERLAY_VIEW_CLASS}>
+				{host.renderOverlay(host.sessionId)}
 			</div>
 		</>
 	);
@@ -865,63 +881,18 @@ function isSameItems<T>(a: readonly T[], b: readonly T[]): boolean {
 	return a.length === b.length && a.every((item, index) => item === b[index]);
 }
 
-export function SessionPaneContent({
-	sessionId,
-	useSession,
-	useInput,
-	useConversation,
-	useSessions,
-	renderSlot,
-	renderFactorySlot,
-	SessionProvider,
-	openWorkspace,
-}: PropsRuntime<"sessionTabs.pane"> &
-	SessionPaneServices &
-	PropsRenderFactories &
-	PropsRenderSlots<"sessionTabs.overlay">) {
-	const overlayHostValue = useMemo<TabOverlayHostContextValue>(
-		() => ({ sessionId, renderSlot }),
-		[sessionId, renderSlot],
-	);
-	const state = useSyncExternalStore(
-		sessionTabsStore.subscribe,
-		sessionTabsStore.getSnapshot,
-	);
-	const overlay = state.overlays.get(sessionId);
-	const rawStack = state.overlayStacks.get(sessionId);
-	const stack = rawStack !== undefined ? rawStack : NO_WINDOWS;
+interface OverlayWindow {
+	readonly entry: TabOverlay;
+	readonly chrome: ReturnType<typeof resolveOverlayChrome>;
+	readonly cwd: string | undefined;
+	readonly canOpenStandalone: boolean;
+}
 
-	const inputPhase = useInput((s) => s.phase);
-	const prevPhaseRef = useRef(inputPhase);
-	const pendingCount = useSession((s) => s.pendingSubmissions.length);
-	const prevPendingRef = useRef(pendingCount);
-
-	useEffect(() => {
-		const isSubmitting =
-			(prevPhaseRef.current === "plain" ||
-				prevPhaseRef.current === "claimed") &&
-			(inputPhase === "sending" ||
-				inputPhase === "submitting" ||
-				inputPhase === "adjudicating");
-		const pendingIncreased = pendingCount > prevPendingRef.current;
-		const isReviewOverlay =
-			overlay !== undefined &&
-			(overlay.kind === "slot" || overlay.kind === "file");
-
-		if ((isSubmitting || pendingIncreased) && isReviewOverlay) {
-			sessionTabsStore.closeOverlay(sessionId, 0);
-		}
-		prevPhaseRef.current = inputPhase;
-		prevPendingRef.current = pendingCount;
-	}, [inputPhase, pendingCount, overlay, sessionId]);
-
-	const { phase, hero } = usePanePhase(sessionId, {
-		useSession,
-		useConversation,
-		useSessions,
-	});
-
-	const currentSummary = useSessions((s) => s.byId[sessionId]);
+/** Derive the title-row metadata for one host's window stack. */
+function useOverlayWindows(
+	stack: readonly TabOverlay[],
+	useSessions: PropsRuntime<"sessionTabs.pane">["useSessions"],
+): readonly OverlayWindow[] {
 	// one entry per window, so a chat window's badge can tell a subagent from a session
 	const windowSummaries = useSessions(
 		(s) =>
@@ -944,64 +915,37 @@ export function SessionPaneContent({
 			),
 		isSameItems,
 	);
-	const windows = stack.map((entry, index) => ({
-		entry,
-		chrome: resolveOverlayChrome(entry, windowSummaries[index]),
-	}));
-	const overlayChrome = windows.at(-1)?.chrome;
-	const isWarnPane =
-		(currentSummary !== undefined && currentSummary.origin === "subagent") ||
-		(overlayChrome !== undefined && overlayChrome.badgeTone === "warning");
-
-	const paneRef = useRef<HTMLDivElement>(null);
-	/** Set by a keyboard close, which removes the element that had focus. */
-	const refocusRef = useRef(false);
-
-	useEffect(() => {
-		if (overlay === undefined) return;
-		const composition = observeComposition(document);
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== "Escape" || event.defaultPrevented) return;
-			if (composition.guards(event) || event.repeat) return;
-			if (sessionTabsStore.getSnapshot().selectedId !== sessionId) return;
-			// the dialog in front owns this Escape
-			if (isBehindModal(paneRef.current)) return;
-			// keeps the host from counting this press towards its "Esc Esc" stop
-			event.preventDefault();
-			refocusRef.current = true;
-			sessionTabsStore.closeOverlay(sessionId);
+	return stack.map((entry, index) => {
+		const chrome = resolveOverlayChrome(entry, windowSummaries[index]);
+		return {
+			entry,
+			chrome,
+			cwd: windowCwds[index],
+			canOpenStandalone:
+				entry.kind === "session" &&
+				chrome.kind === "session" &&
+				windowSummaries[index] !== undefined,
 		};
-		document.addEventListener("keydown", onKeyDown);
-		return () => {
-			document.removeEventListener("keydown", onKeyDown);
-			composition.dispose();
-		};
-	}, [overlay, sessionId]);
+	});
+}
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: runs after a window leaves the stack
-	useEffect(() => {
-		const pane = paneRef.current;
-		if (!refocusRef.current || pane === null) return;
-		refocusRef.current = false;
-		// leave focus alone unless the close took its element away
-		const active = document.activeElement;
-		if (active !== document.body && active?.isConnected) return;
-		const next =
-			[...pane.querySelectorAll<HTMLElement>(".dsh-tabs-overlay-close")].at(
-				-1,
-			) ?? pane.querySelector<HTMLElement>(COMPOSER_INPUT_SELECTOR);
-		next?.focus();
-	}, [stack]);
-
+/** Title rows of the open window stack, shared by the in-pane and side placements. */
+function overlayTitleRows({
+	hostSessionId,
+	windows,
+	renderFactorySlot,
+	SessionProvider,
+	setRefocusOnClose,
+}: {
+	hostSessionId: SessionId;
+	windows: readonly OverlayWindow[];
+	renderFactorySlot: PropsRenderFactories["renderFactorySlot"];
+	SessionProvider: TabOverlayHostContextValue["SessionProvider"];
+	setRefocusOnClose: (refocus: boolean) => void;
+}): ReactNode {
 	return (
-		<div
-			ref={paneRef}
-			className={`dsh-tabs-pane-wrapper ${isWarnPane ? "is-warn" : ""} ${overlay !== undefined ? "has-overlay" : ""}`}
-			data-overlay-kind={
-				overlayChrome !== undefined ? overlayChrome.kind : undefined
-			}
-		>
-			{windows.map(({ entry, chrome }, index) => {
+		<>
+			{windows.map(({ entry, chrome, cwd, canOpenStandalone }, index) => {
 				const isTop = index === windows.length - 1;
 				const closeHint = isTop ? "Close" : "Close with the windows above";
 				return (
@@ -1019,16 +963,13 @@ export function SessionPaneContent({
 						)}
 						{entry.kind === "file" ? (
 							<PathLabel
-								path={relativizeToCwd(
-									entry.fullPath ?? entry.path,
-									windowCwds[index],
-								)}
+								path={relativizeToCwd(entry.fullPath ?? entry.path, cwd)}
 								className="dsh-tabs-overlay-tab-path dsh-pin"
 							/>
 						) : entry.kind === "session" ? (
 							<SessionProvider session={entry.reference}>
 								{renderFactorySlot("sessionTabs.title", {
-									hostSessionId: sessionId,
+									hostSessionId,
 									depth: index + 1,
 								})}
 							</SessionProvider>
@@ -1045,7 +986,7 @@ export function SessionPaneContent({
 									className="dsh-tabs-overlay-mode"
 									onClick={(event) => {
 										event.stopPropagation();
-										sessionTabsStore.toggleFileSource(sessionId);
+										sessionTabsStore.toggleFileSource(hostSessionId);
 									}}
 								>
 									{entry.source === true ? "Rendered" : "Source"}
@@ -1056,6 +997,26 @@ export function SessionPaneContent({
 							previewKindOf(entry.path) !== "image" && (
 								<CopyContentsButton contents={entry.contents} />
 							)}
+						{canOpenStandalone && entry.kind === "session" && (
+							<Tooltip label="Open as standalone session" portal>
+								<button
+									type="button"
+									className="dsh-tabs-overlay-icon-btn"
+									data-standalone-session
+									aria-label="Open as standalone session"
+									onClick={(event) => {
+										event.stopPropagation();
+										sessionTabsStore.openStandalone(
+											typeof entry.target === "string"
+												? entry.target
+												: entry.target.childSessionId,
+										);
+									}}
+								>
+									<IconFullscreenOutlineRegular size={14} />
+								</button>
+							</Tooltip>
+						)}
 						<Tooltip label={closeHint} portal>
 							<button
 								type="button"
@@ -1064,8 +1025,8 @@ export function SessionPaneContent({
 								onClick={(event) => {
 									event.stopPropagation();
 									// detail 0: activated from the keyboard
-									refocusRef.current = event.detail === 0;
-									sessionTabsStore.closeOverlay(sessionId, index);
+									setRefocusOnClose(event.detail === 0);
+									sessionTabsStore.closeOverlay(hostSessionId, index);
 								}}
 							>
 								<IconCloseOutlineRegular size={14} />
@@ -1074,32 +1035,112 @@ export function SessionPaneContent({
 					</div>
 				);
 			})}
+		</>
+	);
+}
+
+export function SessionPaneContent({
+	sessionId,
+	useSession,
+	useInput,
+	useConversation,
+	useSessions,
+	renderFactorySlot,
+	openWorkspace,
+}: PropsRuntime<"sessionTabs.pane"> &
+	SessionPaneServices &
+	PropsRenderFactories) {
+	const host = useContext(TabOverlayHostContext);
+	const placement: OverlayPlacement =
+		host === null ? "stacked" : host.placement;
+	const state = useSyncExternalStore(
+		sessionTabsStore.subscribe,
+		sessionTabsStore.getSnapshot,
+	);
+	const overlay = state.overlays.get(sessionId);
+	const rawStack = state.overlayStacks.get(sessionId);
+	const stack = rawStack !== undefined ? rawStack : NO_WINDOWS;
+	const windows = useOverlayWindows(stack, useSessions);
+
+	const inputPhase = useInput((s) => s.phase);
+	const prevPhaseRef = useRef(inputPhase);
+	const pendingCount = useSession((s) => s.pendingSubmissions.length);
+	const prevPendingRef = useRef(pendingCount);
+
+	useEffect(() => {
+		const isSubmitting =
+			(prevPhaseRef.current === "plain" ||
+				prevPhaseRef.current === "claimed") &&
+			(inputPhase === "sending" ||
+				inputPhase === "submitting" ||
+				inputPhase === "adjudicating");
+		const pendingIncreased = pendingCount > prevPendingRef.current;
+		const isReviewOverlay =
+			placement === "stacked" &&
+			overlay !== undefined &&
+			(overlay.kind === "slot" || overlay.kind === "file");
+
+		if ((isSubmitting || pendingIncreased) && isReviewOverlay) {
+			sessionTabsStore.closeOverlay(sessionId, 0);
+		}
+		prevPhaseRef.current = inputPhase;
+		prevPendingRef.current = pendingCount;
+	}, [inputPhase, pendingCount, overlay, placement, sessionId]);
+
+	const { phase, hero } = usePanePhase(sessionId, {
+		useSession,
+		useConversation,
+		useSessions,
+	});
+
+	const currentSummary = useSessions((s) => s.byId[sessionId]);
+	const overlayChrome = windows.at(-1)?.chrome;
+	const stackedOverlay = placement === "stacked" && overlay !== undefined;
+	const isWarnPane =
+		(currentSummary !== undefined && currentSummary.origin === "subagent") ||
+		(stackedOverlay &&
+			overlayChrome !== undefined &&
+			overlayChrome.badgeTone === "warning");
+
+	if (host === null) return null;
+	const keepOverlayConversation =
+		overlay !== undefined &&
+		(overlay.kind === "file" || overlay.kind === "slot");
+	const conversationProps = {
+		variant: "embedded" as const,
+		phase,
+		hero,
+		onWorkspaceSelected: openWorkspace,
+	};
+	return (
+		<div
+			className={`dsh-tabs-pane-wrapper ${isWarnPane ? "is-warn" : ""} ${stackedOverlay ? "has-overlay" : ""}`}
+			data-overlay-kind={
+				stackedOverlay && overlayChrome !== undefined
+					? overlayChrome.kind
+					: undefined
+			}
+		>
+			{stackedOverlay &&
+				overlayTitleRows({
+					hostSessionId: sessionId,
+					windows,
+					renderFactorySlot,
+					SessionProvider: host.SessionProvider,
+					setRefocusOnClose: host.setRefocusOnClose,
+				})}
 			<div className="dsh-tabs-pane-body" data-phase={phase}>
-				<TabOverlayHostContext.Provider value={overlayHostValue}>
-					{overlay === undefined ? (
-						renderFactorySlot("conversation.content", {
-							variant: "embedded",
-							phase,
-							hero,
-							onWorkspaceSelected: openWorkspace,
-						})
-					) : overlay.kind === "session" ? (
-						<SessionProvider session={overlay.reference}>
-							{renderSlot("sessionTabs.overlay", { hostSessionId: sessionId })}
-						</SessionProvider>
-					) : (
-						renderFactorySlot(
-							"conversation.content",
-							{
-								variant: "embedded",
-								phase,
-								hero,
-								onWorkspaceSelected: openWorkspace,
-							},
-							OVERLAY_CONVERSATION_OPTIONS,
-						)
-					)}
-				</TabOverlayHostContext.Provider>
+				{overlay !== undefined &&
+				overlay.kind === "session" &&
+				placement === "stacked"
+					? host.renderOverlay(sessionId)
+					: keepOverlayConversation
+						? renderFactorySlot(
+								"conversation.content",
+								conversationProps,
+								OVERLAY_CONVERSATION_OPTIONS,
+							)
+						: renderFactorySlot("conversation.content", conversationProps)}
 			</div>
 		</div>
 	);
@@ -1146,15 +1187,17 @@ export function SessionTabsView({
 	SessionProvider,
 	renderSlot,
 	renderFactorySlot,
+	useSessions,
 }: PropsRuntime<"main", "session-tabs"> &
 	PropsRenderFactories &
 	PropsRenderSlots<
 		| "sessionTabs.pane"
+		| "sessionTabs.overlay"
 		| "sessionTabs.toolbar.actions"
 		| "sessionTabs.panel.section"
 		| "sessionTabs.panel.section.actions"
 	>) {
-	const { selectedId, native, overlays } = useSyncExternalStore(
+	const { selectedId, native, overlays, overlayStacks } = useSyncExternalStore(
 		sessionTabsStore.subscribe,
 		sessionTabsStore.getSnapshot,
 	);
@@ -1163,37 +1206,169 @@ export function SessionTabsView({
 		sessionPanelStore.subscribe,
 		sessionPanelStore.getSnapshot,
 	);
-	// The panel belongs to the one shown session and steps aside for a window.
+	const rootRef = useRef<HTMLDivElement>(null);
+	const frameRef = useRef<HTMLDivElement>(null);
 	const workspaceRef = useRef<HTMLDivElement>(null);
-	if (selectedId === undefined || native) return null;
-	const ref = sessionTabsStore.getReference(selectedId);
-	if (ref === undefined) return null;
-	const windowOpen = overlays.get(selectedId) !== undefined;
+	/** Set by a keyboard close, which removes the element that had focus. */
+	const refocusRef = useRef(false);
+	const [sideWindowFits, setSideWindowFits] = useState<boolean | undefined>(
+		undefined,
+	);
+	const measuredSideWindowFitsRef = useRef<boolean | undefined>(undefined);
+	const ref =
+		selectedId === undefined
+			? undefined
+			: sessionTabsStore.getReference(selectedId);
+	const active = ref !== undefined && !native;
+	const overlayOpen = selectedId !== undefined && overlays.has(selectedId);
+	const selectedStack =
+		selectedId === undefined
+			? NO_WINDOWS
+			: (overlayStacks.get(selectedId) ?? NO_WINDOWS);
+	const windows = useOverlayWindows(selectedStack, useSessions);
+
+	useLayoutEffect(() => {
+		const update = (next: boolean | undefined): void => {
+			if (measuredSideWindowFitsRef.current === next) return;
+			measuredSideWindowFitsRef.current = next;
+			setSideWindowFits(next);
+		};
+		if (!active) {
+			update(undefined);
+			return;
+		}
+		const root = rootRef.current;
+		const frame = frameRef.current;
+		if (root === null || frame === null) return;
+		const measure = (): void => {
+			// offsetWidth includes the frame's right hairline, so the result is the
+			// free space actually right of the border. Only threshold changes can
+			// affect placement, so pixel resizes do not re-render the workspace.
+			update(root.clientWidth - frame.offsetWidth >= SIDE_WINDOW_MIN_AVAILABLE);
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(root);
+		observer.observe(frame);
+		return () => {
+			observer.disconnect();
+		};
+	}, [active]);
+
+	useEffect(() => {
+		if (!active || selectedId === undefined || !overlayOpen) return;
+		const composition = observeComposition(document);
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.defaultPrevented) return;
+			if (composition.guards(event) || event.repeat) return;
+			if (sessionTabsStore.getSnapshot().selectedId !== selectedId) return;
+			// the dialog in front owns this Escape
+			if (isBehindModal(rootRef.current)) return;
+			// keeps the host from counting this press towards its "Esc Esc" stop
+			event.preventDefault();
+			refocusRef.current = true;
+			sessionTabsStore.closeOverlay(selectedId);
+		};
+		document.addEventListener("keydown", onKeyDown);
+		return () => {
+			document.removeEventListener("keydown", onKeyDown);
+			composition.dispose();
+		};
+	}, [active, overlayOpen, selectedId]);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs after a window leaves the stack
+	useEffect(() => {
+		const root = rootRef.current;
+		if (!refocusRef.current || root === null) return;
+		refocusRef.current = false;
+		// leave focus alone unless the close took its element away
+		const focused = document.activeElement;
+		if (focused !== document.body && focused?.isConnected) return;
+		const next =
+			[...root.querySelectorAll<HTMLElement>(".dsh-tabs-overlay-close")].at(
+				-1,
+			) ?? root.querySelector<HTMLElement>(COMPOSER_INPUT_SELECTOR);
+		next?.focus();
+	}, [selectedStack]);
+
+	if (!active || selectedId === undefined || ref === undefined) return null;
+	const sideOpen = overlayOpen && sideWindowFits === true;
+	const placement: OverlayPlacement = sideOpen ? "side" : "stacked";
+	const sideChrome = windows.at(-1)?.chrome;
+	const sideIsWarn =
+		sideChrome !== undefined && sideChrome.badgeTone === "warning";
+	const renderOverlay = (hostSessionId: SessionId): ReactNode => {
+		const current = overlays.get(hostSessionId);
+		if (current === undefined) return null;
+		const content = renderSlot("sessionTabs.overlay", { hostSessionId });
+		return current.kind === "session" ? (
+			<SessionProvider session={current.reference}>{content}</SessionProvider>
+		) : (
+			content
+		);
+	};
+	const setRefocusOnClose = (refocus: boolean): void => {
+		refocusRef.current = refocus;
+	};
+	const overlayHostValue: TabOverlayHostContextValue = {
+		sessionId: selectedId,
+		placement,
+		SessionProvider,
+		renderOverlay,
+		setRefocusOnClose,
+	};
 	return (
-		<div className="dsh-tabs-root">
-			<SessionProvider session={ref}>
-				<SessionToolbar
-					sessionId={selectedId}
-					renderSlot={renderSlot}
-					renderFactorySlot={renderFactorySlot}
-				/>
-				<div
-					className="dsh-tabs-workspace"
-					data-presentation={docked ? "docked" : "overlay"}
-					ref={workspaceRef}
-				>
-					<div className="dsh-tabs-pane" data-session-pane={selectedId}>
-						{renderSlot("sessionTabs.pane", {})}
-					</div>
-					{!windowOpen && (
-						<SessionSidePanel
-							container={workspaceRef}
+		<TabOverlayHostContext.Provider value={overlayHostValue}>
+			<div
+				className="dsh-tabs-root"
+				ref={rootRef}
+				data-overlay-placement={placement}
+			>
+				<SessionProvider session={ref}>
+					<div className="dsh-tabs-frame" ref={frameRef}>
+						<SessionToolbar
+							sessionId={selectedId}
 							renderSlot={renderSlot}
+							renderFactorySlot={renderFactorySlot}
 						/>
+						<div
+							className="dsh-tabs-workspace"
+							data-presentation={docked ? "docked" : "overlay"}
+							ref={workspaceRef}
+						>
+							<div className="dsh-tabs-pane" data-session-pane={selectedId}>
+								{renderSlot("sessionTabs.pane", {})}
+							</div>
+							{(!overlayOpen || sideOpen) && (
+								<SessionSidePanel
+									container={workspaceRef}
+									renderSlot={renderSlot}
+								/>
+							)}
+						</div>
+					</div>
+					{sideOpen && (
+						<div
+							className={`${SIDE_WINDOW_CLASS} ${sideIsWarn ? "is-warn" : ""}`}
+							data-overlay-kind={
+								sideChrome !== undefined ? sideChrome.kind : undefined
+							}
+						>
+							{overlayTitleRows({
+								hostSessionId: selectedId,
+								windows,
+								renderFactorySlot,
+								SessionProvider,
+								setRefocusOnClose,
+							})}
+							<div className="dsh-tabs-side-window-body">
+								{renderOverlay(selectedId)}
+							</div>
+						</div>
 					)}
-				</div>
-			</SessionProvider>
-		</div>
+				</SessionProvider>
+			</div>
+		</TabOverlayHostContext.Provider>
 	);
 }
 

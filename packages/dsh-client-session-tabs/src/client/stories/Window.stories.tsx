@@ -37,8 +37,8 @@ export const SessionWindow: Story = () => (
 			<p className="story-caption">
 				Session window: <code>Session</code> badge in the warning tone, then the
 				same title component as the toolbar at depth 1 — workspace, title, no
-				short id — and <code>×</code>. The pane tints its composer while another
-				session is in front.
+				short id — then the standalone-session button and <code>×</code>. The
+				pane tints its composer while another session is in front.
 			</p>
 			<StoryWorkspace
 				height={320}
@@ -55,7 +55,8 @@ export const SubagentWindow: Story = () => (
 			<p className="story-caption">
 				Subagent window: <code>Subagent</code> badge, then the ancestry crumbs —
 				workspace / parent / child — followed by <code>×</code>. The parent
-				crumb is read-only; the title stays copyable.
+				crumb is read-only; the title stays copyable. There is no
+				standalone-session button.
 			</p>
 			<StoryWorkspace
 				height={320}
@@ -133,3 +134,39 @@ export const SubagentWindowAligned: Story = () =>
 
 export const SlotWindowAligned: Story = () =>
 	alignedWindow([slotOverlay("gitdiff.review", "Git review", "Review")]);
+
+export const SideWindowFile: Story = () => (
+	<>
+		<StoryStyles />
+		<div className="story-stage">
+			<p className="story-caption">
+				Wide workspace (≥2085px): with 700px free right of the frame border, the
+				open file window moves into its own column beside the frame while the
+				host session keeps its transcript and composer on the left.
+			</p>
+			<StoryWorkspace
+				width={2100}
+				height={340}
+				overlays={[fileOverlay(PLAN)]}
+			/>
+		</div>
+	</>
+);
+
+export const SideWindowSessionStack: Story = () => (
+	<>
+		<StoryStyles />
+		<div className="story-stage">
+			<p className="story-caption">
+				Wide workspace: a stacked file and subagent window beside the frame.
+				Both title rows stay in the side column; the warning tint, rail and
+				orange send button belong to the side subagent window only.
+			</p>
+			<StoryWorkspace
+				width={2100}
+				height={360}
+				overlays={[fileOverlay(PLAN), sessionOverlay(SUBAGENT_SESSION)]}
+			/>
+		</div>
+	</>
+);

@@ -70,6 +70,7 @@ function scope(sha: string, subject: string): PresentedReviewScope {
 const SHIP = scope("a".repeat(40), "Carry the review scope in commit rows");
 const NOW = scope("b".repeat(40), "Move commits into the timeline");
 const LIVE = scope("c".repeat(40), "Place a live-turn commit in the timeline");
+const ago = (ms: number): number => Date.now() - ms;
 
 /** Every row kind, with enough turns that "Show earlier" appears. */
 function fullCard(overrides: Partial<CardView> = {}): CardView {
@@ -80,17 +81,49 @@ function fullCard(overrides: Partial<CardView> = {}): CardView {
 				kind: "goal",
 				turn: 1,
 				text: "Improve session log cleanup",
+				at: ago(2 * 86_400_000),
 			},
-			{ kind: "ask", turn: 2, text: "Which ordering would you expect?" },
-			{ kind: "ask", turn: 3, text: "How is cleanup triggered?" },
-			{ kind: "ask", turn: 4, text: "Which rules should apply globally?" },
-			{ kind: "ask", turn: 5, text: "Why was the commit check skipped?" },
-			{ kind: "ask", turn: 6, text: "What should the overview show?" },
-			{ kind: "ask", turn: 7, text: "Which icon represents a commit?" },
+			{
+				kind: "ask",
+				turn: 2,
+				text: "Which ordering would you expect?",
+				at: ago(86_400_000),
+			},
+			{
+				kind: "ask",
+				turn: 3,
+				text: "How is cleanup triggered?",
+				at: ago(8 * 3_600_000),
+			},
+			{
+				kind: "ask",
+				turn: 4,
+				text: "Which rules should apply globally?",
+				at: ago(3 * 3_600_000),
+			},
+			{
+				kind: "ask",
+				turn: 5,
+				text: "Why was the commit check skipped?",
+				at: ago(45 * 60_000),
+			},
+			{
+				kind: "ask",
+				turn: 6,
+				text: "What should the overview show?",
+				at: ago(20 * 60_000),
+			},
+			{
+				kind: "ask",
+				turn: 7,
+				text: "Which icon represents a commit?",
+				at: ago(10 * 60_000),
+			},
 			{
 				kind: "goal",
 				turn: 8,
 				text: "Improve the Sidecar session overview",
+				at: ago(5 * 60_000),
 			},
 		],
 		language: "en",
@@ -100,12 +133,14 @@ function fullCard(overrides: Partial<CardView> = {}): CardView {
 				text: "Commit and resolved icons look alike",
 				turn: 8,
 				goalTurn: 8,
+				at: ago(4 * 60_000),
 			},
 			{
 				id: "p-open-old",
 				text: "Cleanup translated a log entry",
 				turn: 1,
 				goalTurn: 1,
+				at: ago(2 * 86_400_000),
 			},
 			{
 				id: "p-done",
@@ -113,6 +148,7 @@ function fullCard(overrides: Partial<CardView> = {}): CardView {
 				turn: 3,
 				goalTurn: 3,
 				resolvedTurn: 7,
+				at: ago(8 * 3_600_000),
 			},
 		],
 		commits: [
@@ -122,6 +158,7 @@ function fullCard(overrides: Partial<CardView> = {}): CardView {
 				sha: SHIP.kind === "commit" ? SHIP.commit.sha : "",
 				subject: "Carry the review scope in commit rows",
 				scope: SHIP,
+				at: ago(15 * 60_000),
 			},
 			{
 				id: "r2",
@@ -129,6 +166,7 @@ function fullCard(overrides: Partial<CardView> = {}): CardView {
 				sha: NOW.kind === "commit" ? NOW.commit.sha : "",
 				subject: "Move commits into the timeline",
 				scope: NOW,
+				at: ago(2 * 60_000),
 			},
 			{
 				id: "r3",
@@ -136,6 +174,7 @@ function fullCard(overrides: Partial<CardView> = {}): CardView {
 				sha: LIVE.kind === "commit" ? LIVE.commit.sha : "",
 				subject: "Place a live-turn commit in the timeline",
 				scope: LIVE,
+				at: ago(10_000),
 			},
 		],
 		current: {

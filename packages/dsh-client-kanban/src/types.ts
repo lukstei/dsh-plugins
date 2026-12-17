@@ -53,7 +53,7 @@ export interface KanbanState {
 
 export const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Cards the Done lane mounts; the header count still reports the full number. */
+/** Handoff chains the Done lane mounts; the header still counts every Done session. */
 export const DONE_LANE_VISIBLE_LIMIT = 30;
 
 export const kanbanPayloadSchema = z.discriminatedUnion("action", [

@@ -7,11 +7,10 @@ export const SIDECAR_CSS = `
   display: none;
 }
 
-/* Rows take the panel's 13px text token whole: size and line height move together
- * (20px lines), unlike a bare font-size override that leaves the line height behind. */
+/* Rows take the panel's 13px/20px text token whole; the row geometry derives from its
+ * line height rather than a fixed line box, so icon and text share the first-line box. */
 [data-sidecar-card] [data-session-panel-row] {
   font: var(--dsw-font-xs-13);
-  line-height: 18px;
 }
 
 /* Section headings share the panel title's voice; more space above than below groups
@@ -60,17 +59,14 @@ export const SIDECAR_CSS = `
   align-items: flex-start;
   height: auto;
   min-height: 28px;
-  padding: 5px 0;
+  padding: max(0px, calc((28px - var(--dsw-font-xs-13-line-height)) / 2)) 0;
   /* The min-height counts the padding, so a one-line row stands 28px like a jumpable
    * row's <button> body, which the theme already sizes border-box. */
   box-sizing: border-box;
 }
 
 [data-sidecar-card] [data-session-panel-row] > [data-row-part="body"] > [data-row-part="icon"] {
-  height: 18px;
-  /* Latin glyphs sit a little below their line box's center; the icon follows them. */
-  padding-top: 1px;
-  box-sizing: border-box;
+  height: var(--dsw-font-xs-13-line-height);
   color: var(--dsw-alias-label-secondary);
 }
 
@@ -128,6 +124,10 @@ export const SIDECAR_CSS = `
 [data-sidecar-card] [data-row-part="tag"] {
   flex: 0 0 auto;
   margin-left: auto;
+  margin-block-start: max(
+    0px,
+    calc((var(--dsw-font-xs-13-line-height) - 16px) / 2)
+  );
   padding: 0 6px;
   border-radius: 999px;
   background: var(--dsw-alias-markdown-tag);
@@ -141,8 +141,14 @@ export const SIDECAR_CSS = `
   z-index: 1;
   display: grid;
   place-items: center;
+  align-self: flex-start;
   flex: 0 0 26px;
   height: 26px;
+  /* The control centers on the first line, not on a wrapped row's full height. */
+  margin-block-start: max(
+    1px,
+    calc(var(--dsw-font-xs-13-line-height) / 2 - 13px)
+  );
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -224,12 +230,12 @@ pre [data-sidecar-source] {
 }
 
 /* A row whose text is the card's own copy: calmer and smaller than a written entry, so a
- * placeholder never reads as an outcome. The line stays at the row's 18px so the text
- * centers on the row's icon; a 16px line sat about 2px high beside it. */
+ * placeholder never reads as an outcome. Its line box inherits the row's line height so the
+ * text centers on the row's icon. */
 [data-sidecar-card] [data-row-part="content"].dsh-sidecar-system {
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxs-12);
-  line-height: 18px;
+  line-height: inherit;
 }
 
 ${SESSION_ACTIVITY_CSS}
@@ -240,7 +246,7 @@ ${SESSION_ACTIVITY_CSS}
   display: flex;
   align-items: center;
   gap: 3px;
-  height: 18px;
+  height: var(--dsw-font-xs-13-line-height);
 }
 
 .dsh-sidecar-loading-dots > span {

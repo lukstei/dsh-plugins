@@ -64,7 +64,7 @@ Client (`platform: web`, `immediately: true`): declares `dsh.client.inject` for 
 
 | Side | Required `inject` | Optional / Runtime |
 | --- | --- | --- |
-| Host | `llm`, `sessionProjections`, `sessionTitle`, `workingDirectory` | Reads `@deepseek-ai/dsh-working-directory`, `@deepseek-ai/dsh-session-projection` (`stateVersion: 6`, `summary: false`), `@deepseek-ai/dsh-session-title`, `@deepseek-ai/dsh-llm` |
+| Host | `llm`, `sessionProjections`, `sessionTitle`, `workingDirectory` | Reads `@deepseek-ai/dsh-working-directory`, `@deepseek-ai/dsh-session-projection` (`stateVersion: 7`, `summary: false`), `@deepseek-ai/dsh-session-title`, `@deepseek-ai/dsh-llm` |
 | Client (root) | `slots`, `remote`, `sessions` | Uses `uiSession.sessionStatus` (`@deepseek-ai/dsh-client-ui-session-status`) for live turn alert state |
 | Client (`sessionTabs` sub-plugin) | `slots`, `sessionTabs`, `sessions` | `remote.workspaceReview` (`@lukstei/dsh-client-review-git/remote`) for opening presented commits in a review window; falls back to source-turn jump when absent |
 
@@ -78,8 +78,9 @@ Code imports (no mount): [`@lukstei/dsh-util`](../dsh-util/README.md) (`appendPl
 
 ### Behavior
 
-- Registers the `sidecar` session projection (`stateVersion: 6`, `summary: false`) on the host, mounts the **Timeline** (`order: 50`) section in `conversation.session.panel.section` and `sessionTabs.panel.section`, and registers the options button in both panel title rows through their section action slots.
-- When `sessionTitle` is `true`, syncs the session title via `ctx.sessionTitle.rename` on the first goal (`set`) and its renames while preserving manual, handoff, fork, and switched-goal titles.
+- Registers the `sidecar` session projection (`stateVersion: 7`, `summary: false`) on the host, mounts the **Timeline** (`order: 50`) section in `conversation.session.panel.section` and `sessionTabs.panel.section`, and registers the options button in both panel title rows through their section action slots.
+- Timeline rows carry an optional `at` session-log time stamped when the creating record is folded (goal, refinement and problem patches; the first `git-review` record). While **Show earlier** is expanded, rows with `at` show a compact relative-age pill (`now`, `5m`, `2h`, `3d`) at the right edge; collapsed rows, copied review records and older rows without `at` show none.
+- When `sessionTitle` is `true`, syncs the session title via `ctx.sessionTitle.rename` on the first goal (`set`) and its renames. It never replaces a `user` title it did not write (manual, handoff, fork, scheduled task, workflow) and never renames on goal switches.
 - On turn end the outcome call may add `next_steps` (`required` or `optional`, with a verbatim `quote` capped at 400 characters holding the passage that carries the step's supporting information rather than the bare ask) extracted only from the target turn's agent text, including each optional decision as its own `optional` entry; the Turn block lists them, a click quotes the passage into the composer through `quoteToComposer`, and hovering or keyboard-focusing a row paints the quoted passage in the transcript by wrapping its text nodes in one marked region per block (`quote-highlight.ts`, matched by `quote-match.ts`).
 - Hides `sidecar`, `sidecar-dismiss`, and `sidecar-handoff` plugin records from the chat transcript via `conversation.chat.commandview`.
 - Stores browser-wide row visibility preferences (such as hiding commit rows) in `localStorage` under `dsh-sidecar:rows:v1` without altering saved session logs.

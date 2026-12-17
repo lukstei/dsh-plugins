@@ -10,7 +10,6 @@ import type {
 	CommandInvocation,
 	CommandResult,
 } from "@deepseek-ai/dsh-commands";
-import type { Session } from "@deepseek-ai/dsh-session";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import { AgentToolRegistry } from "@deepseek-ai/dsh-tools/pipeline";
 import { readSessionLog } from "@lukstei/dsh-util/hack/session-log-refold";
@@ -20,18 +19,24 @@ import {
 	validateWorkflowTarget,
 } from "./adapter/commands.ts";
 import {
+	cancelQueuedRun,
 	discardNewRun,
+	markQueuedRunFailed,
 	type NewRunRequest,
 	newRunRefusal,
+	pendingQueuedRun,
+	queueNewRun,
 	repairNewRun,
+	repairOrphanQueuedRuns,
 	requestNewResume,
 	saveNewOutput,
 	saveOutputOffered,
-	startNewRun,
+	startQueuedNewRun,
 	workflowContextStarted,
 } from "./adapter/entry.ts";
 import { parseModelShortcuts, type WorkflowConfig } from "./config.ts";
 import { DshWorkflowEffectContext } from "./effects.ts";
+import type { QueueRecord } from "./runner/records.ts";
 import {
 	WORKFLOW_SKILL_CONTENT,
 	WORKFLOW_SKILL_DESCRIPTION,
@@ -73,6 +78,38 @@ export const inject = [
 export type { WorkflowConfig } from "./config.ts";
 export { Config } from "./config.ts";
 
+interface PendingNewRun {
+	readonly commandId: string;
+	readonly rawInput: string;
+	readonly effects: DshWorkflowEffectContext;
+	readonly startController: AbortController;
+	abortCleanup: (() => void) | undefined;
+	cancelled: boolean;
+	phase:
+		| { readonly kind: "validating" }
+		| {
+				readonly kind: "queued";
+				readonly queue: QueueRecord;
+				readonly request: NewRunRequest;
+		  }
+		| {
+				readonly kind: "starting";
+				readonly queue: QueueRecord;
+				readonly request: NewRunRequest;
+		  };
+}
+
+const QUEUED_REFUSAL: CommandResult = {
+	kind: "error",
+	text: "A workflow is already queued in this session",
+};
+
+function stopPendingAbortWatch(pending: PendingNewRun): void {
+	const cleanup = pending.abortCleanup;
+	pending.abortCleanup = undefined;
+	if (cleanup !== undefined) cleanup();
+}
+
 /**
  * Registers /wf and /wf-resume slash commands with Cordis commands service.
  * CONTRACT:
@@ -86,19 +123,63 @@ export async function apply(
 ): Promise<void> {
 	const modelShortcuts = parseModelShortcuts(config.modelShortcuts);
 	const log = ctx.logger("dsh-workflow-runner");
-	const sessionEffects = new WeakMap<Session, DshWorkflowEffectContext>();
 	// A run starts after the `/wf` command's own `command/done`, so its records follow the command lifecycle.
-	const pendingNewRuns = new Map<string, NewRunRequest>();
+	const pendingNewRuns = new Map<string, PendingNewRun>();
 	ctx.on("session/event", (session, event) => {
 		if (event.type !== "command/done") return;
-		const effects = sessionEffects.get(session);
-		if (effects === undefined) return;
 		const pending = pendingNewRuns.get(session.id);
-		if (pending === undefined) return;
-		pendingNewRuns.delete(session.id);
-		void startNewRun(pending, effects).then((result) => {
-			if (result.kind === "error") log.warn(result.text ?? "");
-		});
+		if (pending === undefined || pending.phase.kind !== "queued") return;
+		const data = event.data as
+			| {
+					readonly commandId?: unknown;
+					readonly kind?: unknown;
+					readonly text?: unknown;
+			  }
+			| undefined;
+		if (String(data?.commandId) !== pending.commandId) return;
+		const { queue, request } = pending.phase;
+		if (data?.kind !== "success") {
+			pendingNewRuns.delete(session.id);
+			stopPendingAbortWatch(pending);
+			try {
+				markQueuedRunFailed(
+					pending.effects,
+					queue,
+					typeof data?.text === "string"
+						? data.text
+						: "Workflow command did not complete",
+				);
+			} catch (error: unknown) {
+				log.warn(
+					`Recording queued workflow failure failed: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			}
+			return;
+		}
+		pending.phase = { kind: "starting", queue, request };
+		stopPendingAbortWatch(pending);
+		void startQueuedNewRun(
+			request,
+			pending.effects,
+			queue,
+			pending.startController,
+			() => {
+				if (pendingNewRuns.get(session.id) === pending)
+					pendingNewRuns.delete(session.id);
+			},
+		)
+			.then((result) => {
+				if (pendingNewRuns.get(session.id) === pending)
+					pendingNewRuns.delete(session.id);
+				if (result.kind === "error") log.warn(result.text ?? "");
+			})
+			.catch((error: unknown) => {
+				if (pendingNewRuns.get(session.id) === pending)
+					pendingNewRuns.delete(session.id);
+				log.warn(
+					`Workflow start failed: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			});
 	});
 
 	ctx.effect(() =>
@@ -256,6 +337,14 @@ export async function apply(
 				subagentWith: config.subagentWith,
 			});
 			repairNewRun(attached);
+			const liveRunIds = new Set(
+				[...pendingNewRuns.values()].flatMap((pending) =>
+					pending.phase.kind === "validating"
+						? []
+						: [pending.phase.queue.runId],
+				),
+			);
+			repairOrphanQueuedRuns(attached, liveRunIds);
 		} catch (error: unknown) {
 			log.warn(
 				`Workflow restart recovery failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -274,6 +363,8 @@ export async function apply(
 		description: "Execute prompt workflow from YAML",
 		input: { hint: "<workflow.yaml>" },
 		handler: async (invocation: CommandInvocation): Promise<CommandResult> => {
+			const sessionId = invocation.agent.session.id;
+			if (pendingNewRuns.has(sessionId)) return QUEUED_REFUSAL;
 			const effects = new DshWorkflowEffectContext({
 				ctx,
 				agent: invocation.agent,
@@ -281,20 +372,85 @@ export async function apply(
 				modelShortcuts,
 				subagentWith: config.subagentWith,
 			});
-			sessionEffects.set(invocation.agent.session, effects);
 			const refusal = newRunRefusal(effects);
 			if (refusal !== undefined) return refusal;
-			const validated = await validateWorkflowInvocation(
-				invocation.rawInput,
+			if (
+				pendingQueuedRun(effects.snapshotEvents(), effects.sessionId) !==
+				undefined
+			)
+				return QUEUED_REFUSAL;
+			const commandId = String(invocation.commandId);
+			const pending: PendingNewRun = {
+				commandId,
+				rawInput: invocation.rawInput,
 				effects,
-				invocation.commandId,
-			);
-			if (validated.kind === "error") return validated;
-			pendingNewRuns.set(invocation.agent.session.id, {
-				doc: validated.doc,
-				invocation: validated.invocation,
-			});
-			return { kind: "success", text: "Workflow starting" };
+				startController: new AbortController(),
+				abortCleanup: undefined,
+				cancelled: false,
+				phase: { kind: "validating" },
+			};
+			pendingNewRuns.set(sessionId, pending);
+			// edge case: Stop during validation emits turn/end before command/done, so watch from admission.
+			pending.abortCleanup = effects.watchAbort(pending.startController);
+			const releasePending = (): void => {
+				if (pendingNewRuns.get(sessionId) === pending)
+					pendingNewRuns.delete(sessionId);
+			};
+			try {
+				const validated = await validateWorkflowInvocation(
+					invocation.rawInput,
+					effects,
+					invocation.commandId,
+					invocation.signal,
+				);
+				if (validated.kind === "error") {
+					releasePending();
+					stopPendingAbortWatch(pending);
+					return validated;
+				}
+				if (
+					pending.cancelled ||
+					pending.startController.signal.aborted ||
+					invocation.signal.aborted
+				) {
+					releasePending();
+					stopPendingAbortWatch(pending);
+					if (!pending.cancelled) {
+						const queue = queueNewRun(
+							effects,
+							commandId,
+							commandId,
+							invocation.rawInput,
+						);
+						cancelQueuedRun(effects, queue);
+					}
+					return {
+						kind: "success",
+						text: "Workflow cancelled before it was queued",
+					};
+				}
+				const queue = queueNewRun(
+					effects,
+					commandId,
+					commandId,
+					invocation.rawInput,
+				);
+				pending.phase = {
+					kind: "queued",
+					queue,
+					request: { doc: validated.doc, invocation: validated.invocation },
+				};
+				return effects.isAgentBusy()
+					? {
+							kind: "success",
+							text: "Workflow queued; starts when the current turn finishes",
+						}
+					: { kind: "success", text: "Workflow starting" };
+			} catch (error: unknown) {
+				releasePending();
+				stopPendingAbortWatch(pending);
+				throw error;
+			}
 		},
 	});
 
@@ -325,6 +481,35 @@ export async function apply(
 				modelShortcuts,
 				subagentWith: config.subagentWith,
 			});
+			const sessionId = invocation.agent.session.id;
+			const pending = pendingNewRuns.get(sessionId);
+			if (pending !== undefined) {
+				pending.cancelled = true;
+				pendingNewRuns.delete(sessionId);
+				stopPendingAbortWatch(pending);
+				if (pending.phase.kind === "starting") {
+					pending.startController.abort({ kind: "cancel" });
+					return Promise.resolve({
+						kind: "success",
+						text: "Queued workflow cancelled",
+					});
+				}
+				if (pending.phase.kind === "queued")
+					return Promise.resolve(cancelQueuedRun(effects, pending.phase.queue));
+				const queue = queueNewRun(
+					effects,
+					pending.commandId,
+					pending.commandId,
+					pending.rawInput,
+				);
+				return Promise.resolve(cancelQueuedRun(effects, queue));
+			}
+			const queued = pendingQueuedRun(
+				effects.snapshotEvents(),
+				effects.sessionId,
+			);
+			if (queued !== undefined)
+				return Promise.resolve(cancelQueuedRun(effects, queued));
 			return discardNewRun(effects);
 		},
 	});

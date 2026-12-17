@@ -42,6 +42,8 @@ import {
 	foldParent,
 	gitReviewRuns,
 	handoffInstruction,
+	handoffSource,
+	lastAssistantMessageText,
 	NO_PARENT,
 	type ParentState,
 	parentSessionId,
@@ -54,6 +56,11 @@ import {
 	type LimitOverride,
 	type LimitsConfig,
 } from "./limits.ts";
+import {
+	PARENT_MESSAGE_COMMAND_ID,
+	PARENT_MESSAGE_RECORD,
+	parentMessageArgs,
+} from "./parent-message.ts";
 
 export const name = "session-handoff";
 export const inject = [
@@ -130,7 +137,7 @@ export async function apply(
 			viewSchema: z.custom<SessionId | null>(
 				(value) => value === null || typeof value === "string",
 			),
-			// type-safe: the id was written by `handoffInstruction` from a session id
+			// type-safe: the id was written from a host session id
 			view: (state) => state.parent as SessionId | null,
 		},
 		stateVersion: 1,
@@ -328,14 +335,14 @@ async function readScratchFiles(
  * turn that tells it to read that file.
  * @param ctx - Host context.
  * @param agent - Agent that receives the brief and the follow-up.
- * @param targetId - Durable id of the handed-off session.
+ * @param parentId - Durable id of the source session this handoff came from.
  * @param markdown - Rendered brief.
  * @returns absolute path of the written brief.
  */
 async function deliver(
 	ctx: Context,
 	agent: Agent,
-	targetId: string,
+	parentId: string,
 	markdown: string,
 ): Promise<string> {
 	const dir = scratchDirectory(
@@ -355,10 +362,10 @@ async function deliver(
 			content: [
 				{
 					type: "text",
-					text: handoffInstruction(targetId, file),
+					text: handoffInstruction(file),
 				},
 			],
-			source: { kind: "user" },
+			source: handoffSource(parentId),
 		}),
 	);
 	return file;
@@ -591,6 +598,18 @@ async function prepare(
 			commandId: `sidecar-handoff-${randomUUID()}` as CommandId,
 			done: { kind: "success", text: "Sidecar card carried over" },
 		});
+
+		// The parent's last reply stays display-only metadata: the client renders it as a
+		// card, while the model sees none of it beyond what the brief already quotes.
+		const parentMessage = lastAssistantMessageText(snapshot);
+		if (parentMessage !== undefined) {
+			appendPluginRecord(agent.session, {
+				name: PARENT_MESSAGE_RECORD,
+				args: parentMessageArgs(parentMessage),
+				commandId: PARENT_MESSAGE_COMMAND_ID,
+				done: { kind: "success", text: "Parent message carried over" },
+			});
+		}
 
 		await deliver(ctx, agent, targetId, markdown);
 	} catch (error) {

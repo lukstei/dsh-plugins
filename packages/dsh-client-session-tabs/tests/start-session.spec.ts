@@ -1,9 +1,14 @@
+// @vitest-environment happy-dom
 import type { Context } from "@deepseek-ai/cordis";
 import type { ISessions } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installNavigation } from "../src/client/navigation.ts";
 import { sessionTabsStore } from "../src/client/session-tabs-store.ts";
+import {
+	OVERLAY_VIEW_CLASS,
+	SIDE_WINDOW_CLASS,
+} from "../src/client/window-classes.ts";
 
 const SHOWN = "session-shown" as SessionId;
 const BLANK = "session-blank" as SessionId;
@@ -27,11 +32,12 @@ function setup(items: unknown[]) {
 		startSession: original as (...args: unknown[]) => void,
 		connectWorkspace: vi.fn(async () => BLANK),
 	};
+	const openResource = vi.fn();
 	const requestDraftInitialization = vi.fn(() => "accepted");
 	let navigation = new AbortController();
 	const ctx = {
 		uiWorkspace,
-		sidebarRight: {},
+		sidebarRight: { openResource },
 		layout: {
 			panelInfo: {
 				getSnapshot: () => ({ activePanelId: "session-tabs" }),
@@ -55,6 +61,9 @@ function setup(items: unknown[]) {
 	const dispose = installNavigation(ctx, sessions, () => undefined);
 	return {
 		uiWorkspace,
+		sidebarRight: ctx.sidebarRight as {
+			openResource: (address: string) => void;
+		},
 		original,
 		requestDraftInitialization,
 		binding,
@@ -140,5 +149,114 @@ describe("startSession wrapper disposal", () => {
 		const world = setup(workspaces);
 		world.dispose();
 		expect(world.uiWorkspace.startSession).toBe(world.original);
+	});
+});
+
+describe("opens while the tabs are shown", () => {
+	const A = "session-a" as SessionId;
+	const B = "session-b" as SessionId;
+	const titles = () =>
+		sessionTabsStore
+			.getSnapshot()
+			.overlayStacks.get(SHOWN)
+			?.map((window) => (window.kind === "session" ? window.target : "?"));
+
+	it.each([SIDE_WINDOW_CLASS, OVERLAY_VIEW_CLASS])(
+		"replaces the open windows, and stacks only for a click inside .%s",
+		async (windowClass) => {
+			const world = setup(workspaces);
+			world.uiWorkspace.openSession(A);
+			world.uiWorkspace.openSession(B);
+			expect(titles()).toEqual([B]);
+
+			const inWindow = document.createElement("div");
+			inWindow.className = windowClass;
+			const link = document.createElement("span");
+			inWindow.append(link);
+			document.body.append(inWindow);
+			inWindow.addEventListener("click", () =>
+				world.uiWorkspace.openSession(A),
+			);
+			link.click();
+			expect(titles()).toEqual([B, A]);
+			await settled();
+
+			world.uiWorkspace.openSession(B);
+			expect(titles()).toEqual([B]);
+			inWindow.remove();
+			world.dispose();
+		},
+	);
+});
+
+describe("file opens while the tabs are shown", () => {
+	const A = "session-a" as SessionId;
+	const paths = () =>
+		sessionTabsStore
+			.getSnapshot()
+			.overlayStacks.get(SHOWN)
+			?.map((window) => (window.kind === "file" ? window.path : "?"));
+	const owners = () =>
+		sessionTabsStore
+			.getSnapshot()
+			.overlayStacks.get(SHOWN)
+			?.map((window) => (window.kind === "file" ? window.ownerSessionId : "?"));
+
+	function inWindowAnd(run: () => void): void {
+		const inWindow = document.createElement("div");
+		inWindow.className = SIDE_WINDOW_CLASS;
+		const inner = document.createElement("span");
+		inWindow.append(inner);
+		document.body.append(inWindow);
+		inWindow.addEventListener("click", run);
+		inner.click();
+		inWindow.remove();
+	}
+
+	function fileLink(path: string): HTMLAnchorElement {
+		const anchor = document.createElement("a");
+		anchor.href = `file://${path}`;
+		document.body.append(anchor);
+		return anchor;
+	}
+
+	it("replaces for a file link in the conversation and owns it by the shown session", async () => {
+		const world = setup(workspaces);
+		world.uiWorkspace.openSession(A);
+		fileLink("/repo/a.ts").click();
+		expect(paths()).toEqual(["/repo/a.ts"]);
+		expect(owners()).toEqual([SHOWN]);
+		await settled();
+		world.dispose();
+	});
+
+	it("stacks a file link clicked inside a window under that window's owner", async () => {
+		const world = setup(workspaces);
+		world.uiWorkspace.openSession(A);
+		const inWindow = document.createElement("div");
+		inWindow.className = SIDE_WINDOW_CLASS;
+		const anchor = fileLink("/repo/a.ts");
+		inWindow.append(anchor);
+		document.body.append(inWindow);
+		anchor.click();
+		inWindow.remove();
+		expect(paths()).toEqual(["?", "/repo/a.ts"]);
+		expect(owners()?.at(-1)).toBe(A);
+		await settled();
+		world.dispose();
+	});
+
+	it("replaces for an openResource call outside a window and stacks inside one", async () => {
+		const world = setup(workspaces);
+		const address = (path: string) =>
+			`dsh-resource://file/session/${SHOWN}/${path}`;
+		world.sidebarRight.openResource(address("/repo/a.ts"));
+		world.sidebarRight.openResource(address("/repo/b.ts"));
+		expect(paths()).toEqual(["/repo/b.ts"]);
+		await settled();
+		inWindowAnd(() => world.sidebarRight.openResource(address("/repo/c.ts")));
+		expect(paths()).toEqual(["/repo/b.ts", "/repo/c.ts"]);
+		await settled();
+		world.dispose();
 	});
 });

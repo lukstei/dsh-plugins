@@ -21,7 +21,11 @@ import type { ToolDefinition } from "@deepseek-ai/dsh-tools";
 import type { AgentToolRegistry } from "@deepseek-ai/dsh-tools/pipeline";
 import { test, vi } from "vitest";
 import { apply, Config, inject, name, type WorkflowConfig } from "./index.ts";
-import { RUN_RECORD_NAME, readRunEvents } from "./runner/records.ts";
+import {
+	RUN_RECORD_NAME,
+	readQueueRecords,
+	readRunEvents,
+} from "./runner/records.ts";
 import { fold } from "./state/index.ts";
 import type { WorkflowDocument } from "./types.ts";
 
@@ -221,14 +225,76 @@ function mockAgent(
 	extra: {
 		readonly whenIdle?: () => Promise<void>;
 		readonly followup?: () => void;
+		readonly status?: Agent["status"];
 	} = {},
 ) {
 	return {
 		id: session.id,
 		session,
+		status: extra.status ?? "idle",
 		whenIdle: extra.whenIdle ?? (() => Promise.resolve()),
 		followup: extra.followup ?? (() => {}),
 	};
+}
+
+function createPublishedSession(
+	id: string,
+	cwd: string,
+	publish: (session: Session, event: SessionEvent) => void,
+) {
+	const events: LogEntry[] = [];
+	const session = {
+		id,
+		header: { cwd },
+		events,
+		snapshotEvents: () => events,
+		append(type: string, data: unknown) {
+			const event = { type, data };
+			events.push(event);
+			publish(session as unknown as Session, event as unknown as SessionEvent);
+		},
+	};
+	return session as unknown as Session & { readonly events: LogEntry[] };
+}
+
+function createWaitingAgent(session: Session) {
+	const idleWaiters: Array<() => void> = [];
+	const agent = {
+		id: session.id,
+		session,
+		status: "running" as "running" | "idle",
+		whenIdle: () =>
+			agent.status === "idle"
+				? Promise.resolve()
+				: new Promise<void>((resolve) => {
+						idleWaiters.push(resolve);
+					}),
+		followup: () => {},
+	};
+	return {
+		agent: agent as unknown as Agent,
+		goIdle() {
+			agent.status = "idle";
+			for (const resolve of idleWaiters.splice(0)) resolve();
+		},
+	};
+}
+
+function commandId(id: string) {
+	return CommandId(id);
+}
+
+async function withFlowDir(
+	content: string,
+	fn: (dir: string) => Promise<void>,
+): Promise<void> {
+	const dir = await mkdtemp(path.join(tmpdir(), "dsh-wf-queue-"));
+	await writeFile(path.join(dir, "flow.yaml"), content, "utf8");
+	try {
+		await fn(dir);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
 }
 
 const workflowWithStep = (
@@ -344,7 +410,21 @@ test("tool offer: save_output only while running, wf_validate after workflow act
 	const commandSession = makeSession("sess-cmd", [
 		{ type: "command/run", data: { name: "wf", args: "deploy.yaml" } },
 	]);
-	assert.deepEqual(offeredTo(commandSession), ["wf_validate"]);
+	assert.deepEqual(offeredTo(commandSession), []);
+
+	const queuedSession = makeSession("sess-queued-offer", [
+		runEntry({
+			kind: "queue",
+			queue: {
+				queueId: "cmd-queued",
+				runId: "cmd-queued",
+				owner: "sess-queued-offer",
+				state: "queued",
+				rawInput: "deploy.yaml",
+			},
+		}),
+	]);
+	assert.deepEqual(offeredTo(queuedSession), []);
 
 	const workflow = workflowWithStep({
 		kind: "prompt",
@@ -743,6 +823,445 @@ test("/wf command: validates, acknowledges and starts the run after command/done
 	} finally {
 		await rm(testDir, { recursive: true, force: true });
 	}
+});
+
+test("/wf queues while the agent is busy, rejects a second queue, and starts the validated snapshot once idle", async () => {
+	const { ctx, registeredCommands, publish } = createMockContext();
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
+	const wfCmd = registeredCommands.get("wf");
+	assert.ok(wfCmd);
+
+	await withFlowDir('steps:\n  - print: "first version"\n', async (dir) => {
+		const session = createPublishedSession("sess-queue", dir, publish);
+		const waiter = createWaitingAgent(session);
+		const invoke = (id: string) =>
+			wfCmd.handler({
+				rawInput: "flow.yaml",
+				agent: waiter.agent,
+				commandId: commandId(id),
+				attachments: [],
+				signal: new AbortController().signal,
+			} as unknown as CommandInvocation);
+
+		const first = await invoke("cmd-queue");
+		assert.deepEqual(first, {
+			kind: "success",
+			text: "Workflow queued; starts when the current turn finishes",
+		});
+		const queued = readQueueRecords(session.events).at(-1);
+		assert.equal(queued?.state, "queued");
+		assert.equal(queued?.runId, "cmd-queue");
+		assert.equal(queued?.rawInput, "flow.yaml");
+
+		const second = await invoke("cmd-other");
+		assert.equal(second.kind, "error");
+		assert.equal(second.text, "A workflow is already queued in this session");
+
+		await writeFile(
+			path.join(dir, "flow.yaml"),
+			'steps:\n  - print: "second version"\n',
+			"utf8",
+		);
+		session.append("command/done", {
+			commandId: commandId("cmd-queue"),
+			kind: "success",
+			text: "Workflow queued; starts when the current turn finishes",
+		});
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		assert.equal(
+			fold(readRunEvents(session.events), "sess-queue").state,
+			undefined,
+		);
+
+		waiter.goIdle();
+		await vi.waitFor(() =>
+			assert.equal(
+				fold(readRunEvents(session.events), "sess-queue").state?.status,
+				"completed",
+			),
+		);
+		const printTexts = session.events.flatMap((event) => {
+			if (event.type !== "command/run") return [];
+			const args = (event.data as { readonly args?: unknown }).args;
+			if (typeof args !== "string") return [];
+			const parsed = JSON.parse(args) as {
+				readonly kind?: string;
+				readonly display?: { readonly kind?: string; readonly text?: string };
+			};
+			return parsed.kind === "display" && parsed.display?.kind === "print"
+				? [parsed.display.text]
+				: [];
+		});
+		assert.deepEqual(printTexts, ["first version"]);
+	});
+});
+
+test("/wf abort watcher cancels a queued startup when the busy turn is stopped", async () => {
+	const { ctx, registeredCommands, publish } = createMockContext();
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
+	const wfCmd = registeredCommands.get("wf");
+	assert.ok(wfCmd);
+
+	await withFlowDir('steps:\n  - print: "hello"\n', async (dir) => {
+		const session = createPublishedSession("sess-stop", dir, publish);
+		const waiter = createWaitingAgent(session);
+		const res = await wfCmd.handler({
+			rawInput: "flow.yaml",
+			agent: waiter.agent,
+			commandId: commandId("cmd-stop"),
+			attachments: [],
+			signal: new AbortController().signal,
+		} as unknown as CommandInvocation);
+		assert.equal(res.kind, "success");
+		session.append("command/done", {
+			commandId: commandId("cmd-stop"),
+			kind: "success",
+			text: "Workflow queued; starts when the current turn finishes",
+		});
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		session.append("turn/end", {
+			turn: 0,
+			reason: { kind: "aborted", reason: { kind: "user" } },
+		});
+		await vi.waitFor(() =>
+			assert.equal(readQueueRecords(session.events).at(-1)?.state, "cancelled"),
+		);
+		assert.equal(
+			fold(readRunEvents(session.events), "sess-stop").state,
+			undefined,
+		);
+		waiter.goIdle();
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		assert.equal(
+			fold(readRunEvents(session.events), "sess-stop").state,
+			undefined,
+		);
+	});
+});
+
+test("/wf Stop during validation cancels the pending workflow instead of starting it", async () => {
+	const { ctx, registeredCommands, publish } = createMockContext();
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
+	const wfCmd = registeredCommands.get("wf");
+	assert.ok(wfCmd);
+
+	await withFlowDir('steps:\n  - print: "hello"\n', async (dir) => {
+		const session = createPublishedSession(
+			"sess-stop-validating",
+			dir,
+			publish,
+		);
+		const waiter = createWaitingAgent(session);
+		const id = commandId("cmd-stop-validating");
+		const pending = wfCmd.handler({
+			rawInput: "flow.yaml",
+			agent: waiter.agent,
+			commandId: id,
+			attachments: [],
+			signal: new AbortController().signal,
+		} as unknown as CommandInvocation);
+		session.append("turn/end", {
+			turn: 0,
+			reason: { kind: "aborted", reason: { kind: "user" } },
+		});
+		waiter.goIdle();
+		const res = await pending;
+		assert.deepEqual(res, {
+			kind: "success",
+			text: "Workflow cancelled before it was queued",
+		});
+		session.append("command/done", {
+			commandId: id,
+			kind: "success",
+			text: res.text,
+		});
+		await vi.waitFor(() =>
+			assert.equal(readQueueRecords(session.events).at(-1)?.state, "cancelled"),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		assert.equal(
+			fold(readRunEvents(session.events), "sess-stop-validating").state,
+			undefined,
+		);
+	});
+});
+
+test("/wf-abort cancels a queued workflow before it starts", async () => {
+	const { ctx, registeredCommands, publish } = createMockContext();
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
+	const wfCmd = registeredCommands.get("wf");
+	const abortCmd = registeredCommands.get("wf-abort");
+	assert.ok(wfCmd);
+	assert.ok(abortCmd);
+
+	await withFlowDir('steps:\n  - print: "hello"\n', async (dir) => {
+		const session = createPublishedSession("sess-abort-queued", dir, publish);
+		const waiter = createWaitingAgent(session);
+		const res = await wfCmd.handler({
+			rawInput: "flow.yaml",
+			agent: waiter.agent,
+			commandId: commandId("cmd-abort-queued"),
+			attachments: [],
+			signal: new AbortController().signal,
+		} as unknown as CommandInvocation);
+		assert.equal(res.kind, "success");
+		const abortRes = await abortCmd.handler({
+			rawInput: "",
+			agent: waiter.agent,
+			signal: new AbortController().signal,
+		} as unknown as CommandInvocation);
+		assert.deepEqual(abortRes, {
+			kind: "success",
+			text: "Queued workflow cancelled",
+		});
+		assert.equal(readQueueRecords(session.events).at(-1)?.state, "cancelled");
+		session.append("command/done", {
+			commandId: commandId("cmd-abort-queued"),
+			kind: "success",
+			text: "Workflow queued; starts when the current turn finishes",
+		});
+		waiter.goIdle();
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		assert.equal(
+			fold(readRunEvents(session.events), "sess-abort-queued").state,
+			undefined,
+		);
+	});
+});
+
+test("/wf-abort cancels a queued workflow while it waits for idle and during validation", async () => {
+	const { ctx, registeredCommands, publish } = createMockContext();
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
+	const wfCmd = registeredCommands.get("wf");
+	const abortCmd = registeredCommands.get("wf-abort");
+	assert.ok(wfCmd);
+	assert.ok(abortCmd);
+
+	await withFlowDir('steps:\n  - print: "hello"\n', async (dir) => {
+		const session = createPublishedSession("sess-abort-starting", dir, publish);
+		const waiter = createWaitingAgent(session);
+		await wfCmd.handler({
+			rawInput: "flow.yaml",
+			agent: waiter.agent,
+			commandId: commandId("cmd-starting"),
+			attachments: [],
+			signal: new AbortController().signal,
+		} as unknown as CommandInvocation);
+		session.append("command/done", {
+			commandId: commandId("cmd-starting"),
+			kind: "success",
+			text: "Workflow queued; starts when the current turn finishes",
+		});
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		const abortRes = await abortCmd.handler({
+			rawInput: "",
+			agent: waiter.agent,
+			signal: new AbortController().signal,
+		} as unknown as CommandInvocation);
+		assert.equal(abortRes.kind, "success");
+		await vi.waitFor(() =>
+			assert.equal(readQueueRecords(session.events).at(-1)?.state, "cancelled"),
+		);
+		waiter.goIdle();
+		assert.equal(
+			fold(readRunEvents(session.events), "sess-abort-starting").state,
+			undefined,
+		);
+
+		const validatingSession = createPublishedSession(
+			"sess-abort-validating",
+			dir,
+			publish,
+		);
+		const validatingWaiter = createWaitingAgent(validatingSession);
+		const validating = wfCmd.handler({
+			rawInput: "flow.yaml",
+			agent: validatingWaiter.agent,
+			commandId: commandId("cmd-validating"),
+			attachments: [],
+			signal: new AbortController().signal,
+		} as unknown as CommandInvocation);
+		const validatingAbort = await abortCmd.handler({
+			rawInput: "",
+			agent: validatingWaiter.agent,
+			signal: new AbortController().signal,
+		} as unknown as CommandInvocation);
+		assert.equal(validatingAbort.kind, "success");
+		const validatingRes = await validating;
+		assert.deepEqual(validatingRes, {
+			kind: "success",
+			text: "Workflow cancelled before it was queued",
+		});
+		assert.equal(
+			readQueueRecords(validatingSession.events).at(-1)?.state,
+			"cancelled",
+		);
+		validatingSession.append("command/done", {
+			commandId: commandId("cmd-validating"),
+			kind: "success",
+			text: "Workflow cancelled before it was queued",
+		});
+		validatingWaiter.goIdle();
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		assert.equal(
+			fold(readRunEvents(validatingSession.events), "sess-abort-validating")
+				.state,
+			undefined,
+		);
+	});
+});
+
+test("/wf failed queue start shows a failed queue record and validation errors release admission", async () => {
+	const { ctx, registeredCommands, publish } = createMockContext();
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
+	const wfCmd = registeredCommands.get("wf");
+	assert.ok(wfCmd);
+
+	await withFlowDir('steps:\n  - print: "hello"\n', async (dir) => {
+		const session = createPublishedSession("sess-failed-start", dir, publish);
+		const waiter = createWaitingAgent(session);
+		const res = await wfCmd.handler({
+			rawInput: "flow.yaml",
+			agent: waiter.agent,
+			commandId: commandId("cmd-failed-start"),
+			attachments: [],
+			signal: new AbortController().signal,
+		} as unknown as CommandInvocation);
+		assert.equal(res.kind, "success");
+		(
+			waiter.agent as unknown as {
+				whenIdle: () => Promise<void>;
+			}
+		).whenIdle = () => Promise.reject(new Error("Agent connection dropped"));
+		session.append("command/done", {
+			commandId: commandId("cmd-failed-start"),
+			kind: "success",
+			text: "Workflow queued; starts when the current turn finishes",
+		});
+		await vi.waitFor(() => {
+			const failed = readQueueRecords(session.events).at(-1);
+			assert.equal(failed?.state, "failed");
+			assert.match(failed?.error ?? "", /Agent connection dropped/);
+		});
+		assert.equal(
+			fold(readRunEvents(session.events), "sess-failed-start").state,
+			undefined,
+		);
+
+		const idleSession = createPublishedSession(
+			"sess-validation-release",
+			dir,
+			publish,
+		);
+		const idleAgent = mockAgent(idleSession);
+		const missing = await wfCmd.handler({
+			rawInput: "missing.yaml",
+			agent: idleAgent,
+			commandId: commandId("cmd-missing"),
+			attachments: [],
+			signal: new AbortController().signal,
+		} as unknown as CommandInvocation);
+		assert.equal(missing.kind, "error");
+		const valid = await wfCmd.handler({
+			rawInput: "flow.yaml",
+			agent: idleAgent,
+			commandId: commandId("cmd-valid"),
+			attachments: [],
+			signal: new AbortController().signal,
+		} as unknown as CommandInvocation);
+		assert.deepEqual(valid, { kind: "success", text: "Workflow starting" });
+	});
+});
+
+test("/wf rejects a concurrent command while the first is still validating", async () => {
+	const { ctx, registeredCommands, publish } = createMockContext();
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
+	const wfCmd = registeredCommands.get("wf");
+	assert.ok(wfCmd);
+
+	await withFlowDir('steps:\n  - print: "hello"\n', async (dir) => {
+		const session = createPublishedSession("sess-concurrent", dir, publish);
+		const agent = mockAgent(session);
+		const first = wfCmd.handler({
+			rawInput: "flow.yaml",
+			agent,
+			commandId: commandId("cmd-first"),
+			attachments: [],
+			signal: new AbortController().signal,
+		} as unknown as CommandInvocation);
+		const second = await wfCmd.handler({
+			rawInput: "flow.yaml",
+			agent,
+			commandId: commandId("cmd-second"),
+			attachments: [],
+			signal: new AbortController().signal,
+		} as unknown as CommandInvocation);
+		assert.equal(second.kind, "error");
+		assert.equal(second.text, "A workflow is already queued in this session");
+		assert.deepEqual(await first, {
+			kind: "success",
+			text: "Workflow starting",
+		});
+		session.append("command/done", {
+			commandId: commandId("cmd-first"),
+			kind: "success",
+			text: "Workflow starting",
+		});
+		await vi.waitFor(() =>
+			assert.equal(
+				fold(readRunEvents(session.events), "sess-concurrent").state?.status,
+				"completed",
+			),
+		);
+	});
+});
+
+test("agent creation fails an orphan queued workflow after a restart", async () => {
+	const { ctx, offeredTo } = createMockContext();
+	await apply(ctx as unknown as Context, {
+		modelShortcuts: {},
+		subagentWith: [],
+	});
+	const session = makeSession("sess-restart-queue", [
+		runEntry({
+			kind: "queue",
+			queue: {
+				queueId: "cmd-restart",
+				runId: "cmd-restart",
+				owner: "sess-restart-queue",
+				state: "queued",
+				rawInput: "flow.yaml",
+			},
+		}),
+	]);
+	assert.deepEqual(offeredTo(session), []);
+	const latest = readQueueRecords(session.events).at(-1);
+	assert.equal(latest?.state, "failed");
+	assert.equal(
+		latest?.error,
+		"Workflow was not started before the harness restarted",
+	);
 });
 
 test("/wf-resume, /wf-abort and /wf-validate command handlers report missing targets", async () => {

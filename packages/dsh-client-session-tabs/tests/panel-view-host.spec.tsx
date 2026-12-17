@@ -46,6 +46,7 @@ beforeEach(() => {
 	sessionPanelStore.clear();
 	// happy-dom has no layout: give the workspace a width that docks the panel.
 	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+	vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1200);
 	showSessionForTest(HOST);
 	sessionPanelStore.setSections([{ id: "sidecar", label: "Sidecar" }]);
 });
@@ -77,6 +78,9 @@ function renderView(): void {
 				{...({
 					renderSlot,
 					renderFactorySlot,
+					useSessions: ((
+						selector: (s: { byId: Record<string, never> }) => unknown,
+					) => selector({ byId: {} })) as never,
 					SessionProvider: ({ children }: { children?: ReactNode }) => (
 						<>{children}</>
 					),

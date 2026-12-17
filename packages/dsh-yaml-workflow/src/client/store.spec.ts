@@ -7,7 +7,11 @@ import assert from "node:assert/strict";
 import type { Context as ClientContext } from "@deepseek-ai/cordis";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { describe, it } from "vitest";
-import { RUN_RECORD_NAME, type RunRecord } from "../runner/records.ts";
+import {
+	type QueueRecord,
+	RUN_RECORD_NAME,
+	type RunRecord,
+} from "../runner/records.ts";
 import type { RunEvent } from "../state/index.ts";
 import { resolveResumeCommand, sendResumeCommand } from "./actions.ts";
 import type { WorkflowClientContext } from "./context.ts";
@@ -23,6 +27,7 @@ import {
 	subscribeWorkflowState,
 	workflowErrorDefinition,
 	workflowPrintDefinition,
+	workflowQueueDefinition,
 	workflowStateDefinition,
 	workflowStepDefinition,
 } from "./store.ts";
@@ -331,7 +336,7 @@ describe("Workflow Chat Nodes Synchronization", () => {
 		const cleanup = registerWorkflowChatNodes(
 			mockCtx as unknown as ClientContext,
 		);
-		assert.equal(registeredDefs.length, 5);
+		assert.equal(registeredDefs.length, 6);
 		cleanup();
 	});
 
@@ -497,6 +502,140 @@ describe("Workflow Chat Nodes Synchronization", () => {
 		);
 		assert.equal(state.run?.state.status, "running");
 		clearWorkflowState(sessionId);
+	});
+
+	it("matches, updates, and hides wf-queue nodes once the run definition arrives", () => {
+		const queuedRecord: QueueRecord = {
+			queueId: "cmd-queue-1",
+			runId: "cmd-queue-1",
+			owner: SESSION,
+			state: "queued",
+			rawInput: "deploy.yaml env=staging",
+		};
+		const queueRecord: RunRecord = {
+			kind: "queue",
+			queue: queuedRecord,
+		};
+		const queueEvent = wfRun(queueRecord, 30);
+		const cancelledEvent = wfRun(
+			{
+				kind: "queue",
+				queue: { ...queuedRecord, state: "cancelled" },
+			},
+			31,
+		);
+		const defEvent = wfRun(
+			{
+				kind: "def",
+				def: {
+					runId: "cmd-queue-1",
+					owner: SESSION,
+					workflow: { steps: [], args: {} },
+					invocation: {
+						targetPath: "deploy.yaml",
+						resolvedArgs: { env: "staging" },
+						runId: "cmd-queue-1",
+					},
+				},
+			},
+			32,
+		);
+
+		assert.deepEqual(workflowQueueDefinition.match(queueEvent as never), {
+			id: "cmd-queue-1",
+			role: "start",
+		});
+		assert.deepEqual(workflowQueueDefinition.match(defEvent as never), {
+			id: "cmd-queue-1",
+			role: "start",
+		});
+		assert.equal(
+			workflowQueueDefinition.match({
+				type: "command/run",
+				seq: 33,
+				data: { name: RUN_RECORD_NAME, args: "{" },
+			} as never),
+			null,
+		);
+
+		const started = workflowQueueDefinition.start(
+			{ id: "cmd-queue-1" } as never,
+			{ event: queueEvent } as never,
+			null as never,
+		);
+		assert.equal(started.hasDefinition, false);
+		assert.equal(started.queue?.state, "queued");
+		const queuedView = workflowQueueDefinition.buildViewNode?.({
+			key: "queue-key",
+			id: "cmd-queue-1",
+			kind: "wf-queue",
+			state: started,
+			start: {
+				event: { seq: 30 },
+				location: { kind: "session" },
+			},
+		} as never);
+		assert.deepEqual(queuedView, {
+			key: "queue-key",
+			kind: "wf-queue",
+			id: "cmd-queue-1",
+			target: "chat",
+			anchorSeq: 30,
+			location: { kind: "session" },
+			visibility: "visible",
+			groupTree: "process",
+			data: queuedRecord,
+		});
+
+		const updated = workflowQueueDefinition.update(
+			{
+				id: "cmd-queue-1",
+				state: started,
+				matches: [{ event: queueEvent }],
+			} as never,
+			{ event: cancelledEvent } as never,
+		);
+		assert.equal(updated.queue?.state, "cancelled");
+		assert.equal(
+			workflowQueueDefinition.buildViewNode?.({
+				key: "queue-key",
+				id: "cmd-queue-1",
+				kind: "wf-queue",
+				state: updated,
+				start: { event: { seq: 30 }, location: { kind: "session" } },
+			} as never)?.data,
+			updated.queue,
+		);
+
+		const superseded = workflowQueueDefinition.update(
+			{
+				id: "cmd-queue-1",
+				state: updated,
+				matches: [{ event: queueEvent }, { event: cancelledEvent }],
+			} as never,
+			{ event: defEvent } as never,
+		);
+		assert.equal(superseded.hasDefinition, true);
+		assert.deepEqual(
+			workflowQueueDefinition.buildViewNode?.({
+				key: "queue-key",
+				id: "cmd-queue-1",
+				kind: "wf-queue",
+				state: superseded,
+				start: { event: { seq: 30 }, location: { kind: "session" } },
+			} as never),
+			{
+				key: "queue-key",
+				kind: "wf-queue",
+				id: "cmd-queue-1",
+				target: "chat",
+				anchorSeq: 30,
+				location: { kind: "session" },
+				visibility: "hidden",
+				groupTree: "process",
+				data: updated.queue,
+			},
+		);
 	});
 
 	it("shows an optimistic event until the log confirms or the dispatch rolls back", () => {

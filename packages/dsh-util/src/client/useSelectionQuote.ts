@@ -128,10 +128,10 @@ export function useSelectionQuote({
 			setFloatingQuote({
 				text,
 				range: range.cloneRange(),
-				top: Math.max(0, rect.top - 32),
+				top: Math.max(0, rect.top - 38),
 				left: Math.max(
 					8,
-					Math.min(window.innerWidth - 70, rect.left + rect.width / 2 - 30),
+					Math.min(window.innerWidth - 100, rect.left + rect.width / 2 - 42),
 				),
 			});
 		};

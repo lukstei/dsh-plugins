@@ -6,11 +6,24 @@ import type { KanbanLane } from "../types.ts";
 import { KanbanCard } from "./KanbanCard.tsx";
 import { isKanbanTransitionAllowed } from "./store.ts";
 
+const LANE_NOTES: Record<KanbanLane, string> = {
+	todo: "To Do",
+	active: "Active",
+	review: "Review",
+	done: "Done",
+};
+
 export interface KanbanSectionProps {
 	readonly lane: KanbanLane;
 	readonly title: string;
 	readonly sessions: readonly SessionSummary[];
-	/** Caps the mounted cards; the header pill still shows `sessions.length`. */
+	/** Handoff chains to show instead of one card per session, newest member first. */
+	readonly chains?: readonly (readonly SessionSummary[])[];
+	/** Lane of a chain member; required with `chains`. */
+	readonly getLane?: (id: SessionId) => KanbanLane;
+	/** Keeps every chain open, so a match on an older member is not folded away. */
+	readonly expandChains?: boolean;
+	/** Caps the mounted cards, or chains; the header pill still shows `sessions.length`. */
 	readonly visibleLimit?: number;
 	readonly selectedSessionId?: SessionId;
 	readonly isPreparing?: boolean;
@@ -40,6 +53,9 @@ export function KanbanSection({
 	lane,
 	title,
 	sessions,
+	chains,
+	getLane,
+	expandChains = false,
 	visibleLimit,
 	selectedSessionId,
 	isPreparing = false,
@@ -55,6 +71,10 @@ export function KanbanSection({
 	onTogglePin,
 }: KanbanSectionProps) {
 	const [isCollapsed, setIsCollapsed] = useState(false);
+	// edge case: any member keeps its chain open, as a new turn can change which one is latest
+	const [openedIds, setOpenedIds] = useState<ReadonlySet<SessionId>>(
+		() => new Set(),
+	);
 	const [isDragOver, setIsDragOver] = useState(false);
 	const canAcceptDrop =
 		activeDragSourceLane !== undefined &&
@@ -95,9 +115,71 @@ export function KanbanSection({
 	};
 
 	const isEmpty = sessions.length === 0 && !isPreparing;
-	const visibleSessions =
-		visibleLimit === undefined ? sessions : sessions.slice(0, visibleLimit);
-	const hiddenCount = sessions.length - visibleSessions.length;
+	const groups = chains ?? sessions.map((session) => [session]);
+	const visibleGroups =
+		visibleLimit === undefined ? groups : groups.slice(0, visibleLimit);
+	// edge case: chains also carry other lanes' sessions, which the header does not count
+	const laneIds = new Set(sessions.map((session) => session.id));
+	const shownCount = visibleGroups
+		.flat()
+		.filter((session) => laneIds.has(session.id)).length;
+
+	const renderCard = (session: SessionSummary) => {
+		const cardLane = getLane === undefined ? lane : getLane(session.id);
+		// edge case: null is "not on the board", undefined is "not loaded yet" and claims nothing
+		const record = session.projectionValues?.kanban;
+		const onBoard = Boolean(record);
+		let note: string | undefined;
+		if (record === null) note = "Not on board";
+		else if (onBoard && cardLane !== lane) note = LANE_NOTES[cardLane];
+		return (
+			<KanbanCard
+				key={session.id}
+				session={session}
+				lane={cardLane}
+				note={note}
+				alert={getAlert?.(session.id)}
+				isSelected={session.id === selectedSessionId}
+				onSelect={onSelect}
+				onOpenLink={onOpenLink}
+				onDragStart={onDragStart}
+				onDragEnd={onDragEnd}
+				onTransition={onBoard ? onDropSession : undefined}
+				onTogglePin={onTogglePin}
+			/>
+		);
+	};
+
+	const renderChain = (chain: readonly SessionSummary[]) => {
+		const [latest, ...older] = chain;
+		const isOpened = chain.some((session) => openedIds.has(session.id));
+		const isOpen = expandChains || isOpened;
+		const toggle = () =>
+			setOpenedIds((prev) => {
+				const next = new Set(prev);
+				for (const { id } of chain) next.delete(id);
+				if (!isOpened) next.add(latest.id);
+				return next;
+			});
+		return (
+			<div key={latest.id} className="dsh-kanban-chain">
+				{renderCard(latest)}
+				{!expandChains && (
+					<button
+						type="button"
+						className="dsh-kanban-chain-toggle"
+						aria-expanded={isOpen}
+						onClick={toggle}
+					>
+						{older.length} older
+					</button>
+				)}
+				{isOpen && (
+					<div className="dsh-kanban-chain-older">{older.map(renderCard)}</div>
+				)}
+			</div>
+		);
+	};
 
 	return (
 		<div
@@ -165,25 +247,13 @@ export function KanbanSection({
 				{sessions.length === 0 && !isPreparing ? (
 					<div className="dsh-kanban-empty">No sessions</div>
 				) : (
-					visibleSessions.map((session) => (
-						<KanbanCard
-							key={session.id}
-							session={session}
-							lane={lane}
-							alert={getAlert?.(session.id)}
-							isSelected={session.id === selectedSessionId}
-							onSelect={onSelect}
-							onOpenLink={onOpenLink}
-							onDragStart={onDragStart}
-							onDragEnd={onDragEnd}
-							onTransition={onDropSession}
-							onTogglePin={onTogglePin}
-						/>
-					))
+					visibleGroups.map((chain) =>
+						chain.length === 1 ? renderCard(chain[0]) : renderChain(chain),
+					)
 				)}
-				{hiddenCount > 0 && (
+				{shownCount < sessions.length && (
 					<div className="dsh-kanban-hidden-note">
-						Showing {visibleSessions.length} of {sessions.length}
+						Showing {shownCount} of {sessions.length}
 					</div>
 				)}
 			</div>

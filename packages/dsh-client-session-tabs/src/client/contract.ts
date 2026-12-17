@@ -92,8 +92,15 @@ export interface ISessionTabs {
 	/** Handoff: `newId` takes over from `oldId`; the shown session follows. */
 	replace(oldId: SessionId, newId: SessionId): void;
 	/**
-	 * Fires when a session is opened (`select`, or a handoff taking over the shown
-	 * one), before the new state is published. Restores and closes do not fire it.
+	 * Close the shown root session and all its windows, then show the session
+	 * window `id` as the new root. No-op when `id` is not a session window in the
+	 * shown root's stack.
+	 */
+	openStandalone(id: SessionId): void;
+	/**
+	 * Fires when a session is opened (`select`, a handoff taking over the shown
+	 * one, or a window opened standalone), before the new state is published.
+	 * Restores and closes do not fire it.
 	 */
 	onSelect(listener: (id: SessionId) => void): () => void;
 
@@ -110,16 +117,24 @@ export interface ISessionTabs {
 	/**
 	 * Layer `target` over `hostId`'s pane. A session shown in a subwindow may be
 	 * passed as `hostId`; the window goes to the pane holding it.
+	 * Replaces the open windows by default: only a click inside a subwindow
+	 * stacks (`stack`), everything else starts over.
 	 */
-	open(
-		hostId: SessionId,
-		target: OverlayTarget,
-		/** Drop the windows from this stack position up before pushing. */
-		options?: { readonly from?: number },
-	): void;
+	open(hostId: SessionId, target: OverlayTarget, options?: OpenOptions): void;
 	/** Close the subwindow at index `from` and all above it; default: the top one. */
 	closeOverlay(hostId: SessionId, from?: number): void;
 }
+
+/** How `open` treats the windows already open; the default drops them all. */
+export type OpenOptions =
+	| {
+			/** Push onto the stack: for opens that come from inside a subwindow. */
+			readonly stack: true;
+	  }
+	| {
+			/** Keep the first `from` windows and drop the rest before pushing. */
+			readonly from: number;
+	  };
 
 declare module "@deepseek-ai/cordis" {
 	interface Context {

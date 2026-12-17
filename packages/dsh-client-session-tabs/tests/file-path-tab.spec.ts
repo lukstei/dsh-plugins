@@ -32,7 +32,12 @@ const ui = vi.hoisted(() => ({
 vi.mock("react", () => ({
 	Component: class {},
 	createContext: () => ({ Provider: () => null }),
-	useContext: () => ({}),
+	useContext: () => ({
+		placement: "stacked",
+		SessionProvider: "SessionProvider",
+		renderOverlay: () => null,
+		setRefocusOnClose: () => {},
+	}),
 	useMemo: (factory: () => unknown) => factory(),
 	useRef: (val: unknown) => ({ current: val }),
 	useState: (initial: unknown) => [initial, vi.fn()],

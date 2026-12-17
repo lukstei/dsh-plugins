@@ -168,6 +168,23 @@ test("registers both card surfaces and hides command records", async () => {
 	expect(SIDECAR_CSS).toMatch(
 		/\[data-row-part="body"\] \{[^}]*box-sizing: border-box;/,
 	);
+	// Rows keep the panel's 13px/20px token: vertical padding and the icon slot follow
+	// that line height, with no fixed 18px line box or 1px optical icon nudge.
+	expect(SIDECAR_CSS).not.toContain("line-height: 18px");
+	expect(SIDECAR_CSS).not.toContain("padding-top: 1px");
+	expect(SIDECAR_CSS).toContain(
+		"padding: max(0px, calc((28px - var(--dsw-font-xs-13-line-height)) / 2)) 0;",
+	);
+	expect(SIDECAR_CSS).toMatch(
+		/\[data-row-part="icon"\] \{[^}]*height: var\(--dsw-font-xs-13-line-height\);/,
+	);
+	expect(SIDECAR_CSS).toMatch(
+		/\[data-row-part="content"\]\.dsh-sidecar-system \{[^}]*line-height: inherit;/,
+	);
+	// The trailing expand control centers on the first line, not on a wrapped row's middle.
+	expect(SIDECAR_CSS).toMatch(
+		/\.dsh-sidecar-expand \{[^}]*align-self: flex-start;[^}]*margin-block-start: max\(\s*1px,\s*calc\(var\(--dsw-font-xs-13-line-height\) \/ 2 - 13px\)\s*\);/,
+	);
 
 	await fiber.dispose();
 	expect(removedStyles).toEqual([SIDECAR_CSS]);

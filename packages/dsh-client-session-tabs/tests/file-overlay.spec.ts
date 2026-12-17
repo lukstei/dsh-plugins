@@ -583,22 +583,32 @@ describe("TabOverlayContent code file preview", () => {
 		expect(typeof delegateProps?.openFile).toBe("function");
 
 		delegateProps.openFile?.("/repo/src/app.py", { line: 19 });
-		expect(mocks.open).toHaveBeenLastCalledWith(hostSessionId, {
-			kind: "file",
-			address: "dsh-resource://file/session/session-host//repo/src/app.py",
-			ownerSessionId: hostSessionId,
-			path: "/repo/src/app.py",
-			line: 19,
-		});
+		expect(mocks.open).toHaveBeenLastCalledWith(
+			hostSessionId,
+			{
+				kind: "file",
+				address: "dsh-resource://file/session/session-host//repo/src/app.py",
+				ownerSessionId: hostSessionId,
+				path: "/repo/src/app.py",
+				line: 19,
+				endLine: undefined,
+			},
+			{ stack: true },
+		);
 
 		delegateProps.openFile?.("../README.md", { line: 8 });
-		expect(mocks.open).toHaveBeenLastCalledWith(hostSessionId, {
-			kind: "file",
-			address: "dsh-resource://file/session/session-host//repo/README.md",
-			ownerSessionId: hostSessionId,
-			path: "/repo/README.md",
-			line: 8,
-		});
+		expect(mocks.open).toHaveBeenLastCalledWith(
+			hostSessionId,
+			{
+				kind: "file",
+				address: "dsh-resource://file/session/session-host//repo/README.md",
+				ownerSessionId: hostSessionId,
+				path: "/repo/README.md",
+				line: 8,
+				endLine: undefined,
+			},
+			{ stack: true },
+		);
 	});
 
 	it("marks and clears linked line ranges cleanly without redundant DOM writes", () => {

@@ -92,7 +92,9 @@ describe("buildHandoffArgs", () => {
 
 	it("writes the source card as the seed of the new session", () => {
 		expect(JSON.parse(buildHandoffArgs(source) ?? "")).toEqual({
-			timeline: [{ kind: "goal", turn: 1, text: "Ship it", session: "s0" }],
+			timeline: [
+				{ kind: "goal", turn: 1, text: "Ship it", session: "s0", at: 10 },
+			],
 			sessionOrder: ["s0"],
 			language: null,
 			problems: [],
@@ -128,7 +130,9 @@ describe("buildHandoffArgs", () => {
 		});
 
 		expect(JSON.parse(args ?? "")).toEqual({
-			timeline: [{ kind: "goal", turn: 1, text: "Ship it", session: "s0" }],
+			timeline: [
+				{ kind: "goal", turn: 1, text: "Ship it", session: "s0", at: 10 },
+			],
 			sessionOrder: ["s0"],
 			language: null,
 			problems: [
@@ -139,6 +143,7 @@ describe("buildHandoffArgs", () => {
 					goalTurn: 1,
 					resolvedTurn: 2,
 					session: "s0",
+					at: 10,
 				},
 			],
 			current: {
@@ -205,7 +210,15 @@ describe("buildHandoffArgs", () => {
 
 	it("keeps an older source on entries a chained handoff already carried", () => {
 		const earlier = {
-			timeline: [{ kind: "goal", turn: 5, text: "Older goal", session: "a0" }],
+			timeline: [
+				{
+					kind: "goal",
+					turn: 5,
+					text: "Older goal",
+					session: "a0",
+					at: 4,
+				},
+			],
 			sessionOrder: ["a0", "older-problem-session"],
 			language: null,
 			problems: [
@@ -240,8 +253,8 @@ describe("buildHandoffArgs", () => {
 		const carried = JSON.parse(args ?? "");
 		expect(carried.sessionOrder).toEqual(["a0", "older-problem-session", "s0"]);
 		expect(carried.timeline).toEqual([
-			{ kind: "goal", turn: 5, text: "Older goal", session: "a0" },
-			{ kind: "goal", turn: 1, text: "Ship it", session: "s0" },
+			{ kind: "goal", turn: 5, text: "Older goal", session: "a0", at: 4 },
+			{ kind: "goal", turn: 1, text: "Ship it", session: "s0", at: 10 },
 		]);
 	});
 

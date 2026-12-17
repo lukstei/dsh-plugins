@@ -17,6 +17,7 @@ import { WorkflowCommandCard } from "./WorkflowCommandCard.tsx";
 import { WorkflowErrorCard } from "./WorkflowErrorCard.tsx";
 import { WorkflowMarkdownResult } from "./WorkflowMarkdownResult.tsx";
 import { WorkflowPrintStep } from "./WorkflowPrintStep.tsx";
+import { WorkflowQueueCard } from "./WorkflowQueueCard.tsx";
 import {
 	WorkflowResumeButton,
 	type WorkflowResumeButtonProps,
@@ -75,6 +76,13 @@ export function apply(ctx: ClientContext): void {
 					},
 					WorkflowErrorCard,
 				);
+				const unregisterQueue = ctx.slots.register(
+					{
+						name: "conversation.chat.node",
+						key: "wf-queue",
+					},
+					WorkflowQueueCard,
+				);
 				const unregisterList = ctx.slots.register(
 					{
 						name: "conversation.chat.node",
@@ -95,6 +103,7 @@ export function apply(ctx: ClientContext): void {
 					unregisterStep();
 					unregisterPrint();
 					unregisterError();
+					unregisterQueue();
 					unregisterList();
 				};
 			}),

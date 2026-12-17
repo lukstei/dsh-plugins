@@ -703,6 +703,7 @@ export function StoryWorkspace({
 				{...({
 					renderSlot,
 					renderFactorySlot,
+					useSessions: selectorOf(data.sessions),
 					SessionProvider: ({ children }: { children: ReactNode }) => (
 						<>{children}</>
 					),

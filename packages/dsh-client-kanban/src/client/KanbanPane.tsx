@@ -21,9 +21,14 @@ import {
 	type KanbanSessionMatches,
 } from "./KanbanSearchResults.tsx";
 import { KanbanSection } from "./KanbanSection.tsx";
-import type { KanbanSearchViewStore } from "./search-state.ts";
+import type {
+	KanbanSearchMode,
+	KanbanSearchViewStore,
+} from "./search-state.ts";
 import {
+	filterKanbanSessionsByTitle,
 	getStoredKanbanWorkspace,
+	groupHandoffChains,
 	isKanbanTransitionAllowed,
 	isSessionInWorkspace,
 	setStoredKanbanWorkspace,
@@ -44,13 +49,19 @@ const EMPTY_SEARCH_STORE: ObservableSnapshot<KanbanSearchApi | undefined> = {
 	subscribe: () => () => {},
 };
 
-const SEARCH_ROLE_OPTIONS: readonly {
+const SEARCH_MODE_OPTIONS: readonly {
 	readonly label: string;
-	readonly role?: KanbanSearchRole;
+	readonly hint: string;
+	readonly mode?: KanbanSearchMode;
 }[] = [
-	{ label: "All" },
-	{ label: "User", role: "user" },
-	{ label: "Assistant", role: "assistant" },
+	{ label: "Title", hint: "Filter the board by session title" },
+	{ label: "Messages", hint: "Search prompts and replies", mode: "messages" },
+	{ label: "User", hint: "Search only user messages", mode: "user" },
+	{
+		label: "Assistant",
+		hint: "Search only assistant messages",
+		mode: "assistant",
+	},
 ];
 
 export interface KanbanPaneInjected {
@@ -133,10 +144,10 @@ export function KanbanPane({
 	const [searchQuery, setSearchQuery] = useState(
 		() => searchViewStore.getSnapshot().query,
 	);
-	const query = searchQuery.trim();
-	const [searchRole, setSearchRole] = useState<KanbanSearchRole | undefined>(
-		() => searchViewStore.getSnapshot().role,
+	const [searchMode, setSearchMode] = useState<KanbanSearchMode | undefined>(
+		() => searchViewStore.getSnapshot().mode,
 	);
+	const searchRole = searchMode === "messages" ? undefined : searchMode;
 	const [searchState, setSearchState] = useState<
 		| { status: "pending" }
 		| {
@@ -192,6 +203,12 @@ export function KanbanPane({
 	const searchSessions = injectedSearchSessions ?? liveSearch?.searchSessions;
 	const searchSessionEvents =
 		injectedSearchSessionEvents ?? liveSearch?.searchSessionEvents;
+	const text = searchQuery.trim();
+	const isContentMode =
+		searchMode !== undefined && searchSessions !== undefined;
+	// edge case: stays empty in title mode, which keeps every content search effect idle
+	const query = isContentMode ? text : "";
+	const titleFilter = isContentMode ? "" : text;
 	const board = useKanban(sessionsList, workspacesList, sessionStatus);
 	const listSnapshot = useStore(sessionsList);
 
@@ -254,10 +271,33 @@ export function KanbanPane({
 
 	const workspacePhase = useStore(workspacesList).phase;
 
+	const workspaceCounts = board.workspaceCounts;
+	const { workspaces } = board;
+
+	// Partition sessions into lanes using their projectionValues.kanban records
+	const partitioned = useMemo(() => {
+		return board.partition(
+			effectiveWorkspaceId as WorkspaceId | "ungrouped" | undefined,
+		);
+	}, [board, effectiveWorkspaceId]);
+
+	// edge case: a title match on any member shows its whole chain
+	const doneChains = useMemo(
+		() =>
+			groupHandoffChains(partitioned.done, listSnapshot.byId).filter(
+				(chain) => filterKanbanSessionsByTitle(chain, titleFilter).length > 0,
+			),
+		[partitioned, listSnapshot, titleFilter],
+	);
+
 	// biome-ignore lint/correctness/useExhaustiveDependencies: liveSearch announces the Remote behind fillStatus, which mounts after the pane
 	useEffect(() => {
 		// edge case: before the workspaces arrive, every session would look like part of this view
 		if (!fillStatus || workspacePhase !== "ready") return;
+		// edge case: chain members can lie outside the view, and their cards need a status too
+		const chainMembers = new Set(
+			doneChains.flat().map((session) => session.id),
+		);
 		fillStatus(
 			listSnapshot.ids.filter((id) => {
 				const summary = listSnapshot.byId[id];
@@ -267,6 +307,7 @@ export function KanbanPane({
 					summary.projectionValues?.kanban !== undefined
 				)
 					return false;
+				if (chainMembers.has(id)) return true;
 				if (selectedWorkspace)
 					return isSessionInWorkspace(summary, selectedWorkspace);
 				return !(
@@ -282,21 +323,24 @@ export function KanbanPane({
 		isUngroupedSelected,
 		board.workspaces,
 		listSnapshot,
+		doneChains,
 		workspacePhase,
 		liveSearch,
 		fillStatus,
 	]);
 
-	const workspaceCounts = board.workspaceCounts;
-	const { workspaces } = board;
+	const shown = useMemo(() => {
+		// edge case: a Done session is shown with its chain, even when only a relative matches
+		const chained = new Set(doneChains.flat().map((session) => session.id));
+		return {
+			todo: filterKanbanSessionsByTitle(partitioned.todo, titleFilter),
+			active: filterKanbanSessionsByTitle(partitioned.active, titleFilter),
+			review: filterKanbanSessionsByTitle(partitioned.review, titleFilter),
+			done: partitioned.done.filter((session) => chained.has(session.id)),
+		};
+	}, [partitioned, titleFilter, doneChains]);
 
-	// Partition sessions into lanes using their projectionValues.kanban records
-	const partitioned = useMemo(() => {
-		return board.partition(
-			effectiveWorkspaceId as WorkspaceId | "ungrouped" | undefined,
-		);
-	}, [board, effectiveWorkspaceId]);
-
+	// edge case: built from the unfiltered lanes, so a title filter never narrows a content search
 	const searchScope = JSON.stringify(
 		partitioned.todo
 			.concat(partitioned.active, partitioned.review, partitioned.done)
@@ -371,13 +415,13 @@ export function KanbanPane({
 			query: searchQuery,
 			focusedId: focusedHitId,
 			workspaceId: effectiveWorkspaceId,
-			role: searchRole,
+			mode: searchMode,
 		});
 	}, [
 		searchQuery,
 		focusedHitId,
 		effectiveWorkspaceId,
-		searchRole,
+		searchMode,
 		searchViewStore,
 	]);
 	// edge case: arrowing through results must not open every session, so the preview trails focus
@@ -536,15 +580,16 @@ export function KanbanPane({
 
 	const clearSearch = () => {
 		setSearchQuery("");
-		setSearchRole(undefined);
+		setSearchMode(undefined);
 	};
 
 	const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-		if (query === "") return;
+		if (text === "") return;
 		if (event.key === "Escape") {
 			clearSearch();
 			return;
 		}
+		if (query === "") return;
 		if (event.key === "Enter" && focusedHitId !== undefined) {
 			selectSession(focusedHitId);
 			return;
@@ -560,7 +605,7 @@ export function KanbanPane({
 		setFocusedId(searchHits[next].session.id);
 	};
 
-	const isSearching = query !== "" && searchSessions !== undefined;
+	const isSearching = query !== "";
 	let searchMessage = "";
 	if (isSearching && searchResult !== undefined) {
 		if (!searchResult.ok) {
@@ -570,6 +615,14 @@ export function KanbanPane({
 		} else if (searchHits.length === 0) {
 			searchMessage = "No matching sessions in this workspace.";
 		}
+	} else if (
+		titleFilter !== "" &&
+		Object.values(shown).every((lane) => lane.length === 0)
+	) {
+		searchMessage =
+			searchSessions === undefined
+				? "No matching titles."
+				: "No matching titles. Select Messages to search their contents.";
 	}
 
 	const handleDropSession = async (
@@ -710,55 +763,49 @@ export function KanbanPane({
 				>
 					Prepare task
 				</button>
-				{searchSessions !== undefined && (
-					<div className="dsh-kanban-search-box">
-						<svg
-							className="dsh-kanban-search-icon"
-							width="14"
-							height="14"
-							viewBox="0 0 16 16"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="1.5"
-							strokeLinecap="round"
-							strokeLinejoin="round"
-							aria-hidden="true"
-						>
-							<circle cx="7" cy="7" r="4.5" />
-							<path d="M10.5 10.5L14 14" />
-						</svg>
-						<input
-							type="search"
-							className="dsh-kanban-search-input"
-							placeholder="Search sessions..."
-							value={searchQuery}
-							onChange={(e) => {
-								setSearchQuery(e.target.value);
-								// edge case: an emptied query hides the role control, so it must not stay limited
-								if (e.target.value.trim() === "") setSearchRole(undefined);
-							}}
-							onKeyDown={handleSearchKeyDown}
-							aria-label="Search sessions"
-						/>
-					</div>
-				)}
-				{isSearching && (
+				<div className="dsh-kanban-search-box">
+					<svg
+						className="dsh-kanban-search-icon"
+						width="14"
+						height="14"
+						viewBox="0 0 16 16"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth="1.5"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+						aria-hidden="true"
+					>
+						<circle cx="7" cy="7" r="4.5" />
+						<path d="M10.5 10.5L14 14" />
+					</svg>
+					<input
+						type="search"
+						className="dsh-kanban-search-input"
+						placeholder="Search sessions..."
+						value={searchQuery}
+						onChange={(e) => {
+							setSearchQuery(e.target.value);
+							// edge case: an emptied query hides the mode control, so it must return to titles
+							if (e.target.value.trim() === "") setSearchMode(undefined);
+						}}
+						onKeyDown={handleSearchKeyDown}
+						aria-label="Search sessions"
+					/>
+				</div>
+				{text !== "" && searchSessions !== undefined && (
 					<fieldset
 						className="dsh-kanban-search-roles"
-						aria-label="Message role filter"
+						aria-label="Search scope"
 					>
-						{SEARCH_ROLE_OPTIONS.map(({ label, role }) => (
+						{SEARCH_MODE_OPTIONS.map(({ label, hint, mode }) => (
 							<button
 								key={label}
 								type="button"
-								className={`dsh-kanban-search-role ${searchRole === role ? "is-active" : ""}`}
-								aria-pressed={searchRole === role}
-								title={
-									role === undefined
-										? "Search prompts and replies"
-										: `Search only ${label.toLowerCase()} messages`
-								}
-								onClick={() => setSearchRole(role)}
+								className={`dsh-kanban-search-role ${searchMode === mode ? "is-active" : ""}`}
+								aria-pressed={searchMode === mode}
+								title={hint}
+								onClick={() => setSearchMode(mode)}
 							>
 								{label}
 							</button>
@@ -812,7 +859,7 @@ export function KanbanPane({
 						<KanbanSection
 							lane="todo"
 							title="To Do"
-							sessions={partitioned.todo}
+							sessions={shown.todo}
 							selectedSessionId={currentSessionId}
 							isPreparing={isPreparingTask}
 							activeDragSourceLane={activeDragSourceLane}
@@ -829,7 +876,7 @@ export function KanbanPane({
 						<KanbanSection
 							lane="active"
 							title="Active"
-							sessions={partitioned.active}
+							sessions={shown.active}
 							selectedSessionId={currentSessionId}
 							activeDragSourceLane={activeDragSourceLane}
 							getAlert={board.getAlert}
@@ -843,7 +890,7 @@ export function KanbanPane({
 						<KanbanSection
 							lane="review"
 							title="Review"
-							sessions={partitioned.review}
+							sessions={shown.review}
 							selectedSessionId={currentSessionId}
 							activeDragSourceLane={activeDragSourceLane}
 							getAlert={board.getAlert}
@@ -857,7 +904,10 @@ export function KanbanPane({
 						<KanbanSection
 							lane="done"
 							title="Done"
-							sessions={partitioned.done}
+							sessions={shown.done}
+							chains={doneChains}
+							expandChains={titleFilter !== ""}
+							getLane={board.getLane}
 							visibleLimit={DONE_LANE_VISIBLE_LIMIT}
 							selectedSessionId={currentSessionId}
 							activeDragSourceLane={activeDragSourceLane}

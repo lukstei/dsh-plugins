@@ -412,6 +412,27 @@ export class SessionTabsStore implements ISessionTabs {
 		if (onScreen) this.navCallbacks?.selectPanel("session-tabs");
 	};
 
+	openStandalone: ISessionTabs["openStandalone"] = (id) => {
+		const root = this.selectedId;
+		if (root === undefined || root === id) return;
+		const isWindow = (this.stacks.get(root) ?? []).some(
+			(window) =>
+				window.kind === "session" && sessionIdOf(window.target) === id,
+		);
+		if (!isWindow) return;
+		const sessions = this.requireSessions();
+		const onScreen = this.isOnScreen();
+		// edge case: retain throws for a session that is gone, and runs before any view changes
+		this.retain(id, sessions);
+		this.release(root);
+		this.discardStack(root);
+		this.selectedId = id;
+		this.native = false;
+		for (const listener of this.selectListeners) listener(id);
+		this.emit();
+		if (onScreen) this.navCallbacks?.selectPanel("session-tabs");
+	};
+
 	openNative: ISessionTabs["openNative"] = () => {
 		const id = this.selectedId;
 		if (id === undefined) return;
@@ -459,7 +480,10 @@ export class SessionTabsStore implements ISessionTabs {
 		const pane = this.paneOf(hostId);
 		const stack = this.stacks.get(pane);
 		const top = stack?.at(-1);
-		const from = options?.from;
+		const from =
+			options !== undefined && "stack" in options
+				? undefined
+				: (options?.from ?? 0);
 		// edge case: reopening the window already on top of the kept ones changes nothing
 		const keepsTop = from === undefined || (stack?.length ?? 0) <= from + 1;
 

@@ -98,7 +98,7 @@ Used by: nothing.
 |---|---|
 | `/wf <workflow.yaml> [key=value ...] [instructions]` | Run a workflow. |
 | `/wf-resume [instructions]` | Resume a paused workflow, or retry the step that failed. |
-| `/wf-abort` | Discard the active or paused workflow. |
+| `/wf-abort` | Discard the active or paused workflow, or cancel a queued `/wf` before it starts. |
 | `/wf-list` | List workflows in project and user directories. |
 | `/wf-validate <workflow.yaml> [key=value ...] [instructions]` | Validate without running. |
 
@@ -109,7 +109,8 @@ Used by: nothing.
 - **Trailing text** after the path and arguments maps to the `instructions` argument. If the workflow declares no `instructions` argument, trailing text is an argument error.
 - **Validation up front:** file existence, YAML syntax, required arguments, choice options, and template coverage are checked before the command is accepted. Invalid requests return an error immediately.
 - **One active run:** an accepted command returns "Workflow starting" and the run begins after the command finishes. While a workflow is running or paused, `/wf` returns an error; resume or discard the active run first.
-- **Waiting for idle:** if the agent is busy, the run waits for the agent to be idle before it records its definition and starts. A failed wait leaves no run behind.
+- **Queued while the agent is busy:** if the agent is running a turn, `/wf` validates immediately, returns "Workflow queued; starts when the current turn finishes", appends a `queued` presentation record, and shows a Queued card. The run waits for the agent to be idle before it records its definition and starts. A second `/wf` while one is validating or queued is rejected with "A workflow is already queued in this session".
+- **Queued snapshot and cancellation:** the queued run executes the document validated at `/wf` time, so editing or removing the YAML while it waits does not change or invalidate it; cancel and re-run `/wf` to pick up edits. `/wf-abort` or pressing Stop while `/wf` is validating or the queued run is waiting for idle cancels it with a Cancelled card and no run starts. A pre-start failure (for example a rejected idle wait) shows a Failed card with the error. After a restart, an orphan queued card becomes failed ("Workflow was not started before the harness restarted").
 - **Session title:** the workflow `title` (or `name` when no `title`) sets the session title if unset. `{{args.*}}` is supported.
 - **Copy:** the workflow card copies the original invocation without inserted defaults or derived arguments. Copy is disabled for historical runs whose input was not recorded.
 
@@ -138,7 +139,7 @@ Used by: nothing.
 
 #### `/wf-abort`
 
-It marks the workflow `aborted` in the session event log, including a run a previous process left `running` (no pause is recorded first), appends a discarded `wf-step` notice to the chat, shows the discarded status on the command card, and removes the Retry and Discard buttons from the composer toolbar. An explicit abort drops the stored failure payload and wave progress, so the Retry button disappears and the run offers no further retry control. An aborted run is terminal and cannot be resumed with `/wf-resume`.
+For a queued `/wf` that has not started, it appends a `cancelled` queue update and returns "Queued workflow cancelled"; no run is recorded. For an active run, it marks the workflow `aborted` in the session event log, including a run a previous process left `running` (no pause is recorded first), appends a discarded `wf-step` notice to the chat, shows the discarded status on the command card, and removes the Retry and Discard buttons from the composer toolbar. An explicit abort drops the stored failure payload and wave progress, so the Retry button disappears and the run offers no further retry control. An aborted run is terminal and cannot be resumed with `/wf-resume`.
 
 #### `/wf-list`
 
@@ -165,7 +166,7 @@ Checks syntax, step schema, output wiring, and template bindings. It emits no se
 | `wf_validate` | Same checks as `/wf-validate`. Params: `target` (required), `args` (optional string of `key=value` pairs or trailing instructions). Returns `{ success, message }`. |
 | `save_output` | Records a declared `string` or `list` output for the running step. Params: `name`, `value` (both required strings; `list` values must be a JSON array string within `min`/`max`). Returns `{ success, message }`. |
 
-`save_output` is only visible while a workflow is `running`. `wf_validate` is visible once a workflow has started in the session or the skill was invoked.
+`save_output` is only visible while a workflow is `running`. `wf_validate` is visible once a workflow has started in the session or the skill was invoked; a queued `/wf` (a queue record) does not offer it before the run starts.
 
 ### Workflow file
 
@@ -352,10 +353,10 @@ Functional core, imperative shell. Pure modules (`state/`, `runner/`, `types.ts`
 
 | File | Role |
 |---|---|
-| `src/index.ts` | Plugin entry: skill, tools, five commands, per-Agent tool offers (`AgentToolRegistry`), `session/event` listener that starts a run on `command/done`. |
+| `src/index.ts` | Plugin entry: skill, tools, five commands, per-Agent tool offers (`AgentToolRegistry`), `/wf` admission reservation, and `session/event` listener that starts a queued run on its own `command/done`. |
 | `src/config.ts` | Plugin config schema (`modelShortcuts`, `subagentWith`) and startup validation. |
 | `src/adapter/commands.ts` | Validation and listing for `/wf`, `/wf-validate`, `/wf-list`, and `wf_validate`. |
-| `src/adapter/entry.ts` | Admission, resume, discard, attach repair, and `save_output` on top of the effects layer. |
+| `src/adapter/entry.ts` | Admission, queued-start cancellation/failure, resume, discard, attach repair (including orphan queue records), and `save_output` on top of the effects layer. |
 | `src/adapter/ports.ts` | Maps the runner's ports onto `effects.ts` and writes `wf-run` records. |
 | `src/runner/` | Thin step loop, subagent waves, outcome-to-event mapping, driver registry, and the `wf-run` record format. |
 | `src/state/` | Pure state core: event schemas, reducer, owner-scoped fold, selectors, liveness repair. |
@@ -366,7 +367,7 @@ Functional core, imperative shell. Pure modules (`state/`, `runner/`, `types.ts`
 
 ### Persisted state
 
-Workflow runs are stored as `command/run` + `command/done` pairs named `wf-run`: `def` (the immutable workflow document and invocation), `event` (state facts folded by the owner-scoped `state/` core) and `display` (step banner and print text, tagged with run id and step). Title changes use `session/title`. Resume reconstructs everything from these records. The client folds the same records with the same core (`client/run.ts`); the resume/discard buttons show a hypothetical `resumed`/`aborted` event on top of the logged state and drop it by re-folding when the dispatch fails or the log moves on.
+Workflow runs are stored as `command/run` + `command/done` pairs named `wf-run`: `def` (the immutable workflow document and invocation), `event` (state facts folded by the owner-scoped `state/` core), `display` (step banner and print text, tagged with run id and step) and `queue` (presentation-only queued/failed/cancelled state for a `/wf` waiting for idle, ignored by the state fold and superseded by its run `def`). Title changes use `session/title`. Resume reconstructs everything from these records. The client folds the same records with the same core (`client/run.ts`) and renders queue records as the queue card; the resume/discard buttons show a hypothetical `resumed`/`aborted` event on top of the logged state and drop it by re-folding when the dispatch fails or the log moves on.
 
 ### Validation rules
 
@@ -493,7 +494,7 @@ Static catalog entry; the body extends the conversation.
 
 #### What the model sees
 
-Two tools with `{ success, message }` results. `save_output` appears only while a workflow is `running`; `wf_validate` once a workflow has started or the skill was loaded. The plugin updates each Agent's tool offer when the Agent is created and on every Session event, so the next model step sees it; a tool withdrawn while a step runs fails that step's unstarted calls to it.
+Two tools with `{ success, message }` results. `save_output` appears only while a workflow is `running`; `wf_validate` once a non-queue `wf-run` record exists (a run has started) or the skill was loaded; queued `/wf` records and workflow commands do not offer it. The plugin updates each Agent's tool offer when the Agent is created and on every Session event, so the next model step sees it; a tool withdrawn while a step runs fails that step's unstarted calls to it.
 
 #### Token effect
 

@@ -25,6 +25,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => {
 		IconCloseOutlineRegular: icon("close"),
 		IconCopyOutlineRegular: icon("copy"),
 		IconRightUpOutlineRegular: icon("right-up"),
+		IconFullscreenOutlineRegular: icon("fullscreen"),
 		languageForPath: () => undefined,
 		MarkdownDelegateProvider: ({ children }: { children?: ReactNode }) =>
 			children,
@@ -263,6 +264,18 @@ describe("SessionTabsView", () => {
 		expect(container.querySelector("[role='toolbar']")).not.toBeNull();
 		expect(container.querySelectorAll("[data-session-pane]")).toHaveLength(1);
 		expect(container.textContent).toContain("PANE");
+	});
+
+	it("keeps the toolbar and workspace inside one frame", () => {
+		sessionTabsStore.select(childId);
+		renderView();
+		const frame = container.querySelector(".dsh-tabs-frame");
+		expect(frame?.parentElement?.classList.contains("dsh-tabs-root")).toBe(
+			true,
+		);
+		expect(frame?.querySelector("[role='toolbar']")).not.toBeNull();
+		expect(frame?.querySelector(".dsh-tabs-workspace")).not.toBeNull();
+		expect(container.querySelectorAll(".dsh-tabs-frame")).toHaveLength(1);
 	});
 
 	it("renders nothing in the native view", () => {

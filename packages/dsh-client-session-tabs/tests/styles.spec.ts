@@ -141,7 +141,7 @@ describe("registerSessionTabsStyles", () => {
 
 	it("marks an open window's body with a rail", () => {
 		const rail = ruleBody(
-			"\\.dsh-tabs-pane-wrapper\\.is-warn\\.has-overlay \\.dsh-tabs-pane-body::after",
+			"\\.dsh-tabs-pane-wrapper\\.is-warn\\.has-overlay \\.dsh-tabs-pane-body::after,\\s*\\.dsh-tabs-side-window\\.is-warn \\.dsh-tabs-side-window-body::after",
 		);
 		expect(rail).toContain("position: absolute");
 		expect(rail).toContain("width: 2px");
@@ -338,7 +338,9 @@ describe("registerSessionTabsStyles", () => {
 	});
 
 	it("recolours the send button in panes that hold another session", () => {
-		const body = ruleBody("\\.dsh-tabs-pane-wrapper\\.is-warn");
+		const body = ruleBody(
+			"\\.dsh-tabs-pane-wrapper\\.is-warn,\\s*\\.dsh-tabs-side-window\\.is-warn",
+		);
 		expect(body).toContain(
 			"--dsw-alias-button-info-fill: var(--dsw-alias-state-warn-primary)",
 		);
@@ -382,7 +384,10 @@ describe("registerSessionTabsStyles", () => {
 			expect(style.textContent).toContain("height: 100%");
 			expect(style.textContent).toContain("overflow-x: hidden");
 			expect(style.textContent).toContain(
-				"--dsh-chat-content-width: min(100%, 860px)",
+				"--dsh-chat-content-width: min(100%, var(--dsh-tabs-content-width, 860px))",
+			);
+			expect(style.textContent).toContain(
+				"--dsh-composer-card-max-width: min(calc(100% - 16px), calc(var(--dsh-tabs-content-width, 860px) + 32px))",
 			);
 			expect(style.textContent).toContain(
 				'.dsh-tabs-pane-body [data-conversation-scroll] :is([class*="_scroll"], :has(> [data-chat-flow]))',
@@ -422,6 +427,14 @@ describe("registerSessionTabsStyles", () => {
 				"box-shadow: inset 2px 0 0 color-mix(in srgb, var(--dsw-alias-state-warn-primary) 45%, transparent)",
 			);
 			expect(style.textContent).toContain("max-width: 860px");
+			// The docked card keeps its own column: an embedded conversation never reserves room.
+			expect(style.textContent).not.toContain("--dsh-chat-end-reserve");
+			// Beside that card the scrollbar shows only under the pointer.
+			expect(style.textContent).toContain(
+				`.dsh-tabs-workspace[data-presentation="docked"]:has(> .dsh-tabs-panel [data-slot-item]:not(:empty)) [data-conversation-scroll]:not(:hover) {
+  --dsh-scrollbar-thumb: transparent;
+}`,
+			);
 			expect(style.textContent).toContain(
 				".dsh-tabs-subagent-pill.dsh-pin.is-active:not(:disabled)",
 			);

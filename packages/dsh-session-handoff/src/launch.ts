@@ -18,6 +18,15 @@ export function formatLaunchResult(sessionId: SessionId): string {
 	return `${LAUNCH_PREFIX}${String(sessionId)}`;
 }
 
+/** The launched Session id carried by a launch result text, when the text has the marker. */
+export function launchedSessionIdFromText(
+	text: string | undefined,
+): SessionId | undefined {
+	if (text === undefined || !text.startsWith(LAUNCH_PREFIX)) return undefined;
+	const id = text.slice(LAUNCH_PREFIX.length);
+	return id === "" ? undefined : (id as SessionId);
+}
+
 /**
  * The launched Session id carried by one durable event, or `undefined` when the
  * event is not a successful handoff launch.
@@ -26,10 +35,8 @@ export function launchedSessionId(event: SessionEvent): SessionId | undefined {
 	if (event.type !== "command/done") return undefined;
 	if (event.data.kind !== "success") return undefined;
 	const { text } = event.data;
-	if (typeof text !== "string" || !text.startsWith(LAUNCH_PREFIX)) {
-		return undefined;
-	}
+	if (typeof text !== "string") return undefined;
 	// edge case: the id is a host-generated uuid that round-tripped through the
 	// result text, so the brand is restored rather than validated.
-	return text.slice(LAUNCH_PREFIX.length) as SessionId;
+	return launchedSessionIdFromText(text);
 }

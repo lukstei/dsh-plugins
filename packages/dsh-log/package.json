@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-log",
-	"version": "0.3.0-rc.1.1",
+	"version": "0.3.0-rc.2.1",
 	"description": "File logging exporter for DSH",
 	"type": "module",
 	"main": "./dist/index.js",

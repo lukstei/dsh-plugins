@@ -296,28 +296,27 @@ describe("instruction request", () => {
 			        "additionalProperties": false,
 			        "properties": {
 			          "goal": {
-			            "description": "The session’s overall goal. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
-			            "oneOf": [
-			              {
-			                "additionalProperties": false,
-			                "properties": {
-			                  "action": {
-			                    "const": "set",
-			                    "description": "The session’s wanted overall outcome; never a task, file, package or first step.",
-			                  },
-			                  "text": {
-			                    "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
-			                    "minLength": 1,
-			                    "type": "string",
-			                  },
-			                },
-			                "required": [
-			                  "action",
-			                  "text",
+			            "additionalProperties": false,
+			            "description": "The session’s overall goal. When a ticket number or issue ID is known from the conversation, start the goal text with it followed by the goal, for example ABC-123 Add dark mode; never invent an ID. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
+			            "properties": {
+			              "action": {
+			                "description": "The session’s wanted overall outcome; never a task, file, package or first step.",
+			                "enum": [
+			                  "set",
 			                ],
-			                "type": "object",
+			                "type": "string",
 			              },
+			              "text": {
+			                "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
+			                "minLength": 1,
+			                "type": "string",
+			              },
+			            },
+			            "required": [
+			              "action",
+			              "text",
 			            ],
+			            "type": "object",
 			          },
 			          "language": {
 			            "description": "The user’s language tag.",
@@ -429,28 +428,27 @@ describe("instruction request", () => {
 			        "additionalProperties": false,
 			        "properties": {
 			          "goal": {
-			            "description": "The session’s overall goal. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
-			            "oneOf": [
-			              {
-			                "additionalProperties": false,
-			                "properties": {
-			                  "action": {
-			                    "const": "set",
-			                    "description": "The session’s wanted overall outcome; never a task, file, package or first step.",
-			                  },
-			                  "text": {
-			                    "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
-			                    "minLength": 1,
-			                    "type": "string",
-			                  },
-			                },
-			                "required": [
-			                  "action",
-			                  "text",
+			            "additionalProperties": false,
+			            "description": "The session’s overall goal. When a ticket number or issue ID is known from the conversation, start the goal text with it followed by the goal, for example ABC-123 Add dark mode; never invent an ID. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
+			            "properties": {
+			              "action": {
+			                "description": "The session’s wanted overall outcome; never a task, file, package or first step.",
+			                "enum": [
+			                  "set",
 			                ],
-			                "type": "object",
+			                "type": "string",
 			              },
+			              "text": {
+			                "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
+			                "minLength": 1,
+			                "type": "string",
+			              },
+			            },
+			            "required": [
+			              "action",
+			              "text",
 			            ],
+			            "type": "object",
 			          },
 			          "language": {
 			            "description": "The user’s language tag.",
@@ -560,28 +558,27 @@ describe("instruction request", () => {
 			        "additionalProperties": false,
 			        "properties": {
 			          "goal": {
-			            "description": "The session’s overall goal. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
-			            "oneOf": [
-			              {
-			                "additionalProperties": false,
-			                "properties": {
-			                  "action": {
-			                    "const": "set",
-			                    "description": "The session’s wanted overall outcome; never a task, file, package or first step.",
-			                  },
-			                  "text": {
-			                    "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
-			                    "minLength": 1,
-			                    "type": "string",
-			                  },
-			                },
-			                "required": [
-			                  "action",
-			                  "text",
+			            "additionalProperties": false,
+			            "description": "The session’s overall goal. When a ticket number or issue ID is known from the conversation, start the goal text with it followed by the goal, for example ABC-123 Add dark mode; never invent an ID. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
+			            "properties": {
+			              "action": {
+			                "description": "The session’s wanted overall outcome; never a task, file, package or first step.",
+			                "enum": [
+			                  "set",
 			                ],
-			                "type": "object",
+			                "type": "string",
 			              },
+			              "text": {
+			                "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
+			                "minLength": 1,
+			                "type": "string",
+			              },
+			            },
+			            "required": [
+			              "action",
+			              "text",
 			            ],
+			            "type": "object",
 			          },
 			          "language": {
 			            "description": "The user’s language tag.",
@@ -685,14 +682,17 @@ describe("instruction request", () => {
 			        "additionalProperties": false,
 			        "properties": {
 			          "goal": {
-			            "description": "The session’s overall goal. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
+			            "description": "The session’s overall goal. When a ticket number or issue ID is known from the conversation, start the goal text with it followed by the goal, for example ABC-123 Add dark mode; never invent an ID. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
 			            "oneOf": [
 			              {
 			                "additionalProperties": false,
 			                "properties": {
 			                  "action": {
-			                    "const": "rename",
 			                    "description": "Reword the current goal only when the user’s messages show that its current wording materially misstates or misses the overall objective. If the label remains accurate or the evidence is uncertain, keep it.",
+			                    "enum": [
+			                      "rename",
+			                    ],
+			                    "type": "string",
 			                  },
 			                  "text": {
 			                    "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
@@ -710,8 +710,11 @@ describe("instruction request", () => {
 			                "additionalProperties": false,
 			                "properties": {
 			                  "action": {
-			                    "const": "replace",
 			                    "description": "Replace the current goal only when several substantive user turns show that a substantial, unrelated objective has become the session’s main focus. A one-turn detour, a brief approval, or a status check does not establish that shift. If the shift is uncertain, keep the current goal.",
+			                    "enum": [
+			                      "replace",
+			                    ],
+			                    "type": "string",
 			                  },
 			                  "text": {
 			                    "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
@@ -852,14 +855,17 @@ describe("instruction request", () => {
 			        "additionalProperties": false,
 			        "properties": {
 			          "goal": {
-			            "description": "The session’s overall goal. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
+			            "description": "The session’s overall goal. When a ticket number or issue ID is known from the conversation, start the goal text with it followed by the goal, for example ABC-123 Add dark mode; never invent an ID. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
 			            "oneOf": [
 			              {
 			                "additionalProperties": false,
 			                "properties": {
 			                  "action": {
-			                    "const": "rename",
 			                    "description": "Reword the current goal only when the user’s messages show that its current wording materially misstates or misses the overall objective. If the label remains accurate or the evidence is uncertain, keep it.",
+			                    "enum": [
+			                      "rename",
+			                    ],
+			                    "type": "string",
 			                  },
 			                  "text": {
 			                    "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
@@ -877,8 +883,11 @@ describe("instruction request", () => {
 			                "additionalProperties": false,
 			                "properties": {
 			                  "action": {
-			                    "const": "replace",
 			                    "description": "Replace the current goal only when several substantive user turns show that a substantial, unrelated objective has become the session’s main focus. A one-turn detour, a brief approval, or a status check does not establish that shift. If the shift is uncertain, keep the current goal.",
+			                    "enum": [
+			                      "replace",
+			                    ],
+			                    "type": "string",
 			                  },
 			                  "text": {
 			                    "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
@@ -896,7 +905,10 @@ describe("instruction request", () => {
 			                "additionalProperties": false,
 			                "properties": {
 			                  "action": {
-			                    "const": "resume",
+			                    "enum": [
+			                      "resume",
+			                    ],
+			                    "type": "string",
 			                  },
 			                  "goal": {
 			                    "description": "An earlier goal the session returns to.",
@@ -1034,14 +1046,17 @@ describe("instruction request", () => {
 			        "additionalProperties": false,
 			        "properties": {
 			          "goal": {
-			            "description": "The session’s overall goal. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
+			            "description": "The session’s overall goal. When a ticket number or issue ID is known from the conversation, start the goal text with it followed by the goal, for example ABC-123 Add dark mode; never invent an ID. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
 			            "oneOf": [
 			              {
 			                "additionalProperties": false,
 			                "properties": {
 			                  "action": {
-			                    "const": "rename",
 			                    "description": "Reword the current goal only when the user’s messages show that its current wording materially misstates or misses the overall objective. If the label remains accurate or the evidence is uncertain, keep it.",
+			                    "enum": [
+			                      "rename",
+			                    ],
+			                    "type": "string",
 			                  },
 			                  "text": {
 			                    "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
@@ -1059,8 +1074,11 @@ describe("instruction request", () => {
 			                "additionalProperties": false,
 			                "properties": {
 			                  "action": {
-			                    "const": "replace",
 			                    "description": "Replace the current goal only when several substantive user turns show that a substantial, unrelated objective has become the session’s main focus. A one-turn detour, a brief approval, or a status check does not establish that shift. If the shift is uncertain, keep the current goal.",
+			                    "enum": [
+			                      "replace",
+			                    ],
+			                    "type": "string",
 			                  },
 			                  "text": {
 			                    "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
@@ -1078,7 +1096,10 @@ describe("instruction request", () => {
 			                "additionalProperties": false,
 			                "properties": {
 			                  "action": {
-			                    "const": "resume",
+			                    "enum": [
+			                      "resume",
+			                    ],
+			                    "type": "string",
 			                  },
 			                  "goal": {
 			                    "description": "An earlier goal the session returns to.",
@@ -1189,28 +1210,27 @@ describe("instruction request", () => {
 			        "additionalProperties": false,
 			        "properties": {
 			          "goal": {
-			            "description": "The session’s overall goal. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
-			            "oneOf": [
-			              {
-			                "additionalProperties": false,
-			                "properties": {
-			                  "action": {
-			                    "const": "set",
-			                    "description": "The session’s wanted overall outcome; never a task, file, package or first step.",
-			                  },
-			                  "text": {
-			                    "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
-			                    "minLength": 1,
-			                    "type": "string",
-			                  },
-			                },
-			                "required": [
-			                  "action",
-			                  "text",
+			            "additionalProperties": false,
+			            "description": "The session’s overall goal. When a ticket number or issue ID is known from the conversation, start the goal text with it followed by the goal, for example ABC-123 Add dark mode; never invent an ID. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
+			            "properties": {
+			              "action": {
+			                "description": "The session’s wanted overall outcome; never a task, file, package or first step.",
+			                "enum": [
+			                  "set",
 			                ],
-			                "type": "object",
+			                "type": "string",
 			              },
+			              "text": {
+			                "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
+			                "minLength": 1,
+			                "type": "string",
+			              },
+			            },
+			            "required": [
+			              "action",
+			              "text",
 			            ],
+			            "type": "object",
 			          },
 			          "questions": {
 			            "description": "Record at most one goal refinement from the user’s messages in the target turn. Include a new direction, requirement, constraint, or edge case that changes what would count as a satisfactory result. Include a genuine user question when its answer could settle what the work should achieve, cover, or deliver. If the user asked the agent a question, write the question itself in direct interrogative form and end it with a question mark. Preserve what the user asked, including any condition or exception that changes the meaning. If the user gave a direction, write the direction as a concise statement. Keep suggestions tentative. Make the line clear under the current goal alone. Omit status, approvals, agent coordination, routine execution or implementation questions, requests to repeat or explain, and details that merely restate what was already agreed. If an answer to the agent adds a new requirement, record that requirement alone. Record technical details only when they define a required property of the result, such as a compatibility constraint. If several qualifying details describe the same change to the result, summarize that change in one concrete line. If they affect different decisions or would blur what the user asked, proposed, or decided, keep the one with the greatest effect on the result. If the current goal row already captures it, or if you are unsure a returning reader would need it, omit it.",
@@ -1311,14 +1331,17 @@ describe("instruction request", () => {
 			        "additionalProperties": false,
 			        "properties": {
 			          "goal": {
-			            "description": "The session’s overall goal. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
+			            "description": "The session’s overall goal. When a ticket number or issue ID is known from the conversation, start the goal text with it followed by the goal, for example ABC-123 Add dark mode; never invent an ID. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
 			            "oneOf": [
 			              {
 			                "additionalProperties": false,
 			                "properties": {
 			                  "action": {
-			                    "const": "rename",
 			                    "description": "Reword the current goal only when the user’s messages show that its current wording materially misstates or misses the overall objective. If the label remains accurate or the evidence is uncertain, keep it.",
+			                    "enum": [
+			                      "rename",
+			                    ],
+			                    "type": "string",
 			                  },
 			                  "text": {
 			                    "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
@@ -1336,8 +1359,11 @@ describe("instruction request", () => {
 			                "additionalProperties": false,
 			                "properties": {
 			                  "action": {
-			                    "const": "replace",
 			                    "description": "Replace the current goal only when several substantive user turns show that a substantial, unrelated objective has become the session’s main focus. A one-turn detour, a brief approval, or a status check does not establish that shift. If the shift is uncertain, keep the current goal.",
+			                    "enum": [
+			                      "replace",
+			                    ],
+			                    "type": "string",
 			                  },
 			                  "text": {
 			                    "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
@@ -1459,14 +1485,17 @@ describe("instruction request", () => {
 			        "additionalProperties": false,
 			        "properties": {
 			          "goal": {
-			            "description": "The session’s overall goal. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
+			            "description": "The session’s overall goal. When a ticket number or issue ID is known from the conversation, start the goal text with it followed by the goal, for example ABC-123 Add dark mode; never invent an ID. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.",
 			            "oneOf": [
 			              {
 			                "additionalProperties": false,
 			                "properties": {
 			                  "action": {
-			                    "const": "rename",
 			                    "description": "Reword the current goal only when the user’s messages show that its current wording materially misstates or misses the overall objective. If the label remains accurate or the evidence is uncertain, keep it.",
+			                    "enum": [
+			                      "rename",
+			                    ],
+			                    "type": "string",
 			                  },
 			                  "text": {
 			                    "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
@@ -1484,8 +1513,11 @@ describe("instruction request", () => {
 			                "additionalProperties": false,
 			                "properties": {
 			                  "action": {
-			                    "const": "replace",
 			                    "description": "Replace the current goal only when several substantive user turns show that a substantial, unrelated objective has become the session’s main focus. A one-turn detour, a brief approval, or a status check does not establish that shift. If the shift is uncertain, keep the current goal.",
+			                    "enum": [
+			                      "replace",
+			                    ],
+			                    "type": "string",
 			                  },
 			                  "text": {
 			                    "description": "The goal text, in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.",
@@ -2078,7 +2110,7 @@ describe("prompt text", () => {
 			Resolve an open problem only when the supplied evidence shows it was resolved. A promised fix, a later turn by itself, and silence are not evidence of resolution.
 			The user has just spoken. Record the request.
 			- task: Summarize the user’s main intent in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.
-			- goal: The session’s overall goal. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.
+			- goal: The session’s overall goal. When a ticket number or issue ID is known from the conversation, start the goal text with it followed by the goal, for example ABC-123 Add dark mode; never invent an ID. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.
 			- goal actions: Reword the current goal only when the user’s messages show that its current wording materially misstates or misses the overall objective. If the label remains accurate or the evidence is uncertain, keep it. Replace the current goal only when several substantive user turns show that a substantial, unrelated objective has become the session’s main focus. A one-turn detour, a brief approval, or a status check does not establish that shift. If the shift is uncertain, keep the current goal. Use resume when the user clearly returns to an earlier goal.
 			- questions: Record at most one goal refinement from the user’s messages in the target turn. Include a new direction, requirement, constraint, or edge case that changes what would count as a satisfactory result. Include a genuine user question when its answer could settle what the work should achieve, cover, or deliver. If the user asked the agent a question, write the question itself in direct interrogative form and end it with a question mark. Preserve what the user asked, including any condition or exception that changes the meaning. If the user gave a direction, write the direction as a concise statement. Keep suggestions tentative. Make the line clear under the current goal alone. Omit status, approvals, agent coordination, routine execution or implementation questions, requests to repeat or explain, and details that merely restate what was already agreed. If an answer to the agent adds a new requirement, record that requirement alone. Record technical details only when they define a required property of the result, such as a compatibility constraint. If several qualifying details describe the same change to the result, summarize that change in one concrete line. If they affect different decisions or would blur what the user asked, proposed, or decided, keep the one with the greatest effect on the result. If the current goal row already captures it, or if you are unsure a returning reader would need it, omit it."
 		`);

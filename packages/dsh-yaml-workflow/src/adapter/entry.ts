@@ -10,7 +10,14 @@ import type { WorkflowEffectContext } from "../effects.ts";
 import { interpolateTemplate, parseListOutput } from "../parser.ts";
 import { DriverRegistry } from "../runner/driver.ts";
 import { outcomeToEvents } from "../runner/outcome.ts";
-import { RUN_RECORD_NAME, readRunDefinition } from "../runner/records.ts";
+import {
+	parseRunRecord,
+	type QueueRecord,
+	type QueueState,
+	RUN_RECORD_NAME,
+	readQueueRecords,
+	readRunDefinition,
+} from "../runner/records.ts";
 import { type RunResult, resultFor, runSteps } from "../runner/run.ts";
 import { WORKFLOW_SKILL_NAME } from "../skill.ts";
 import {
@@ -127,6 +134,58 @@ export function newRunRefusal(
 	return undefined;
 }
 
+function activeRunRefusal(
+	request: NewRunRequest,
+	effects: WorkflowEffectContext,
+): Extract<CommandResult, { kind: "error" }> | undefined {
+	const active = currentRunState(effects);
+	if (
+		active !== undefined &&
+		(active.status === "running" || active.status === "paused")
+	) {
+		return {
+			kind: "error",
+			text: `Cannot start workflow: '${request.doc.name ?? request.invocation.targetPath}' is already ${active.status}`,
+		};
+	}
+	return undefined;
+}
+
+async function beginNewRun(
+	request: NewRunRequest,
+	effects: WorkflowEffectContext,
+	signal: AbortSignal | undefined,
+	onStarted: (() => void) | undefined,
+): Promise<CommandResult> {
+	const rawTitle = request.doc.title ?? request.doc.name;
+	if (rawTitle && !effects.hasTitle()) {
+		const title = interpolateTemplate(
+			rawTitle,
+			request.invocation.resolvedArgs,
+		);
+		if (title.trim().length > 0) effects.setTitle(title);
+	}
+	const { runId } = request.invocation;
+	const owner = effects.sessionId;
+	recordDefinition(effects, {
+		runId,
+		owner,
+		workflow: request.doc,
+		invocation: request.invocation,
+	});
+	writeRunRecord(effects, {
+		kind: "event",
+		event: {
+			type: "init",
+			runId,
+			owner,
+			stepCount: request.doc.steps.length,
+		},
+	});
+	onStarted?.();
+	return await drive(effects, request, signal, "execution");
+}
+
 /**
  * Purpose: Start a new run for an already validated workflow.
  * Contract: refuses while a run is running or paused in the session or a driver is live. Outputs: the run's result.
@@ -143,43 +202,11 @@ export async function startNewRun(
 			text: "A workflow is already executing in this session",
 		};
 	try {
-		const active = currentRunState(effects);
-		if (
-			active !== undefined &&
-			(active.status === "running" || active.status === "paused")
-		)
-			return {
-				kind: "error",
-				text: `Cannot start workflow: '${request.doc.name ?? request.invocation.targetPath}' is already ${active.status}`,
-			};
+		const refusal = activeRunRefusal(request, effects);
+		if (refusal !== undefined) return refusal;
 		// edge case: wait for the agent before logging anything, so a failed wait leaves no run behind.
 		await effects.whenIdle();
-		const rawTitle = request.doc.title ?? request.doc.name;
-		if (rawTitle && !effects.hasTitle()) {
-			const title = interpolateTemplate(
-				rawTitle,
-				request.invocation.resolvedArgs,
-			);
-			if (title.trim().length > 0) effects.setTitle(title);
-		}
-		const { runId } = request.invocation;
-		const owner = effects.sessionId;
-		recordDefinition(effects, {
-			runId,
-			owner,
-			workflow: request.doc,
-			invocation: request.invocation,
-		});
-		writeRunRecord(effects, {
-			kind: "event",
-			event: {
-				type: "init",
-				runId,
-				owner,
-				stepCount: request.doc.steps.length,
-			},
-		});
-		return await drive(effects, request, signal, "execution");
+		return await beginNewRun(request, effects, signal, undefined);
 	} catch (err: unknown) {
 		return {
 			kind: "error",
@@ -188,6 +215,210 @@ export async function startNewRun(
 	} finally {
 		release();
 	}
+}
+
+function writeQueueUpdate(
+	effects: WorkflowEffectContext,
+	queue: QueueRecord,
+	state: Exclude<QueueState, "queued">,
+	error?: string,
+): void {
+	writeRunRecord(effects, {
+		kind: "queue",
+		queue: {
+			queueId: queue.queueId,
+			runId: queue.runId,
+			owner: queue.owner,
+			state,
+			rawInput: queue.rawInput,
+			...(error === undefined ? {} : { error }),
+		},
+	});
+}
+
+function failQueuedStart(
+	effects: WorkflowEffectContext,
+	queue: QueueRecord,
+	text: string,
+): CommandResult {
+	markQueuedRunFailed(effects, queue, text);
+	return { kind: "error", text };
+}
+
+/** Purpose: Record that a queued `/wf` failed to start, keeping the error visible on the queue card. */
+export function markQueuedRunFailed(
+	effects: WorkflowEffectContext,
+	queue: QueueRecord,
+	error: string,
+): void {
+	writeQueueUpdate(effects, queue, "failed", error);
+}
+
+/**
+ * Purpose: Record a `/wf` accepted while the agent is busy and return its presentation record.
+ * Contract: `queueId` and `runId` equal the command id so the queue card correlates with the eventual definition.
+ */
+export function queueNewRun(
+	effects: WorkflowEffectContext,
+	queueId: string,
+	runId: string,
+	rawInput: string,
+): QueueRecord {
+	const queue: QueueRecord = {
+		queueId,
+		runId,
+		owner: effects.sessionId,
+		state: "queued",
+		rawInput,
+	};
+	writeRunRecord(effects, { kind: "queue", queue });
+	return queue;
+}
+
+/**
+ * Purpose: Find a queued `/wf` that has not started, from the session log.
+ * Contract: Inputs: session log entries and session owner id. Outputs: the latest queued record whose run has no
+ * definition in the log, or undefined. A record superseded by a `cancelled`/`failed` update or by its run `def` is ignored.
+ */
+export function pendingQueuedRun(
+	log: readonly { readonly type: string; readonly data?: unknown }[],
+	owner: string,
+): QueueRecord | undefined {
+	const latest = new Map<string, QueueRecord>();
+	for (const queue of readQueueRecords(log)) {
+		if (queue.owner === owner) latest.set(queue.queueId, queue);
+	}
+	for (const queue of latest.values()) {
+		if (
+			queue.state === "queued" &&
+			readRunDefinition(log, queue.owner, queue.runId) === undefined
+		)
+			return queue;
+	}
+	return undefined;
+}
+
+/** Purpose: Cancel a queued `/wf` before it starts, recording the visible cancelled state. */
+export function cancelQueuedRun(
+	effects: WorkflowEffectContext,
+	queue: QueueRecord,
+): CommandResult {
+	writeQueueUpdate(effects, queue, "cancelled");
+	return { kind: "success", text: "Queued workflow cancelled" };
+}
+
+function waitForIdle(
+	effects: WorkflowEffectContext,
+	signal: AbortSignal,
+): Promise<void> {
+	if (signal.aborted) return Promise.resolve();
+	return new Promise<void>((resolve, reject) => {
+		const onAbort = (): void => {
+			signal.removeEventListener("abort", onAbort);
+			resolve();
+		};
+		signal.addEventListener("abort", onAbort, { once: true });
+		effects.whenIdle().then(
+			() => {
+				signal.removeEventListener("abort", onAbort);
+				resolve();
+			},
+			(err: unknown) => {
+				signal.removeEventListener("abort", onAbort);
+				reject(err);
+			},
+		);
+	});
+}
+
+/**
+ * Purpose: Start an accepted queued workflow once the agent is idle, unless Stop or `/wf-abort` cancels it first.
+ * Contract: holds the driver claim; a Stop or `/wf-abort` abort of `controller` before the run definition is logged
+ * records the queue as `cancelled` instead of starting the run. Pre-start failures record the queue as `failed`.
+ * Calls `onStarted` once the definition and `init` are logged, before the first step executes.
+ */
+export async function startQueuedNewRun(
+	request: NewRunRequest,
+	effects: WorkflowEffectContext,
+	queue: QueueRecord,
+	controller: AbortController,
+	onStarted: () => void,
+): Promise<CommandResult> {
+	const release = drivers.claim(effects.sessionId);
+	if (release === undefined)
+		return failQueuedStart(
+			effects,
+			queue,
+			"A workflow is already executing in this session",
+		);
+	let started = false;
+	try {
+		const refusal = activeRunRefusal(request, effects);
+		if (refusal !== undefined)
+			return failQueuedStart(effects, queue, refusal.text);
+		const cleanupAbort = effects.watchAbort(controller);
+		try {
+			await waitForIdle(effects, controller.signal);
+		} finally {
+			cleanupAbort();
+		}
+		if (controller.signal.aborted) {
+			writeQueueUpdate(effects, queue, "cancelled");
+			return {
+				kind: "success",
+				text: "Queued workflow was cancelled before it started",
+			};
+		}
+		return await beginNewRun(request, effects, undefined, () => {
+			started = true;
+			onStarted();
+		});
+	} catch (err: unknown) {
+		if (started)
+			return {
+				kind: "error",
+				text: `Workflow execution failed: ${message(err)}`,
+			};
+		return failQueuedStart(
+			effects,
+			queue,
+			`Workflow execution failed: ${message(err)}`,
+		);
+	} finally {
+		release();
+	}
+}
+
+/**
+ * Purpose: Mark queued workflows without a live pending start as failed after a restart.
+ * Contract: only the latest record per queue id owned by the session is considered; returns whether any record was updated.
+ */
+export function repairOrphanQueuedRuns(
+	effects: WorkflowEffectContext,
+	liveRunIds: ReadonlySet<string>,
+): boolean {
+	const log = effects.snapshotEvents();
+	const latest = new Map<string, QueueRecord>();
+	for (const queue of readQueueRecords(log)) {
+		if (queue.owner === effects.sessionId) latest.set(queue.queueId, queue);
+	}
+	let repaired = false;
+	for (const queue of latest.values()) {
+		if (
+			queue.state !== "queued" ||
+			liveRunIds.has(queue.runId) ||
+			readRunDefinition(log, queue.owner, queue.runId) !== undefined
+		)
+			continue;
+		writeQueueUpdate(
+			effects,
+			queue,
+			"failed",
+			"Workflow was not started before the harness restarted",
+		);
+		repaired = true;
+	}
+	return repaired;
 }
 
 const RESUME_CANCELLED: CommandResult = {
@@ -361,18 +592,11 @@ export function saveOutputOffered(
 	return state !== undefined && offerSaveOutput(state);
 }
 
-const WORKFLOW_COMMAND_NAMES: ReadonlySet<string> = new Set([
-	"wf",
-	"wf-validate",
-	"wf-resume",
-	"wf-abort",
-	"wf-list",
-]);
-
 /**
  * Purpose: Whether `wf_validate` is offered to the agent, i.e. a workflow has started or the skill was invoked.
- * Contract: Inputs: the session log in append order. Outputs: true once a workflow command, workflow record, or the
- * yaml-workflow skill call appears. Throws: None.
+ * Contract: Inputs: the session log in append order. Outputs: true once a non-queue `wf-run` record (a run's
+ * definition, event or display) or the yaml-workflow skill call appears. Queue records and workflow command
+ * invocations alone do not offer the tool. Throws: None.
  */
 export function workflowContextStarted(
 	log: readonly { readonly type: string; readonly data?: unknown }[],
@@ -389,12 +613,13 @@ export function workflowContextStarted(
 				return true;
 		}
 		if (entry.type === "command/run") {
-			const data = entry.data as { readonly name?: unknown } | undefined;
-			if (
-				typeof data?.name === "string" &&
-				(WORKFLOW_COMMAND_NAMES.has(data.name) || data.name === RUN_RECORD_NAME)
-			)
-				return true;
+			const data = entry.data as
+				| { readonly name?: unknown; readonly args?: unknown }
+				| undefined;
+			if (data?.name === RUN_RECORD_NAME && typeof data.args === "string") {
+				const record = parseRunRecord(data.args);
+				if (record !== undefined && record.kind !== "queue") return true;
+			}
 		}
 	}
 	return false;

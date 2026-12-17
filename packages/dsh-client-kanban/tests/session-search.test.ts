@@ -201,6 +201,20 @@ function roleButton(label: string) {
 	return entry[1] as ComponentProps<"button">;
 }
 
+function clickMode(label: string) {
+	const { onClick } = roleButton(label);
+	assert(onClick);
+	onClick({} as MouseEvent<HTMLButtonElement>);
+}
+
+/** Type a query and, as the user would, leave the default title filter for content search. */
+function searchMessages(value: string) {
+	changeQuery(value);
+	if (value.trim() === "" || !roleButton("Title")["aria-pressed"]) return;
+	clickMode("Messages");
+	render(props);
+}
+
 const roleFilterOffered = () =>
 	hooks.jsx.mock.calls.some(
 		([type, value]) =>
@@ -358,8 +372,40 @@ test.each(["ungrouped", "no-workspace", "workspace"])(
 	},
 );
 
-test("skips blank queries and debounces content searches without matching titles", async () => {
-	changeQuery("   ");
+test("filters the board by title without a content search", async () => {
+	const named = { ...session, title: "Fix Login bug" };
+	vi.mocked(useKanban).mockReturnValue({
+		...deriveKanbanBoard(list, [], new Map(), 1000),
+		partition: () => ({ todo: [], active: [], review: [named], done: [] }),
+	});
+	render(props);
+
+	changeQuery("  logi ");
+	expect(roleButton("Title")["aria-pressed"]).toBe(true);
+	expect(visibleIds()).toEqual([id]);
+
+	changeQuery("logout");
+	expect(visibleIds()).toEqual([]);
+	expect(statusText()).toBe(
+		"No matching titles. Select Messages to search their contents.",
+	);
+	await vi.advanceTimersByTimeAsync(300);
+	expect(search).not.toHaveBeenCalled();
+});
+
+test("returns to the title filter without a further content search", async () => {
+	search.mockResolvedValue({ ok: true, value: { items: [], hasMore: false } });
+	searchMessages("message");
+	await vi.advanceTimersByTimeAsync(250);
+	clickMode("Title");
+	render(props);
+	changeQuery("messages");
+	await vi.advanceTimersByTimeAsync(300);
+	expect(search).toHaveBeenCalledTimes(1);
+});
+
+test("skips blank queries and debounces content searches without matching titles in message mode", async () => {
+	searchMessages("   ");
 	await vi.advanceTimersByTimeAsync(300);
 	expect(search).not.toHaveBeenCalled();
 	expect(visibleIds()).toEqual([id]);
@@ -371,7 +417,7 @@ test("skips blank queries and debounces content searches without matching titles
 			hasMore: false,
 		},
 	});
-	changeQuery("  message content  ");
+	searchMessages("  message content  ");
 	expect(visibleIds()).toEqual([]);
 	expect(capturedSearchResultsProps().searching).toBe(true);
 	await vi.advanceTimersByTimeAsync(249);
@@ -392,11 +438,11 @@ test("aborts superseded searches and ignores their late responses", async () => 
 			Awaited<ReturnType<KanbanSearchApi["searchSessions"]>>
 		>();
 	search.mockReturnValueOnce(late.promise);
-	changeQuery("old query");
+	searchMessages("old query");
 	await vi.advanceTimersByTimeAsync(250);
 	const [, signal] = search.mock.calls[0];
 	search.mockResolvedValue({ ok: true, value: { items: [], hasMore: false } });
-	changeQuery("new query");
+	searchMessages("new query");
 	expect(signal.aborted).toBe(true);
 	await vi.advanceTimersByTimeAsync(250);
 	late.resolve({
@@ -409,16 +455,16 @@ test("aborts superseded searches and ignores their late responses", async () => 
 	expect(statusText()).toBe("No matching sessions in this workspace.");
 });
 
-test("offers the role filter only while searching and sends the chosen role", async () => {
+test("offers the mode control only with a query and sends the chosen role", async () => {
 	expect(roleFilterOffered()).toBe(false);
 
 	search.mockResolvedValue({
 		ok: true,
 		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
 	});
-	changeQuery("message");
+	searchMessages("message");
 	expect(roleFilterOffered()).toBe(true);
-	expect(roleButton("All")["aria-pressed"]).toBe(true);
+	expect(roleButton("Messages")["aria-pressed"]).toBe(true);
 	expect(roleButton("User")["aria-pressed"]).toBe(false);
 
 	const user = roleButton("User");
@@ -454,7 +500,7 @@ test("does not reuse the previous role's result in the commit after a role click
 		ok: true,
 		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
 	});
-	changeQuery("message");
+	searchMessages("message");
 	await vi.advanceTimersByTimeAsync(250);
 	render(props);
 	expect(visibleIds()).toEqual([id]);
@@ -486,7 +532,7 @@ test("drops a pending Show more page when the role changes", async () => {
 		>();
 	searchEventsMock.mockReturnValue(pending.promise);
 
-	changeQuery("message");
+	searchMessages("message");
 	await vi.advanceTimersByTimeAsync(250);
 	render(props);
 	await vi.advanceTimersByTimeAsync(150);
@@ -527,9 +573,9 @@ test("clearing restores the board and cancels the debounce or in-flight request"
 				Awaited<ReturnType<KanbanSearchApi["searchSessions"]>>
 			>();
 		search.mockReturnValue(pending.promise);
-		changeQuery("message");
+		searchMessages("message");
 		await vi.advanceTimersByTimeAsync(delay);
-		changeQuery("");
+		searchMessages("");
 		expect(visibleIds()).toEqual([id]);
 		pending.resolve({ ok: true, value: { items: [], hasMore: false } });
 		await vi.advanceTimersByTimeAsync(300);
@@ -550,7 +596,7 @@ test("reports search failure without falling back to title matching", async () =
 			isDSHRemoteError: true as const,
 		}),
 	});
-	changeQuery("Unrelated title");
+	searchMessages("Unrelated title");
 	await vi.advanceTimersByTimeAsync(250);
 	render(props);
 	expect(visibleIds()).toEqual([]);
@@ -559,7 +605,7 @@ test("reports search failure without falling back to title matching", async () =
 
 test("warns when the host truncates results within the selected workspace", async () => {
 	search.mockResolvedValue({ ok: true, value: { items: [], hasMore: true } });
-	changeQuery("common phrase");
+	searchMessages("common phrase");
 	await vi.advanceTimersByTimeAsync(250);
 	render(props);
 	expect(statusText()).toBe(
@@ -572,7 +618,7 @@ test("membership changes invalidate old results and send only the new board IDs"
 		ok: true,
 		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
 	});
-	changeQuery("message");
+	searchMessages("message");
 	await vi.advanceTimersByTimeAsync(250);
 	render(props);
 	expect(visibleIds()).toEqual([id]);
@@ -609,7 +655,7 @@ test("previews the focused result only after focus settles", async () => {
 		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
 	});
 	renderPreview.mockClear();
-	changeQuery("message");
+	searchMessages("message");
 	await vi.advanceTimersByTimeAsync(250);
 	render(props);
 	expect(renderPreview).not.toHaveBeenCalled();
@@ -623,7 +669,7 @@ test("unrelated snapshots cannot restart the debounce or clear settled hits", as
 		ok: true,
 		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
 	});
-	changeQuery("message");
+	searchMessages("message");
 	for (let update = 0; update < 10; update++) {
 		await vi.advanceTimersByTimeAsync(100);
 		vi.mocked(useKanban).mockReturnValue(
@@ -643,7 +689,7 @@ test("unrelated snapshots preserve an in-flight request", async () => {
 			Awaited<ReturnType<KanbanSearchApi["searchSessions"]>>
 		>();
 	search.mockReturnValue(pending.promise);
-	changeQuery("message");
+	searchMessages("message");
 	await vi.advanceTimersByTimeAsync(250);
 	const [, signal] = search.mock.calls[0];
 	vi.mocked(useKanban).mockReturnValue(
@@ -686,7 +732,7 @@ test("reordering and changing lanes preserve requests with identical membership"
 			hasMore: false,
 		},
 	});
-	changeQuery("message");
+	searchMessages("message");
 	await vi.advanceTimersByTimeAsync(250);
 	render(props);
 	expect(visibleIds()).toEqual([id, otherId]);
@@ -710,7 +756,7 @@ test("workspace identity changes cancel search even when membership is unchanged
 		ok: true,
 		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
 	});
-	changeQuery("message");
+	searchMessages("message");
 	await vi.advanceTimersByTimeAsync(250);
 	render(props);
 	expect(visibleIds()).toEqual([id]);
@@ -760,7 +806,7 @@ test("orders search results newest-first regardless of host ranking", async () =
 			hasMore: false,
 		},
 	});
-	changeQuery("match");
+	searchMessages("match");
 	await vi.advanceTimersByTimeAsync(250);
 	render(props);
 	expect(visibleIds()).toEqual([newerId, olderId]);
@@ -794,7 +840,7 @@ test("a match click pins its session against a later re-sort", async () => {
 			hasMore: false,
 		},
 	});
-	changeQuery("match");
+	searchMessages("match");
 	await vi.advanceTimersByTimeAsync(250);
 	render(props);
 	capturedSearchResultsProps().onJump(7);
@@ -829,7 +875,7 @@ test("fetches per-session matches after focus settles and paginates with onLoadM
 			},
 		});
 
-	changeQuery("match");
+	searchMessages("match");
 	await vi.advanceTimersByTimeAsync(250);
 	render(props);
 	expect(searchEventsMock).not.toHaveBeenCalled();
@@ -874,7 +920,7 @@ test("aborts in-flight per-session match search when query changes", async () =>
 	});
 	searchEventsMock.mockReturnValueOnce(pending.promise);
 
-	changeQuery("first");
+	searchMessages("first");
 	await vi.advanceTimersByTimeAsync(250);
 	render(props);
 	await vi.advanceTimersByTimeAsync(150);
@@ -887,7 +933,7 @@ test("aborts in-flight per-session match search when query changes", async () =>
 		ok: true,
 		value: { items: [{ sessionId: id, snippet: "second" }], hasMore: false },
 	});
-	changeQuery("second");
+	searchMessages("second");
 	render(props);
 	expect(firstSignal.aborted).toBe(true);
 	expect(capturedSearchResultsProps().matches).toBeUndefined();
@@ -905,15 +951,22 @@ test("aborts in-flight per-session match search when query changes", async () =>
 	expect(capturedSearchResultsProps().matches?.loading).toBe(true);
 });
 
-test("hides search input and renders board when searchSessions is unavailable", () => {
-	render({
+test("filters by title only when searchSessions is unavailable", () => {
+	const offline = {
 		...props,
 		searchSessions: undefined,
 		searchSessionEvents: undefined,
-	});
+	};
+	render(offline);
 	const input = hooks.jsx.mock.calls.find(([type]) => type === "input");
-	expect(input).toBeUndefined();
-	expect(visibleIds()).toEqual([id]);
+	assert(input);
+	const { onChange } = input[1] as ComponentProps<"input">;
+	assert(onChange);
+	onChange({ target: { value: "zzz" } } as ChangeEvent<HTMLInputElement>);
+	render(offline);
+	expect(roleFilterOffered()).toBe(false);
+	expect(visibleIds()).toEqual([]);
+	expect(statusText()).toBe("No matching titles.");
 });
 
 test("uses searchStore when provided instead of direct search callbacks", async () => {
@@ -945,6 +998,8 @@ test("uses searchStore when provided instead of direct search callbacks", async 
 		target: { value: "from store" },
 	} as ChangeEvent<HTMLInputElement>);
 	render(storeProps);
+	clickMode("Messages");
+	render(storeProps);
 	await vi.advanceTimersByTimeAsync(250);
 	expect(search).toHaveBeenCalledWith(
 		{ query: "from store", sessionIds: [id] },
@@ -965,6 +1020,8 @@ test("flags only searches before the first success as the first one", async () =
 		assert(onChange);
 		onChange({ target: { value } } as ChangeEvent<HTMLInputElement>);
 		render(injected);
+		clickMode("Messages");
+		render(injected);
 	};
 	render(injected);
 	type("first");
@@ -976,7 +1033,11 @@ test("flags only searches before the first success as the first one", async () =
 });
 
 test("restores the remembered query and its focused session after a remount", async () => {
-	props.searchViewStore.set({ query: "from store", focusedId: id });
+	props.searchViewStore.set({
+		query: "from store",
+		focusedId: id,
+		mode: "messages",
+	});
 	search.mockResolvedValue({
 		ok: true,
 		value: {
@@ -998,6 +1059,7 @@ test("restores the remembered query and its focused session after a remount", as
 	expect(props.searchViewStore.getSnapshot()).toEqual({
 		query: "from store",
 		focusedId: id,
+		mode: "messages",
 	});
 });
 
@@ -1010,29 +1072,33 @@ test("remembers the implicitly focused first hit without an explicit focus event
 		},
 	});
 
-	changeQuery("from store");
+	searchMessages("from store");
 	await vi.advanceTimersByTimeAsync(250);
 	render(props);
 
 	expect(props.searchViewStore.getSnapshot()).toEqual({
 		query: "from store",
 		focusedId: id,
+		mode: "messages",
 	});
 });
 
 test("mirrors the input into the remembered search and empties it on clear", () => {
 	props.searchViewStore.setResultsScrollTop(140);
-	changeQuery("overflow");
-	expect(props.searchViewStore.getSnapshot()).toEqual({ query: "overflow" });
+	searchMessages("overflow");
+	expect(props.searchViewStore.getSnapshot()).toEqual({
+		query: "overflow",
+		mode: "messages",
+	});
 	expect(props.searchViewStore.getResultsScrollTop()).toBe(0);
 
 	props.searchViewStore.set({ query: "overflow", focusedId: id });
-	changeQuery("");
+	searchMessages("");
 	expect(props.searchViewStore.getSnapshot()).toEqual({ query: "" });
 });
 
 test("restores and reports the results list scroll offset", () => {
-	props.searchViewStore.set({ query: "from store" });
+	props.searchViewStore.set({ query: "from store", mode: "messages" });
 	props.searchViewStore.setResultsScrollTop(140);
 
 	remount();

@@ -21,7 +21,7 @@ describe("windowTimeline", () => {
 			row("q1", "countable"),
 			row("open", "open"),
 		];
-		const window = windowTimeline(flow, classify, false);
+		const window = windowTimeline(flow, classify);
 		// A past goal folds under Show earlier even when everything else fits.
 		expect(names(window.listed)).toEqual(["q1", "open"]);
 		expect(window.earlierAvailable).toBe(true);
@@ -32,14 +32,14 @@ describe("windowTimeline", () => {
 			row(`q${index + 1}`, "countable"),
 		);
 		const flow = [row("open", "open"), ...countable];
-		const window = windowTimeline(flow, classify, false);
+		const window = windowTimeline(flow, classify);
 		expect(names(window.listed)).toEqual(["open", "q3", "q4", "q5"]);
 		expect(window.earlierAvailable).toBe(true);
 	});
 
 	it("never lists resolved rows while collapsed, even with spare slots", () => {
 		const flow = [row("resolved", "resolved"), row("q1", "countable")];
-		const window = windowTimeline(flow, classify, false);
+		const window = windowTimeline(flow, classify);
 		expect(names(window.listed)).toEqual(["q1"]);
 		expect(window.earlierAvailable).toBe(true);
 	});
@@ -49,33 +49,21 @@ describe("windowTimeline", () => {
 			row(`q${index + 1}`, "countable"),
 		);
 		const flow = [row("resolved", "resolved"), ...countable];
-		const window = windowTimeline(flow, classify, false);
+		const window = windowTimeline(flow, classify);
 		expect(names(window.listed)).toEqual(["q1", "q2", "q3"]);
-		expect(window.earlierAvailable).toBe(true);
-	});
-
-	it("lists the whole flow in order when expanded", () => {
-		const flow = [
-			row("goal", "goal"),
-			row("resolved", "resolved"),
-			row("q1", "countable"),
-			row("open", "open"),
-		];
-		const window = windowTimeline(flow, classify, true);
-		expect(names(window.listed)).toEqual(["goal", "resolved", "q1", "open"]);
 		expect(window.earlierAvailable).toBe(true);
 	});
 
 	it("reports nothing to fold when every row is listed collapsed", () => {
 		const flow = [row("open", "open"), row("q1", "countable")];
-		const window = windowTimeline(flow, classify, false);
+		const window = windowTimeline(flow, classify);
 		expect(names(window.listed)).toEqual(["open", "q1"]);
 		expect(window.earlierAvailable).toBe(false);
 	});
 
 	it("reports a fold for a past goal alone", () => {
 		const flow = [row("old goal", "goal")];
-		const window = windowTimeline(flow, classify, false);
+		const window = windowTimeline(flow, classify);
 		expect(window.listed).toEqual([]);
 		expect(window.earlierAvailable).toBe(true);
 	});

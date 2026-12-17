@@ -89,7 +89,7 @@ These packages work without the Kanban workspace suite. Install any of them with
 | Plugin | Dependencies |
 | --- | --- |
 | [`@lukstei/dsh-client-kanban`](packages/dsh-client-kanban/README.md)<br>See only the sessions that need you: running ones and ones waiting for review | • **Optional:** `dsh-client-session-tabs` (the one-session main view + status dot)<br>• **Optional:** `dsh-client-favicon` (review ticks in tab ring)<br>• **Optional:** `dsh-client-notify` (review count in app badge) |
-| [`@lukstei/dsh-client-session-tabs`](packages/dsh-client-session-tabs/README.md)<br>One session at full width, with files, reviews and related sessions stacked on top | |
+| [`@lukstei/dsh-client-session-tabs`](packages/dsh-client-session-tabs/README.md)<br>One session in a left-aligned, capped-width workspace, with files, reviews and related sessions stacked on top or beside it | |
 | [`@lukstei/dsh-client-review-git`](packages/dsh-client-review-git/README.md)<br>Review a presented commit without leaving the session | • **Required:** `git` on host<br>• **Required to open a review:** `dsh-client-session-tabs` (review window) |
 | [`@lukstei/dsh-client-notify`](packages/dsh-client-notify/README.md)<br>Get desktop alerts and a chime when an agent stops or asks | • **Optional:** `dsh-client-kanban` (includes review count in badge) |
 | [`@lukstei/dsh-client-favicon`](packages/dsh-client-favicon/README.md)<br>Read agent status from a pinned tab | • **Optional:** `dsh-client-kanban` (orange review ticks) |

@@ -296,16 +296,22 @@ describe("TabOverlayContent conditional rendering", () => {
 	});
 
 	it("renders overlay slot inside TabOverlayConversationView", async () => {
-		const renderOverlaySlot = vi.fn((slotName: string) => {
-			if (slotName === "sessionTabs.overlay") {
-				return <div data-testid="split-overlay-node">Overlay Node</div>;
-			}
-			return null;
-		});
+		const renderOverlaySlot = vi.fn(
+			(slotName: string, _props?: { hostSessionId: SessionId }) => {
+				if (slotName === "sessionTabs.overlay") {
+					return <div data-testid="split-overlay-node">Overlay Node</div>;
+				}
+				return null;
+			},
+		);
 
 		const hostValue = {
 			sessionId: hostSessionId,
-			renderSlot: renderOverlaySlot as never,
+			placement: "stacked" as const,
+			SessionProvider: ({ children }: { children?: ReactNode }) => children,
+			renderOverlay: (hostId: SessionId) =>
+				renderOverlaySlot("sessionTabs.overlay", { hostSessionId: hostId }),
+			setRefocusOnClose: () => {},
 		};
 
 		await act(async () => {
@@ -335,12 +341,12 @@ describe("TabOverlayContent conditional rendering", () => {
 			}
 			return null;
 		});
-		const renderOverlaySlot = vi.fn(() => (
-			<div data-testid="overlay-window">Window</div>
-		));
 		const hostValue = {
 			sessionId: hostSessionId,
-			renderSlot: renderOverlaySlot as never,
+			placement: "stacked" as const,
+			SessionProvider: ({ children }: { children?: ReactNode }) => children,
+			renderOverlay: () => <div data-testid="overlay-window">Window</div>,
+			setRefocusOnClose: () => {},
 		};
 
 		await act(async () => {
@@ -365,6 +371,40 @@ describe("TabOverlayContent conditional rendering", () => {
 		expect(overlay?.closest("[hidden]")).toBeNull();
 	});
 
+	it("renders the normal host conversation in the side placement", async () => {
+		const renderSlot = vi.fn((slotName: string) => {
+			if (slotName === "conversation.session") {
+				return <div data-testid="session-body">Host Body</div>;
+			}
+			return null;
+		});
+		const renderOverlay = vi.fn(() => (
+			<div data-testid="overlay-window">Window</div>
+		));
+		const hostValue = {
+			sessionId: hostSessionId,
+			placement: "side" as const,
+			SessionProvider: ({ children }: { children?: ReactNode }) => children,
+			renderOverlay,
+			setRefocusOnClose: () => {},
+		};
+
+		await act(async () => {
+			root.render(
+				<TabOverlayHostContext.Provider value={hostValue}>
+					<TabOverlayConversationView renderSlot={renderSlot as never} />
+				</TabOverlayHostContext.Provider>,
+			);
+		});
+
+		expect(renderSlot).toHaveBeenCalledWith("conversation.session", {});
+		expect(
+			container.querySelector("[data-testid='session-body']"),
+		).not.toBeNull();
+		expect(container.querySelector(".dsh-tabs-overlay-view")).toBeNull();
+		expect(renderOverlay).not.toHaveBeenCalled();
+	});
+
 	it("renders conversation.content without overlay options when overlay is closed, and with overlay options when overlay is open", async () => {
 		const renderFactorySlot = vi.fn(() => null);
 		const renderSlot = vi.fn(() => null);
@@ -386,7 +426,20 @@ describe("TabOverlayContent conditional rendering", () => {
 
 		// 1. Overlay is closed: renderFactorySlot called with (slot, props), without 3rd argument (options)
 		await act(async () => {
-			root.render(<SessionPaneContent {...props} />);
+			root.render(
+				<TabOverlayHostContext.Provider
+					value={{
+						sessionId: hostSessionId,
+						placement: "stacked",
+						SessionProvider: ({ children }: { children?: ReactNode }) =>
+							children,
+						renderOverlay: () => null,
+						setRefocusOnClose: () => {},
+					}}
+				>
+					<SessionPaneContent {...props} />
+				</TabOverlayHostContext.Provider>,
+			);
 		});
 
 		expect(renderFactorySlot).toHaveBeenCalledWith(

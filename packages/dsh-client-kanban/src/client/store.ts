@@ -8,7 +8,10 @@ import type {
 	WorkspaceView,
 } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session-status/client";
-import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import {
+	SessionId as asSessionId,
+	type SessionId,
+} from "@deepseek-ai/dsh-session/types";
 import { workspaceTitleOf } from "@deepseek-ai/dsh-util-workspace-path";
 import {
 	classifySessionLane,
@@ -230,6 +233,19 @@ export function getKanbanSessionTitle(
 	return session.displayTitle;
 }
 
+/** Narrow a lane to the sessions whose card title contains `text`, ignoring case; empty text keeps all. */
+export function filterKanbanSessionsByTitle<
+	T extends Parameters<typeof getKanbanSessionTitle>[0],
+>(sessions: readonly T[], text: string): readonly T[] {
+	const needle = text.toLowerCase();
+	// edge case: substring, not the whole-word phrase match of content search, so a half-typed word already matches
+	return needle === ""
+		? sessions
+		: sessions.filter((session) =>
+				getKanbanSessionTitle(session).toLowerCase().includes(needle),
+			);
+}
+
 /** Order two sessions by newest turn start, then by ID so equal timestamps never swap rows. */
 function compareKanbanSessionOrder(
 	a: SessionSummary,
@@ -359,6 +375,69 @@ export function groupSessionsByWorkspace(
 	}
 
 	return groups;
+}
+
+/** The handoff parent projected onto the summary, or undefined when it has none. */
+export function handoffParentOf(
+	summary: SessionSummary,
+): SessionId | undefined {
+	// type-safe: projection values are a merge-extended map; handoffParent is the handoff package's key.
+	const values: Readonly<Record<string, unknown>> =
+		summary.projectionValues ?? {};
+	const parent = values.handoffParent;
+	return typeof parent === "string" ? asSessionId(parent) : undefined;
+}
+
+/**
+ * Purpose: Expand the Done lane's sessions into their complete handoff chains.
+ * Contract:
+ * - Inputs: The Done lane in display order and every listed session.
+ * - Outputs: One entry per chain that has a Done session, in the order of its first Done
+ *   session. Each holds every relative that is a session of its own, in any lane or off the board, newest
+ *   turn first. A session without relatives is a chain of one.
+ * - Throws / Errors: Never throws; cycles are tolerated.
+ */
+export function groupHandoffChains(
+	done: readonly SessionSummary[],
+	byId: SessionListState["byId"],
+): readonly (readonly SessionSummary[])[] {
+	const listed = Object.values(byId).filter((session) => session !== undefined);
+	const links = new Map<SessionId, SessionId>();
+	const rootOf = (id: SessionId): SessionId => {
+		let root = id;
+		for (let up = links.get(root); up !== undefined; up = links.get(root))
+			root = up;
+		return root;
+	};
+	for (const session of listed) {
+		const parent = handoffParentOf(session);
+		if (parent === undefined) continue;
+		// edge case: a deleted parent is still linked here, so its other children stay together
+		const from = rootOf(session.id);
+		const to = rootOf(parent);
+		if (from !== to) links.set(from, to);
+	}
+	// edge case: subagents, side conversations and rewinds copy the parent link but are not
+	// rows of their own; one already in Done stays
+	const members = new Map(
+		[...listed.filter((session) => session.origin === undefined), ...done].map(
+			(session) => [session.id, session],
+		),
+	);
+	const chains = new Map<SessionId, SessionSummary[]>();
+	for (const session of members.values()) {
+		const root = rootOf(session.id);
+		const chain = chains.get(root);
+		if (chain === undefined) chains.set(root, [session]);
+		else chain.push(session);
+	}
+	return done.flatMap((session) => {
+		const root = rootOf(session.id);
+		const chain = chains.get(root);
+		if (chain === undefined) return [];
+		chains.delete(root);
+		return [chain.sort(compareKanbanSessionOrder)];
+	});
 }
 
 export interface KanbanBoard {

@@ -3,11 +3,14 @@ import type { WorkspaceId } from "@deepseek-ai/dsh-api-workspace-controller/clie
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { KanbanSearchRole } from "../search.ts";
 
+/** What the query searches besides titles; `messages` is both roles. Unset filters the board by title. */
+export type KanbanSearchMode = "messages" | KanbanSearchRole;
+
 export interface KanbanSearchView {
 	readonly query: string;
 	readonly focusedId?: SessionId;
 	readonly workspaceId?: WorkspaceId | "ungrouped";
-	readonly role?: KanbanSearchRole;
+	readonly mode?: KanbanSearchMode;
 }
 
 const EMPTY_SEARCH_VIEW: KanbanSearchView = { query: "" };
@@ -27,21 +30,21 @@ export class KanbanSearchViewStore {
 
 	set = (next: KanbanSearchView): void => {
 		const query = next.query.trim();
-		// edge case: a cleared search must not resurrect the session or the role it last used
-		const role = query === "" ? undefined : next.role;
+		// edge case: a cleared search must not resurrect the session or the mode it last used
+		const mode = query === "" ? undefined : next.mode;
 		const view =
 			query === "" || next.focusedId === undefined
-				? { query: next.query, workspaceId: next.workspaceId, role }
+				? { query: next.query, workspaceId: next.workspaceId, mode }
 				: {
 						query: next.query,
 						focusedId: next.focusedId,
 						workspaceId: next.workspaceId,
-						role,
+						mode,
 					};
-		// edge case: a changed query, role or workspace is a different result list, so the old pixel offset does not apply
+		// edge case: a changed query, mode or workspace is a different result list, so the old pixel offset does not apply
 		if (
 			query !== this.view.query.trim() ||
-			role !== this.view.role ||
+			mode !== this.view.mode ||
 			next.workspaceId !== this.view.workspaceId
 		) {
 			this.resultsScrollTop = 0;

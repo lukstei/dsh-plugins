@@ -18,6 +18,8 @@ export interface KanbanCardProps {
 	readonly session: SessionSummary;
 	readonly lane: KanbanLane;
 	readonly alert?: SessionAlert;
+	/** Where a handoff-chain member sits when it is not in the lane showing it. */
+	readonly note?: string;
 	readonly isSelected: boolean;
 	readonly onSelect: (id: SessionId) => void;
 	readonly onOpenLink: (ownerId: SessionId, id: SessionId) => void;
@@ -41,6 +43,7 @@ export function KanbanCard({
 	session,
 	lane,
 	alert,
+	note,
 	isSelected,
 	onSelect,
 	onOpenLink,
@@ -78,7 +81,8 @@ export function KanbanCard({
 	return (
 		<div
 			className={`dsh-kanban-card ${isSelected ? "is-active-session" : ""} ${isPinned ? "is-pinned" : ""} ${alert ? "is-alert" : ""}`}
-			draggable
+			// edge case: the board ignores lane moves of a session it does not hold
+			draggable={record !== null && record !== undefined}
 			onDragStart={handleDragStart}
 			onDragEnd={handleDragEnd}
 			onClick={() => onSelect(session.id)}
@@ -131,12 +135,18 @@ export function KanbanCard({
 					) : (
 						<>
 							<span>{formatAge(getSessionTurnStart(session))}</span>
-							{lane === "todo" && !session.blank && (
-								<span className="dsh-kanban-badge-hold">On hold</span>
-							)}
+							{lane === "todo" &&
+								!session.blank &&
+								record &&
+								note === undefined && (
+									<span className="dsh-kanban-badge-hold">On hold</span>
+								)}
 						</>
 					)}
 				</div>
+				{note !== undefined && (
+					<span className="dsh-kanban-badge-hold">{note}</span>
+				)}
 				{record !== undefined && record !== null && (
 					<SessionLinks
 						links={record.links}

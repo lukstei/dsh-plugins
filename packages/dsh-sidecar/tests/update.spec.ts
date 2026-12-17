@@ -270,10 +270,9 @@ describe("instruction call", () => {
 		const tool = toolOf(llm);
 		const goal = tool.parameters.properties.goal;
 		expect(goal.description).toContain("goal");
+		expect(goal.oneOf).toBeUndefined();
 		expect(
-			(goal.oneOf as { properties: { action: { const: string } } }[]).map(
-				(variant) => variant.properties.action.const,
-			),
+			(goal.properties as { action: { enum: string[] } }).action.enum,
 		).toEqual(["set"]);
 		expect(tool.parameters.properties.language).toBeDefined();
 		expect(tool.parameters.properties.resolve_problems).toBeUndefined();
@@ -328,18 +327,16 @@ describe("instruction call", () => {
 		const goal = toolOf(llm).parameters.properties.goal;
 		const variants = goal.oneOf as {
 			properties: {
-				action: { const: string };
+				action: { enum: string[] };
 				goal?: { enum: string[] };
 			};
 		}[];
 		// The has-goal branch cannot express `set`, so its text must not invite it.
 		expect(goal.description).toContain("omit it to keep the goal");
 		expect(goal.description).not.toContain("Set it at the broadest level");
-		expect(variants.map((variant) => variant.properties.action.const)).toEqual([
-			"rename",
-			"replace",
-			"resume",
-		]);
+		expect(
+			variants.map((variant) => variant.properties.action.enum[0]),
+		).toEqual(["rename", "replace", "resume"]);
 		expect(variants[2].properties.goal?.enum).toEqual(["First goal"]);
 		const tool = toolOf(llm);
 		expect(tool.parameters.properties.language).toBeUndefined();
@@ -358,8 +355,8 @@ describe("instruction call", () => {
 
 		const goal = toolOf(llm).parameters.properties.goal;
 		expect(
-			(goal.oneOf as { properties: { action: { const: string } } }[]).map(
-				(variant) => variant.properties.action.const,
+			(goal.oneOf as { properties: { action: { enum: string[] } } }[]).map(
+				(variant) => variant.properties.action.enum[0],
 			),
 		).toEqual(["rename", "replace"]);
 	});
@@ -380,7 +377,7 @@ describe("instruction call", () => {
 
 		const goal = toolOf(llm).parameters.properties.goal;
 		const variants = goal.oneOf as {
-			properties: { action: { const: string }; goal?: { enum: string[] } };
+			properties: { action: { enum: string[] }; goal?: { enum: string[] } };
 		}[];
 		expect(variants[2].properties.goal?.enum).toEqual(["Current goal"]);
 	});

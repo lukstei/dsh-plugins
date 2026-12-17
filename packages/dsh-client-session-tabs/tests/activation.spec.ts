@@ -291,12 +291,11 @@ test("session-tabs client activation and navigation", async () => {
 	const paneSlot = registeredSlots.find(
 		(slot) => slot.def.name === "sessionTabs.pane",
 	);
-	expect(Object.keys(paneSlot?.def.children ?? {})).toEqual([
-		"sessionTabs.overlay",
-	]);
+	expect(Object.keys(paneSlot?.def.children ?? {})).toEqual([]);
 	const mainChildren = mainSlot?.def.children as Record<string, unknown>;
 	expect(Object.keys(mainChildren)).toEqual([
 		"sessionTabs.pane",
+		"sessionTabs.overlay",
 		"sessionTabs.toolbar.actions",
 		"sessionTabs.panel.section",
 		"sessionTabs.panel.section.actions",

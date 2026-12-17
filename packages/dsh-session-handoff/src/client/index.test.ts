@@ -24,6 +24,9 @@ import { HANDOFF_CSS } from "./styles.ts";
 mock.module("@deepseek-ai/dsh-client-ui-primitives", {
 	namedExports: {
 		Button: () => null,
+		DisclosureRow: () => null,
+		IconNewChatOutlineRegular: () => null,
+		IconRightUpOutlineRegular: () => null,
 		Tooltip: () => null,
 		IconGaugeOutlineMedium: () => null,
 	},
@@ -45,6 +48,8 @@ interface Harness {
 	readonly ctx: Context;
 	/** Sessions replaced as panes, in call order. */
 	readonly replaced: { oldId: SessionId; newId: SessionId }[];
+	/** Sessions opened as windows, in call order. */
+	readonly opened: { hostId: SessionId; target: SessionId }[];
 	/** Raw command lines sent per session. */
 	readonly commands: { id: string; line: string }[];
 	/** Calls to `sourceInput.setDraft` in call order. */
@@ -63,6 +68,10 @@ interface Harness {
 	/** Hold or drop client scopes for `ids`, exactly as the object layer does. */
 	readonly retain: (ids: readonly string[]) => void;
 	readonly release: (id: string) => void;
+	/** Publish the session list with these handoff parents, keyed by child id. */
+	readonly setParents: (parents: Record<string, string>) => void;
+	/** Composer block reason per session. */
+	readonly blocks: Map<string, string>;
 	/** Change which session the workspace shows. */
 	readonly show: (id: string) => void;
 	/** Sessions currently held through `sessions.retain`. */
@@ -84,6 +93,8 @@ interface Harness {
 		};
 		readonly component: unknown;
 	}[];
+	/** Conversation node Definitions registered through `uiConversation.events.register`. */
+	readonly definitions: unknown[];
 	readonly decorations: {
 		name: string;
 		ui: {
@@ -100,6 +111,7 @@ function setup(
 	current: unknown = { provider: "google", model: "gemini-4" },
 ): Harness {
 	const replaced: { oldId: SessionId; newId: SessionId }[] = [];
+	const opened: { hostId: SessionId; target: SessionId }[] = [];
 	const commands: { id: string; line: string }[] = [];
 	const setDraftCalls: { id: string; text: string }[] = [];
 	const draftInitializations: {
@@ -115,6 +127,8 @@ function setup(
 	const inputStates = new Map<string, InputState>();
 	const listListeners = new Set<Listener>();
 	let ids: string[] = [];
+	let byId: Record<string, unknown> = {};
+	const blocks = new Map<string, string>();
 	const inputForId = (id: string): InputState => {
 		const existing = inputStates.get(id);
 		return existing === undefined
@@ -132,6 +146,7 @@ function setup(
 	const ringInjects: (() => Record<string, unknown>)[] = [];
 	const injectedSlots: string[] = [];
 	const registrations: Harness["registrations"][number][] = [];
+	const definitions: unknown[] = [];
 	const decorations: Harness["decorations"] = [];
 
 	const ctx = new Context();
@@ -173,6 +188,14 @@ function setup(
 			if (spec.name === "conversation.input.right" && spec.inject !== undefined)
 				ringInjects.push(spec.inject);
 			return () => {};
+		},
+	});
+	ctx.provide("uiConversation", {
+		events: {
+			register: (definition: unknown) => {
+				definitions.push(definition);
+				return () => {};
+			},
 		},
 	});
 	const sync = (): void => {
@@ -226,6 +249,12 @@ function setup(
 			retain([newId]);
 			release(oldId);
 		},
+		open: (
+			hostId: SessionId,
+			target: { kind: "session"; target: SessionId },
+		) => {
+			opened.push({ hostId, target: target.target });
+		},
 	});
 	const inputResolver = {
 		for: (actx: Context) => {
@@ -278,7 +307,13 @@ function setup(
 	>;
 	ctx.provide("conversation", {
 		input: inputResolver,
-		// type-safe: test stub provides only `conversation.input` (`for` and `requestDraftInitialization`)
+		blocks: {
+			set: (id: string, block: { reason: string } | undefined) => {
+				if (block === undefined) blocks.delete(id);
+				else blocks.set(id, block.reason);
+			},
+		},
+		// type-safe: test stub provides only `conversation.blocks.set` and `conversation.input` (`for`, `requestDraftInitialization`)
 	} as unknown as IConversation);
 	ctx.provide("sessions", {
 		retain: (id: string) => {
@@ -306,7 +341,7 @@ function setup(
 			});
 		},
 		list: {
-			getSnapshot: () => ({ ids, byId: {} }),
+			getSnapshot: () => ({ ids, byId }),
 			subscribe: (listener: Listener) => {
 				listListeners.add(listener);
 				return () => {
@@ -357,6 +392,7 @@ function setup(
 	return {
 		ctx,
 		replaced,
+		opened,
 		commands,
 		setDraftCalls,
 		draftInitializations,
@@ -364,6 +400,16 @@ function setup(
 		setInputState,
 		retain,
 		release,
+		blocks,
+		setParents: (parents) => {
+			byId = Object.fromEntries(
+				Object.entries(parents).map(([child, parent]) => [
+					child,
+					{ projectionValues: { handoffParent: parent } },
+				]),
+			);
+			sync();
+		},
 		show: (id) => {
 			shown = id;
 		},
@@ -373,6 +419,7 @@ function setup(
 		ringInjects,
 		injectedSlots,
 		registrations,
+		definitions,
 		decorations,
 	};
 }
@@ -398,6 +445,19 @@ test("launch replaces the source session with the launched session in the tabs",
 	assert.deepEqual(harness.replaced, [{ oldId: SOURCE, newId: LAUNCHED }]);
 });
 
+test("blocks the composer of a handed-off session until no session points to it", () => {
+	const harness = setup();
+
+	harness.setParents({ [LAUNCHED]: SOURCE });
+	assert.deepEqual(
+		[...harness.blocks],
+		[[SOURCE, "Handed off, continue in the new session"]],
+	);
+
+	harness.setParents({});
+	assert.deepEqual([...harness.blocks], []);
+});
+
 test("hides the carried approvals record from the transcript", () => {
 	const harness = setup();
 
@@ -415,6 +475,52 @@ test("hides the carried approvals record from the transcript", () => {
 		HANDOFF_CSS,
 		/\[data-chat-flow-kind="command"\]:has\(\[data-handoff-record\]\)/,
 	);
+});
+
+test("registers the parent message node definition and its card renderer", () => {
+	const harness = setup();
+
+	const definition = harness.definitions.find(
+		(candidate) =>
+			typeof candidate === "object" &&
+			candidate !== null &&
+			"kind" in candidate &&
+			candidate.kind === "parent-message",
+	);
+	assert.ok(definition !== undefined);
+	assert.ok(harness.injectedSlots.includes("conversation.chat.node"));
+	const registration = harness.registrations.find(
+		({ def }) =>
+			def.name === "conversation.chat.node" && def.key === "parent-message",
+	);
+	assert.ok(registration !== undefined);
+	const view = (
+		registration.component as (props: {
+			node: { data: { text: string } };
+			renderFactorySlot: (
+				name: string,
+				input: { text: string; running: boolean },
+			) => unknown;
+		}) => { props: Record<string, unknown> }
+	)({
+		node: { data: { text: "Parent reply" } },
+		renderFactorySlot: () => "MARKDOWN",
+	});
+	assert.equal(view.props["data-handoff-parent-message"], true);
+});
+
+test("renders the /handoff command as a card that opens the launched session in a window", () => {
+	const harness = setup();
+	const registration = harness.registrations.find(
+		({ def }) =>
+			def.name === "conversation.chat.commandview" && def.key === "handoff",
+	);
+	assert.ok(registration !== undefined);
+	const injected = registration.def.inject?.() as {
+		openSessionWindow: (hostId: SessionId, target: SessionId) => void;
+	};
+	injected.openSessionWindow(SOURCE as SessionId, LAUNCHED as SessionId);
+	assert.deepEqual(harness.opened, [{ hostId: SOURCE, target: LAUNCHED }]);
 });
 
 test("installs the handoff stylesheet", () => {
@@ -804,12 +910,7 @@ test("non-prefix slash drafts and /han with trailing text still carry over", () 
 });
 
 test("non-plain submit phases are not carried over", () => {
-	for (const phase of [
-		"adjudicating",
-		"claimed",
-		"submitting",
-		"sending",
-	] as const) {
+	for (const phase of ["adjudicating", "submitting", "sending"] as const) {
 		const harness = setup();
 		harness.retain([SOURCE]);
 		harness.setInputState(SOURCE, {
@@ -824,6 +925,25 @@ test("non-plain submit phases are not carried over", () => {
 		assert.deepEqual(harness.draftInitializations, []);
 		assert.deepEqual(harness.notices, []);
 	}
+});
+
+test("a draft that starts with a command chip is carried over", () => {
+	const harness = setup();
+	harness.retain([SOURCE]);
+	harness.setInputState(SOURCE, {
+		draft: "/goal ship it",
+		phase: "claimed",
+	});
+
+	harness.emit(SOURCE, launchedEvent(LAUNCHED));
+
+	assert.deepEqual(harness.setDraftCalls, [{ id: SOURCE, text: "" }]);
+	assert.deepEqual(harness.draftInitializations, [
+		{
+			id: LAUNCHED,
+			options: { prompt: "/goal ship it", whenDraftExists: "keep" },
+		},
+	]);
 });
 
 test("attachments are not carried over and trigger an info notice on the new session", () => {

@@ -41,7 +41,12 @@ const ui = vi.hoisted(() => ({
 vi.mock("react", () => ({
 	Component: class {},
 	createContext: () => ({ Provider: () => null }),
-	useContext: () => ({}),
+	useContext: () => ({
+		placement: "stacked",
+		SessionProvider: "SessionProvider",
+		renderOverlay: () => null,
+		setRefocusOnClose: () => {},
+	}),
 	useMemo: (factory: () => unknown) => factory(),
 	useRef: (val: unknown) => ({ current: val }),
 	useState: (initial: unknown) => [
@@ -303,11 +308,10 @@ describe("Toolbar Subagent Indicator and Dropdown", () => {
 
 		menuProps.onSelect("sub-2");
 		// a toolbar pick starts over instead of stacking
-		expect(overlaySpy).toHaveBeenCalledWith(
-			parentId,
-			{ kind: "session", target: "sub-2" },
-			{ from: 0 },
-		);
+		expect(overlaySpy).toHaveBeenCalledWith(parentId, {
+			kind: "session",
+			target: "sub-2",
+		});
 	});
 
 	it("renders a Subagent badge in the overlay tab for subagent overlays", () => {
@@ -328,11 +332,15 @@ describe("Toolbar Subagent Indicator and Dropdown", () => {
 				}) as never,
 			() => "session-tabs",
 		);
-		sessionTabsStore.open(parentId, {
-			kind: "session",
-			target: "sub-2" as SessionId,
-			title: "Analyzer Subagent",
-		});
+		sessionTabsStore.open(
+			parentId,
+			{
+				kind: "session",
+				target: "sub-2" as SessionId,
+				title: "Analyzer Subagent",
+			},
+			{ stack: true },
+		);
 		renderOverlayPane();
 
 		const wrapperCall = ui.jsx.mock.calls.find(
@@ -381,11 +389,15 @@ describe("Toolbar Subagent Indicator and Dropdown", () => {
 				}) as never,
 			() => "session-tabs",
 		);
-		sessionTabsStore.open(parentId, {
-			kind: "session",
-			target: "task-99" as SessionId,
-			title: "Subagent: Design Document Review",
-		});
+		sessionTabsStore.open(
+			parentId,
+			{
+				kind: "session",
+				target: "task-99" as SessionId,
+				title: "Subagent: Design Document Review",
+			},
+			{ stack: true },
+		);
 		renderOverlayPane();
 
 		const tagCall = ui.jsx.mock.calls.find(([type]) => type === "Tag");
@@ -421,17 +433,25 @@ describe("Toolbar Subagent Indicator and Dropdown", () => {
 				displayTitle: "Design Document Review",
 			}),
 		};
-		sessionTabsStore.open(parentId, {
-			kind: "session",
-			target: "task-99" as SessionId,
-			title: "Design Document Review",
-		});
-		sessionTabsStore.open(parentId, {
-			kind: "file",
-			address: `dsh-resource://file/session/${parentId}/README.md`,
-			ownerSessionId: parentId,
-			path: "README.md",
-		});
+		sessionTabsStore.open(
+			parentId,
+			{
+				kind: "session",
+				target: "task-99" as SessionId,
+				title: "Design Document Review",
+			},
+			{ stack: true },
+		);
+		sessionTabsStore.open(
+			parentId,
+			{
+				kind: "file",
+				address: `dsh-resource://file/session/${parentId}/README.md`,
+				ownerSessionId: parentId,
+				path: "README.md",
+			},
+			{ stack: true },
+		);
 		renderOverlayPane();
 
 		const wrapperCall = ui.jsx.mock.calls.find(

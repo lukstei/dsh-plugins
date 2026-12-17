@@ -47,6 +47,21 @@ function userMessage(
 	};
 }
 
+function handoffMessage(text: string): SessionEventMap["user/message"] {
+	return {
+		id: "m1" as MessageId,
+		role: "user",
+		content: [{ type: "text", text }],
+		// Test data: a producer-owned source from a package outside this type program.
+		source: {
+			kind: "handoff",
+			form: "notice",
+			summary: "Handoff brief from session s0",
+			parentSessionId: "s0",
+		} as unknown as SessionEventMap["user/message"]["source"],
+	};
+}
+
 function assistantMessage(
 	turn: number,
 	content: ContentBlock[],
@@ -459,6 +474,7 @@ describe("handoff seed", () => {
 			id: "c1:problem:0",
 			text: "Checks are flaky",
 			turn: 2,
+			at: 50,
 			goalTurn: 3,
 			goalSession: "s0",
 		});
@@ -514,6 +530,45 @@ describe("handoff seed", () => {
 		]);
 		expect(state.exchanges).toEqual([]);
 		expect(state.card).toEqual(carriedCard);
+	});
+
+	it("drops a handoff-sourced brief turn and leaves no trace of it in the state", () => {
+		const state = fold([
+			handoffCommand(carriedCard),
+			event("turn/start", { turn: 1 }),
+			event(
+				"user/message",
+				handoffMessage("Read the [handoff brief](/work/HANDOFF.md)."),
+			),
+			event(
+				"assistant/message",
+				assistantMessage(1, [
+					{ type: "text", text: "**Goal:** Ship the sidecar" },
+				]),
+			),
+		]);
+		expect(state.exchanges).toEqual([]);
+		expect(state.card).toEqual(carriedCard);
+	});
+
+	it("ignores a handoff-sourced message outside the seeded brief turn", () => {
+		const unseeded = fold([event("turn/start", { turn: 1 })]);
+		expect(
+			foldSidecarEvent(
+				unseeded,
+				event("user/message", handoffMessage("Read the brief.")),
+			),
+		).toBe(unseeded);
+		const later = fold([
+			handoffCommand(carriedCard),
+			event("turn/start", { turn: 2 }),
+		]);
+		expect(
+			foldSidecarEvent(
+				later,
+				event("user/message", handoffMessage("Read the brief.")),
+			),
+		).toBe(later);
 	});
 
 	it("summarizes the turns after the brief turn", () => {
@@ -677,7 +732,7 @@ describe("command records", () => {
 		]);
 		expect(state.card).toEqual({
 			...emptyCard,
-			timeline: [{ kind: "goal", turn: 0, text: "Ship the sidecar" }],
+			timeline: [{ kind: "goal", turn: 0, text: "Ship the sidecar", at: 50 }],
 			current: {
 				turn: 0,
 				instruction: {
@@ -704,13 +759,16 @@ describe("command records", () => {
 
 	it("renames the newest local goal in place and keeps its turn", () => {
 		const state = goalCard([
-			sidecarCommand({
-				turn: 3,
-				goalChange: { action: "rename", text: "Ship the sidecar card" },
-			}),
+			sidecarCommand(
+				{
+					turn: 3,
+					goalChange: { action: "rename", text: "Ship the sidecar card" },
+				},
+				90,
+			),
 		]);
 		expect(state.card?.timeline).toEqual([
-			{ kind: "goal", turn: 1, text: "Ship the sidecar card" },
+			{ kind: "goal", turn: 1, text: "Ship the sidecar card", at: 50 },
 		]);
 	});
 
@@ -847,8 +905,8 @@ describe("command records", () => {
 			}),
 		]);
 		expect(state.card?.timeline).toEqual([
-			{ kind: "goal", turn: 2, text: "Ship it" },
-			{ kind: "ask", turn: 2, text: "Which ship?" },
+			{ kind: "goal", turn: 2, text: "Ship it", at: 50 },
+			{ kind: "ask", turn: 2, text: "Which ship?", at: 50 },
 		]);
 	});
 
@@ -879,6 +937,40 @@ describe("command records", () => {
 			"Revised question",
 			"Verify it",
 			"Check outputs",
+		]);
+	});
+
+	it("stamps a replacement or resumed goal and keeps a replaced question's time", () => {
+		const state = fold([
+			sidecarCommand(
+				{
+					turn: 1,
+					goalChange: { action: "set", text: "Ship it" },
+					questions: [{ turn: 1, text: "First question" }],
+				},
+				10,
+			),
+			sidecarCommand(
+				{
+					turn: 2,
+					goalChange: { action: "replace", text: "Verify it" },
+					questions: [{ turn: 1, text: "Revised question" }],
+				},
+				20,
+			),
+			sidecarCommand(
+				{
+					turn: 3,
+					goalChange: { action: "resume", goal: "Ship it" },
+				},
+				30,
+			),
+		]);
+		expect(state.card?.timeline.map(({ text, at }) => [text, at])).toEqual([
+			["Ship it", 10],
+			["Revised question", 10],
+			["Verify it", 20],
+			["Ship it", 30],
 		]);
 	});
 
@@ -1056,6 +1148,7 @@ describe("command records", () => {
 				id: "c1:problem:0",
 				text: "Migration is unverified",
 				turn: 2,
+				at: 50,
 				goalTurn: 2,
 			},
 		]);
@@ -1066,7 +1159,12 @@ describe("command records", () => {
 			sidecarCommand({ turn: 2, addProblems: ["Migration is unverified"] }),
 		]);
 		expect(state.card?.problems).toEqual([
-			{ id: "c1:problem:0", text: "Migration is unverified", turn: 2 },
+			{
+				id: "c1:problem:0",
+				text: "Migration is unverified",
+				turn: 2,
+				at: 50,
+			},
 		]);
 	});
 
@@ -1077,16 +1175,20 @@ describe("command records", () => {
 				goalChange: { action: "set", text: "Ship it" },
 				addProblems: ["Docs lag"],
 			}),
-			sidecarCommand({
-				turn: 2,
-				resolveProblems: ["c1:problem:0", "unknown-id"],
-			}),
+			sidecarCommand(
+				{
+					turn: 2,
+					resolveProblems: ["c1:problem:0", "unknown-id"],
+				},
+				90,
+			),
 		]);
 		expect(resolved.card?.problems).toEqual([
 			{
 				id: "c1:problem:0",
 				text: "Docs lag",
 				turn: 1,
+				at: 50,
 				goalTurn: 1,
 				resolvedTurn: 2,
 			},
@@ -1094,10 +1196,16 @@ describe("command records", () => {
 
 		const reopened = foldSidecarEvent(
 			resolved,
-			sidecarCommand({ turn: 3, addProblems: [" docs LAG "] }),
+			sidecarCommand({ turn: 3, addProblems: [" docs LAG "] }, 120),
 		);
 		expect(reopened.card?.problems).toEqual([
-			{ id: "c1:problem:0", text: "Docs lag", turn: 1, goalTurn: 1 },
+			{
+				id: "c1:problem:0",
+				text: "Docs lag",
+				turn: 1,
+				at: 50,
+				goalTurn: 1,
+			},
 		]);
 	});
 
@@ -1153,7 +1261,7 @@ describe("command records", () => {
 		);
 		expect(recovered.card?.error).toBeNull();
 		expect(recovered.card?.timeline).toEqual([
-			{ kind: "goal", turn: 0, text: "Ship it" },
+			{ kind: "goal", turn: 0, text: "Ship it", at: 120 },
 		]);
 		expect(recovered.card?.current?.instruction?.text).toBe("Start");
 	});
@@ -1175,7 +1283,7 @@ describe("command records", () => {
 			}),
 		]);
 		expect(previous.card?.timeline).toEqual([
-			{ kind: "goal", turn: 3, text: "Ship it" },
+			{ kind: "goal", turn: 3, text: "Ship it", at: 50 },
 		]);
 	});
 
@@ -1287,6 +1395,7 @@ describe("presented commits", () => {
 				sha: reviewScope.commit.sha,
 				subject: "Ship the card",
 				scope: reviewScope,
+				at: 70,
 			},
 		]);
 	});
@@ -1314,6 +1423,7 @@ describe("presented commits", () => {
 				scope: reviewScope,
 			},
 		]);
+		expect(state.commits[0]).not.toHaveProperty("at");
 	});
 
 	it("keeps two rows for two commits of one turn", () => {

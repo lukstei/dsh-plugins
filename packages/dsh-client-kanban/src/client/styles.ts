@@ -1034,6 +1034,53 @@ export const KANBAN_CSS = `
   color: var(--dsw-alias-label-primary, #1e293b);
 }
 
+.dsh-kanban-chain,
+.dsh-kanban-chain-older {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dsh-kanban-chain-older {
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--dsw-alias-border-l1, #e2e8f0);
+}
+
+.dsh-kanban-chain-toggle {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  margin-left: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary, #64748b);
+  cursor: pointer;
+}
+
+/* drawn in CSS: the text triangle glyphs render too small to see */
+.dsh-kanban-chain-toggle::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.dsh-kanban-chain-toggle[aria-expanded="true"]::before {
+  transform: rotate(45deg);
+}
+
+.dsh-kanban-chain-toggle:hover {
+  color: var(--dsw-alias-label-primary, #1e293b);
+  background: var(--dsw-alias-border-l1, #e2e8f0);
+}
+
 .dsh-kanban-card {
   background: var(--dsw-alias-bg-base);
   border: 1px solid var(--dsw-alias-border-l1, #e2e8f0);

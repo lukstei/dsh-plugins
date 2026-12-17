@@ -491,7 +491,7 @@ describe("SidecarSection", () => {
 		expect(rowOf("Permission needed")).not.toBeNull();
 	});
 
-	it("keeps past goals inside the Show earlier disclosure, above the active goal's history", async () => {
+	it("shows past goals above the current goal when Show earlier expands", async () => {
 		const revealTurn = vi.fn(async () => "shown" as const);
 		render(
 			card({
@@ -523,13 +523,167 @@ describe("SidecarSection", () => {
 
 		act(() => earlier.click());
 		expect(earlier.getAttribute("aria-expanded")).toBe("true");
-		expect(rows()[2]?.textContent).toBe("Earlier objective");
+		expect(
+			rows()
+				.slice(0, 3)
+				.map((row) => row.textContent),
+		).toEqual(["Hide earlier", "Earlier objective", "Current objective"]);
+		expect(
+			rows().filter((row) => row.textContent === "Current objective"),
+		).toHaveLength(1);
 		await act(async () =>
 			rowOf("Earlier objective").querySelector("button")?.click(),
 		);
 		expect(revealTurn).toHaveBeenLastCalledWith({ session: "s0", turn: 4 });
 		act(() => earlier.click());
 		expect(container.textContent).not.toContain("Earlier objective");
+	});
+
+	it("shows compact row ages only while Show earlier is expanded", () => {
+		vi.useFakeTimers();
+		const now = new Date("2026-01-01T12:00:00Z").getTime();
+		vi.setSystemTime(now);
+		try {
+			render(
+				card({
+					timeline: [
+						{
+							kind: "goal",
+							turn: 1,
+							text: "First goal",
+							at: now - 3 * 86_400_000,
+						},
+						{
+							kind: "ask",
+							turn: 2,
+							text: "Earlier question",
+							at: now - 2 * 3_600_000,
+						},
+						{
+							kind: "goal",
+							turn: 3,
+							text: "Build the sidecar plugin",
+							at: now - 5 * 60_000,
+						},
+						{
+							kind: "ask",
+							turn: 4,
+							text: "How will it show progress?",
+							at: now - 10_000,
+						},
+					],
+					problems: [
+						{
+							id: "problem-1",
+							text: "Hidden row leaves a gap",
+							turn: 3,
+							goalTurn: 3,
+							at: now - 4 * 60_000,
+						},
+						{
+							id: "problem-2",
+							text: "Old problem",
+							turn: 1,
+							goalTurn: 1,
+							resolvedTurn: 2,
+							at: now - 86_400_000,
+						},
+						{
+							id: "problem-3",
+							text: "Legacy problem",
+							unlocated: true,
+							at: now - 60_000,
+						},
+					],
+					commits: [
+						{
+							id: "r1",
+							turn: 3,
+							sha: "a".repeat(40),
+							subject: "Ship it",
+							scope: scopeOf("a".repeat(40), "Ship it"),
+							at: now - 30_000,
+						},
+					],
+				}),
+			);
+
+			expect(container.querySelectorAll('[data-row-part="tag"]')).toHaveLength(
+				0,
+			);
+			act(() => earlierToggle().click());
+
+			const ageOf = (text: string): HTMLElement | null =>
+				rowOf(text).querySelector<HTMLElement>('[data-row-part="tag"]');
+			expect(
+				[
+					"First goal",
+					"Old problem",
+					"Legacy problem",
+					"Earlier question",
+					"Build the sidecar plugin",
+					"Ship it",
+					"Hidden row leaves a gap",
+					"How will it show progress?",
+				].map((text) => ageOf(text)?.textContent),
+			).toEqual(["3d", "1d", "1m", "2h", "5m", "now", "4m", "now"]);
+			expect(ageOf("First goal")?.getAttribute("role")).toBe("img");
+			expect(ageOf("First goal")?.getAttribute("aria-label")).toBe(
+				"Recorded 3d ago",
+			);
+			expect(ageOf("First goal")?.getAttribute("title")).toBe(
+				"Recorded 3d ago",
+			);
+			expect(
+				rowOf("Ship it")
+					.querySelector('button[data-row-part="body"]')
+					?.getAttribute("aria-label"),
+			).toBe("Commit Ship it. Go to turn 3. Recorded just now");
+			expect(rowOf("Legacy problem").querySelector("button")).toBeNull();
+			expect(ageOf("Legacy problem")?.getAttribute("aria-label")).toBe(
+				"Recorded 1m ago",
+			);
+
+			act(() => {
+				vi.advanceTimersByTime(3 * 60_000);
+			});
+			expect(ageOf("Build the sidecar plugin")?.textContent).toBe("8m");
+			expect(
+				ageOf("Build the sidecar plugin")?.getAttribute("aria-label"),
+			).toBe("Recorded 8m ago");
+
+			act(() => earlierToggle().click());
+			expect(container.querySelectorAll('[data-row-part="tag"]')).toHaveLength(
+				0,
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("shows no time pill on a timeline with no Show earlier control", () => {
+		render(
+			card({
+				timeline: [
+					{
+						kind: "goal",
+						turn: 1,
+						text: "Only goal",
+						at: Date.now() - 300_000,
+					},
+				],
+				problems: [],
+				current: null,
+			}),
+		);
+		expect(disclosures()).toHaveLength(0);
+		expect(container.querySelector('[data-row-part="tag"]')).toBeNull();
+	});
+
+	it("shows no time pill for rows saved without a recorded time", () => {
+		render(card());
+		act(() => earlierToggle().click());
+		expect(container.querySelector('[data-row-part="tag"]')).toBeNull();
 	});
 
 	it("keeps a single goal visible beyond the recent turn window", () => {
@@ -583,10 +737,17 @@ describe("SidecarSection", () => {
 		expect(expanderOf("Question at 5").getAttribute("aria-label")).toBe(
 			"Show less",
 		);
+		act(() => expanderOf("Session objective").click());
+		expect(expanderOf("Session objective").getAttribute("aria-label")).toBe(
+			"Show less",
+		);
 
 		act(() => earlierToggle().click());
 		expect(rowOf("Question at 2").textContent).toBe("Question at 2");
 		expect(expanderOf("Question at 5").getAttribute("aria-label")).toBe(
+			"Show less",
+		);
+		expect(expanderOf("Session objective").getAttribute("aria-label")).toBe(
 			"Show less",
 		);
 	});
@@ -642,8 +803,8 @@ describe("SidecarSection", () => {
 		expect(rows().map((row) => row.textContent)).toEqual([
 			"Build the sidecar plugin",
 			"Show earlier",
-			"Hidden row leaves a gap",
 			"Ship it",
+			"Hidden row leaves a gap",
 			"How will it show progress?",
 			"Follow-up",
 			"Render the card",
@@ -681,6 +842,22 @@ describe("SidecarSection", () => {
 			session: "session-1",
 			turn: 4,
 		});
+
+		// Expanded, the current goal takes its source turn between earlier and later rows.
+		act(() => earlierToggle().click());
+		expect(rows().map((row) => row.textContent)).toEqual([
+			"Hide earlier",
+			"First goal",
+			"Old problem",
+			"Earlier question",
+			"Build the sidecar plugin",
+			"Ship it",
+			"Hidden row leaves a gap",
+			"How will it show progress?",
+			"Follow-up",
+			"Render the card",
+			"Rendered both panels",
+		]);
 	});
 
 	it("makes a live-turn refinement and open problem clickable immediately while running", async () => {
@@ -1081,10 +1258,11 @@ describe("SidecarSection", () => {
 		act(() => earlierToggle().click());
 		expect(
 			rows()
-				.slice(2)
+				.slice(1)
 				.map((row) => row.textContent),
 		).toEqual([
 			"Loose question",
+			"Session objective",
 			"Question at 2",
 			"Question at 3",
 			"Question at 4",

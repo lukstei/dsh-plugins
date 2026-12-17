@@ -26,6 +26,8 @@ const timelineEntrySchema = z.object({
 	turn: carriedTurnSchema,
 	text: textSchema,
 	session: sessionRefSchema.optional(),
+	/** Session-log time (ms) of the record that created this row; absent on older cards. */
+	at: z.number().optional(),
 });
 const itemSchema = z.object({ id: itemIdSchema, text: textSchema });
 const problemSchema = itemSchema.extend({
@@ -38,6 +40,8 @@ const problemSchema = itemSchema.extend({
 	/** Present once resolved; the row then stays on the card as done. */
 	resolvedTurn: turnSchema.optional(),
 	unlocated: z.literal(true).optional(),
+	/** Session-log time (ms) of the call that added the problem; kept on resolution and reopening. */
+	at: z.number().optional(),
 });
 const liveBlockSchema = z.object({
 	text: textSchema,
@@ -174,6 +178,8 @@ export const sidecarCommitSchema = z.object({
 	scope: presentedReviewScopeSchema,
 	/** Source session of a row copied by a handoff; unset on this session's own rows. */
 	session: sessionRefSchema.optional(),
+	/** Session-log time (ms) of the review record that first presented the commit. */
+	at: z.number().optional(),
 });
 /** A commit row the client renders at its turn; never written by the model. */
 export type SidecarCommit = Readonly<z.infer<typeof sidecarCommitSchema>>;

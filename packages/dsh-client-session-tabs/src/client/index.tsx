@@ -165,6 +165,7 @@ export function apply(ctx: ClientContext): void {
 							key: "session-tabs",
 							children: {
 								"sessionTabs.pane": { kind: "single", scope: "session" },
+								"sessionTabs.overlay": { kind: "single", scope: "session" },
 								"sessionTabs.toolbar.actions": {
 									kind: "list",
 									scope: "session",
@@ -184,9 +185,6 @@ export function apply(ctx: ClientContext): void {
 					const unregisterPane = paneCtx.slots.register(
 						{
 							name: "sessionTabs.pane",
-							children: {
-								"sessionTabs.overlay": { kind: "single", scope: "session" },
-							},
 							inject: () => paneServices,
 						},
 						SessionPaneContent,

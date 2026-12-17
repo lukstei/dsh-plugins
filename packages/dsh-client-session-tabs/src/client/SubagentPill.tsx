@@ -135,15 +135,10 @@ export function SessionSubagentPill({
 			onClose={() => setMenuOpen(false)}
 			onSelect={(id) => {
 				setMenuOpen(false);
-				// a pick in the toolbar starts over; clicks inside content stack
-				sessionTabsStore.open(
-					sessionId,
-					{
-						kind: "session",
-						target: id as SessionId,
-					},
-					{ from: 0 },
-				);
+				sessionTabsStore.open(sessionId, {
+					kind: "session",
+					target: id as SessionId,
+				});
 			}}
 			items={subagents.map((item) => {
 				const running = isSubagentRunning(item, statuses);

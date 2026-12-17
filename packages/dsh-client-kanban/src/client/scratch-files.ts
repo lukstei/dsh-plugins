@@ -8,12 +8,10 @@ import type {
 	SessionSummary,
 } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { WorkspaceDirectoryListing } from "@deepseek-ai/dsh-api-workspace-files/types";
-import {
-	SessionId as asSessionId,
-	type SessionId,
-} from "@deepseek-ai/dsh-session/types";
+import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { RemoteResult } from "@deepseek-ai/dsh-typert-protocol";
 import { SCRATCH_ROOT, scratchDirectory } from "@lukstei/dsh-util/scratch";
+import { handoffParentOf } from "./store.ts";
 
 /** Directory levels below the session scratch directory the walk enters. */
 const MAX_DEPTH = 4;
@@ -81,15 +79,6 @@ export function handoffChain(
 		cursor = handoffParentOf(summary);
 	}
 	return chain;
-}
-
-/** The handoff parent projected onto the summary, or undefined when it has none. */
-function handoffParentOf(summary: SessionSummary): SessionId | undefined {
-	// type-safe: projection values are a merge-extended map; handoffParent is the handoff package's key.
-	const values: Readonly<Record<string, unknown>> =
-		summary.projectionValues ?? {};
-	const parent = values.handoffParent;
-	return typeof parent === "string" ? asSessionId(parent) : undefined;
 }
 
 /**

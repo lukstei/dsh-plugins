@@ -567,12 +567,46 @@ describe("SidecarRunner", () => {
 			});
 		});
 
-		it("skips rename when the user renamed or refreshed the session title", async () => {
+		it("writes a first-goal rename over a missing, fallback, or generated title", async () => {
 			const snapshots: Array<SessionTitleSnapshot | undefined> = [
+				undefined,
+				titleSnap("Fallback", 2, { kind: "fallback" }),
+				titleSnap("Generated", 3, {
+					kind: "provider",
+					provider: "session-title-first-prompt-llm" as SessionTitleProviderId,
+				}),
+			];
+			for (const current of snapshots) {
+				const rename = vi.fn((_session: Session, text: string) =>
+					titleSnap(text, 11),
+				);
+				const write = vi.fn();
+				const runner = new SidecarRunner(
+					deps({
+						stateOf: () => ({
+							...EMPTY_STATE,
+							card: cardWithGoals("Ship the sidecar"),
+						}),
+						update: async () => ({
+							setInstruction: { text: "Refine" },
+							goalChange: { action: "rename", text: "Ship sidecar titles" },
+						}),
+						write,
+						title: { get: () => current, rename },
+					}),
+				);
+				runner.trigger(session(), instruction());
+				await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+				expect(write.mock.calls[0][1]).toMatchObject({
+					sessionTitle: { title: "Ship sidecar titles", eventSeq: 11 },
+				});
+			}
+		});
+
+		it("skips rename when someone else set a user title", async () => {
+			const snapshots = [
 				titleSnap("Custom user title", 9),
 				titleSnap("Ship the sidecar", 9),
-				titleSnap("Refreshed", 9, { kind: "fallback" }),
-				undefined,
 			];
 			for (const current of snapshots) {
 				const rename = vi.fn();

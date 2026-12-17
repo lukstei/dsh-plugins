@@ -72,12 +72,18 @@ export function foldSidecarEvent(
 	}
 
 	if (event.type === "user/message") {
-		if (event.data.source.kind !== "user") return state;
-		const text = capText(textOf(event.data.content));
-		if (text.trim() === "") return state;
+		const kind: string = event.data.source.kind;
+		if (kind !== "user" && kind !== "handoff") return state;
 		const last = state.exchanges.at(-1);
 		// edge case: a restored log can begin after its turn/start, so a message with no open exchange is dropped.
 		if (last === undefined) return state;
+		if (kind === "handoff") {
+			return state.handoff && last.turn === 1
+				? { ...state, exchanges: state.exchanges.slice(0, -1) }
+				: state;
+		}
+		const text = capText(textOf(event.data.content));
+		if (text.trim() === "") return state;
 		// A handed-off session's first turn only reads the brief: neither its instruction
 		// nor the agent's repetition of it is work this session's card should summarize.
 		if (state.handoff && last.turn === 1) {
@@ -142,6 +148,8 @@ export function foldSidecarEvent(
 			// A handoff copies the review card onto its own first turn, so the copy names
 			// the session and turn its commit was presented on; the row follows that.
 			const { origin } = parsed.data;
+			// A copied record has no presentation time of its own, so it shows no age.
+			const at = origin === undefined ? event.time : undefined;
 			return {
 				...state,
 				commits: [
@@ -153,6 +161,7 @@ export function foldSidecarEvent(
 						subject: commit.subject,
 						scope: parsed.data.scope,
 						...(origin === undefined ? {} : { session: origin.session }),
+						...(at === undefined ? {} : { at }),
 					},
 				],
 			};
@@ -280,7 +289,7 @@ function applyPatch(
 	const local = (card?.timeline ?? []).filter(
 		(entry) => entry.session === undefined,
 	);
-	applyGoalChange(carried, local, patch.goalChange, turn);
+	applyGoalChange(carried, local, patch.goalChange, turn, time);
 	for (const ask of patch.questions ?? []) {
 		const index = local.findIndex(
 			(entry) => entry.kind === "ask" && entry.turn === ask.turn,
@@ -289,6 +298,7 @@ function applyPatch(
 			kind: "ask",
 			turn: ask.turn,
 			text: ask.text,
+			at: (index === -1 ? undefined : local[index]?.at) ?? time,
 		};
 		if (index === -1) local.push(entry);
 		else local[index] = entry;
@@ -305,6 +315,7 @@ function applyPatch(
 		commandId,
 		turn,
 		goals.at(-1),
+		time,
 	);
 
 	const failures = matchingFailures(card, turn, patch.revision);
@@ -336,12 +347,13 @@ function applyGoalChange(
 	local: TimelineEntry[],
 	change: SidecarPatch["goalChange"],
 	turn: number,
+	time: number,
 ): void {
 	if (change === undefined) return;
 	if (change.action === "set") {
 		// edge case: the host rejects a second goal before it reaches the log.
 		if (goalsOf(carried, local).length > 0) return;
-		local.push({ kind: "goal", turn, text: change.text });
+		local.push({ kind: "goal", turn, text: change.text, at: time });
 		return;
 	}
 	if (change.action === "resume") {
@@ -352,11 +364,11 @@ function applyGoalChange(
 		const newest = goals.at(-1)?.text;
 		if (newest === undefined || newest === change.goal) return;
 		if (!goals.slice(0, -1).some(({ text }) => text === change.goal)) return;
-		local.push({ kind: "goal", turn, text: change.goal });
+		local.push({ kind: "goal", turn, text: change.goal, at: time });
 		return;
 	}
 	if (change.action === "replace") {
-		local.push({ kind: "goal", turn, text: change.text });
+		local.push({ kind: "goal", turn, text: change.text, at: time });
 		return;
 	}
 	// A rename sharpens the newest goal in place, including one carried from a handoff.
@@ -390,6 +402,7 @@ function applyProblems(
 	commandId: string,
 	turn: number,
 	goal: TimelineEntry | undefined,
+	time: number,
 ): Problem[] {
 	const resolved = new Set(patch.resolveProblems ?? []);
 	const problems = existing.map((problem) =>
@@ -404,11 +417,12 @@ function applyProblems(
 		}
 		problems.push(
 			goal === undefined
-				? { id: `${commandId}:problem:${index}`, text, turn }
+				? { id: `${commandId}:problem:${index}`, text, turn, at: time }
 				: {
 						id: `${commandId}:problem:${index}`,
 						text,
 						turn,
+						at: time,
 						goalTurn: goal.turn,
 						// A problem of a carried goal must name that session, so the client can
 						// tell the goal apart from a local one with the same turn number.

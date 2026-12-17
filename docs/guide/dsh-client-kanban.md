@@ -17,7 +17,9 @@ description: "See only the sessions that need you: running ones and ones waiting
 - Also gives you a board with four lanes: To Do, Active, Review and Done. A session moves lanes by itself when it starts running, stops, or waits for your approval or an answer. The board is optional and is for planning and overview.
 - Lets you drag a stopped card to another lane, put it on hold, mark it done, reopen it, pin it, or remove it from the board.
 - Lets you prepare a task with a prompt now and start it later.
-- Searches your prompts and the agent's replies in the sessions on the board, ordered newest-first. The focused result lists its matching messages beneath it, newest first, next to a read-only preview; clicking a match scrolls the preview to it and highlights the searched words. The **All / User / Assistant** control limits the search to your prompts or to the agent's replies.
+- Shows [handed-off](/guide/dsh-session-handoff) sessions as one chain in the Done lane: the latest session on top, the older ones folded away until you open them.
+- Filters the board by session title as you type.
+- Searches your prompts and the agent's replies in the sessions on the board, ordered newest-first. The focused result lists its matching messages beneath it, newest first, next to a read-only preview; clicking a match scrolls the preview to it and highlights the searched words. The **Title / Messages / User / Assistant** control switches from the title filter to this search, over both sides, only your prompts, or only the agent's replies.
 - Collects links (tickets, pull requests, other sessions) per session, which you open from the link icon on the board card. With the [session workspace](/guide/dsh-client-session-tabs), the icon also follows the session title, and a session link opens in a window over the session.
 - With the session workspace, the session toolbar's **Scratch files** button lists the scratch directory of the shown session and of the sessions it was handed off from, grouped per session with the shown one first. Picking a file opens it as a window over the session. A group that is too long to list in full ends with **More files not shown**.
 
@@ -28,7 +30,7 @@ description: "See only the sessions that need you: running ones and ones waiting
 3. Drag the To Do card to Active to send the prepared prompt. The card runs in Active and moves to Review when it stops or asks for permission or an answer.
 4. Click a card to open its session. Mark it done from the prompt-bar Kanban button, or drag it to Done.
 5. To bring a session onto the board that was not started there, run `/kanban` in it. `/kanban` with no argument enables the session.
-6. Type in **Search sessions...** to search prompts and replies across the current workspace's cards, and pick **All**, **User** or **Assistant** to search both sides or only one.
+6. Type in **Search sessions...** to filter the current workspace's cards by title. Pick **Messages**, **User** or **Assistant** to search their prompts and replies instead.
 7. Open a session and click **Scratch files** in its toolbar to list that session's scratch files and those of its handoff parents. Pick a file to read it in a window.
 
 ## Controls & gestures
@@ -88,11 +90,12 @@ The card footer shows a `Permission`, `Question` or `Stopped` pill for sessions 
 
 | Where | Gesture | Result |
 |---|---|---|
-| Search sessions... | type | After a short pause, replaces the board with matching sessions ordered newest-first, a snippet each, the focused session's matching messages, and its preview |
-| Search sessions... | `Down` / `Up` | Moves the focus through results |
-| Search sessions... | `Enter` | Opens the focused session |
-| Search sessions... | `Esc` | Clears the search, including its role filter, and shows the board |
-| Search sessions..., **All** / **User** / **Assistant** | click | Searches both prompts and replies, only your prompts, or only the agent's replies. Shown only while the query is not empty |
+| Search sessions... | type | With **Title** selected (the default), shows only the cards whose title contains the text, ignoring case |
+| Search sessions..., **Messages** / **User** / **Assistant** | click | After a short pause, replaces the board with sessions whose messages match (both sides, your prompts, or the agent's replies), newest first, with a snippet each, the focused session's matching messages, and its preview. Further typing keeps searching messages |
+| Search sessions... | `Down` / `Up` | Moves the focus through message search results |
+| Search sessions... | `Enter` | Opens the focused message search result |
+| Search sessions... | `Esc` | Clears the text, returns to **Title**, and shows the whole board |
+| Search sessions..., **Title** | click | Returns from message results to the board filtered by title. The control is shown only while the query is not empty |
 | Result row | double click | Opens the session |
 | Focused result, `Matching messages` | click | Folds or unfolds the matching messages under the result |
 | Matching message row | click | Scrolls the preview to that message with the searched words highlighted |
@@ -131,10 +134,10 @@ The other options are in the [package README](https://github.com/lukstei/dsh-plu
 
 ## Works with
 
-- **Session workspace** ([`@lukstei/dsh-client-session-tabs`](/guide/dsh-client-session-tabs), optional): one session at full width with the status dot in its toolbar; a session you open by hand keeps a row with a close button until you close it. Marking a session done or putting it on hold removes its row, and if it is on screen, the next listed session takes its place. Without it, clicks just open the session.
+- **Session workspace** ([`@lukstei/dsh-client-session-tabs`](/guide/dsh-client-session-tabs), optional): one session in a left-aligned, capped-width workspace with the status dot in its toolbar; a session you open by hand keeps a row with a close button until you close it. Marking a session done or putting it on hold removes its row, and if it is on screen, the next listed session takes its place. Without it, clicks just open the session.
 - **Favicon badge** ([`@lukstei/dsh-client-favicon`](/guide/dsh-client-favicon-notify), optional): shows the number of sessions in Review in the tab icon.
 - **App badge** ([`@lukstei/dsh-client-notify`](/guide/dsh-client-favicon-notify), optional): shows the count of sessions whose last turn finished in the last 30 minutes, so a long run still counts when it lands.
-- **Session search** (`sessionQuery` with a backend such as SQLite, plus remote access): needed for message-text search. Without it the board still works.
+- **Session search** (`sessionQuery` with a backend such as SQLite, plus remote access): needed for message-text search. Without it the board and the title filter still work.
 
 ## Good to know
 
@@ -143,13 +146,14 @@ The other options are in the [package README](https://github.com/lukstei/dsh-plu
 - Workspaces keep the order of the normal sidebar (drag them there to change it) and never move with activity. Inside a workspace, list order is alerts first, then running, then the start of the newest turn. A running session does not move while it works; asking it something new (or a scheduled turn starting) is what moves it. The time shown on a row is that turn start.
 - While the Kanban sidebar is open, the native **New Session** button and `Cmd/Ctrl+N` start a Kanban task instead of an unmanaged session (unless you are already viewing an empty Kanban session). Calls that specify a workspace or options keep the native behavior.
 - Done cards disappear from the board seven days after they were marked done unless pinned. The session is not deleted. Sending a message to a session clears its done, hold and review state.
-- The Done lane shows only its 30 topmost cards (pinned first, then newest). The lane count and a `Showing 30 of N` note keep the full number, and search still covers every Done session, so a long Done history does not slow the board down.
+- A handoff chain shows its latest session; `N older` opens the rest (a title filter opens every chain). A chain with at least one card in Done holds every member, including sessions older than seven days, sessions in other lanes (labelled with the lane; they also stay there) and sessions that are not on the board (labelled `Not on board`, including ones you removed). Cards that are not on the board open on click but cannot be dragged.
+- The Done lane shows only its 30 topmost entries (pinned first, then newest), where a handoff chain is one entry and is never cut. The lane count and a `Showing N of M` note count Done sessions, and the title filter and message search still cover every Done session.
 - Moving a card does not send a prompt, except a prepared To Do card dropped on Active, which sends its prompt; a held card only comes off hold.
 - The search preview shares the session's reading position: after jumping to a match, opening the session lands there.
 - Search covers only what you typed and what the agent wrote back. Injected context, scheduled and agent-to-agent messages, tool calls and reasoning are not searched.
 - After a plugin update, closed sessions can be missing from the board for a moment while their status is worked out again. This happens once.
 - The first search after DSH starts can take a while, because the search index is built then.
-- Your search is kept while the page is open. Opening a result and coming back to the board brings the same results back with the same session focused, the same role filter and the list at the same scroll position; clearing the search or reloading the page starts fresh, and typing a new search starts the list at the top.
+- Your search is kept while the page is open. Opening a result and coming back to the board brings the same results back with the same session focused, the same **Title / Messages / User / Assistant** choice and the list at the same scroll position; clearing the search or reloading the page starts fresh, and typing a new search starts the list at the top.
 - Model Experience: the agent only gets a `kanban_add_link` tool (in Kanban sessions) to save links. Its schema and a short instruction text add a few hundred characters of context. Nothing else is added.
 
 ## AGENTS.md addition

@@ -19,6 +19,9 @@ description: Continue a long session in a fresh one.
 - Lets you continue on a different model, including across native and ACP models.
 - Numbers the new session the way a fork numbers its child (`Fix split panes` → `Fix split panes (1)`) and moves the old one to Done on the Kanban board.
 - Adds an up-arrow button before the new session's title that opens the old session in a window.
+- Disables the old session's message box, which then reads "Handed off, continue in the new session".
+- Renders a successful `/handoff` command row as a clickable card that opens the launched session in a window.
+- Shows the parent session's last agent message at the top of the new transcript as a labeled, display-only card.
 
 ### Compaction vs. handoff {#compaction-and-handoff}
 
@@ -76,6 +79,7 @@ DeepSeek Harness includes compaction. This plugin adds handoff. Use compaction t
 2. Wait for the current turn to finish, then click the gauge. A new session replaces the old one on the same model.
 3. Or type `/handoff` in the composer and pick a model from the list to continue on another model.
 4. Read the summary (`Goal:`, `State:`, `Next:`) and confirm or correct the next step.
+5. Read the labeled last message from the parent session at the top of the new transcript if you want the exact previous reply; it is there for reference and is never sent to the model.
 
 ```text
 /handoff
@@ -111,6 +115,7 @@ The gauge appears only above the yellow bar. Below it nothing is shown.
 | Composer | slash command `/handoff` | Opens the model list (same as `/model`, current model highlighted); choosing a row hands off to that model |
 | Model list | type | Fuzzy search by model name |
 | Composer | slash command `/handoff <provider>/<model>` | Skips the list and hands off to that model; a wrong name returns an error before anything is created |
+| Source transcript | click the handoff command card | Opens the launched session as a window over the source session; Enter or Space activates the focused card. Running and failed commands stay plain rows, and a deleted target is not clickable |
 
 :::
 
@@ -135,13 +140,17 @@ See the [README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-s
 ## Good to know
 
 - The brief summarizes the session log (original goal, every user message, recent replies, the commits you presented) and lists top-level files from each source session's scratch directory. Tool output and reasoning are not included.
+- The new transcript starts with the parent session's last text-bearing agent message as a labeled Markdown card, kept in full with no length cap; the message is never added to the brief, follow-up, system prompt or model request. A parent with no text reply shows no card.
 - The commit cards the old session showed (from the Git review plugin) appear again in the new session, so you see which commits already happened; the [Sidecar card](/guide/dsh-sidecar) keeps each of those commits at the turn it was presented on.
 - With the [Sidecar card](/guide/dsh-sidecar) plugin installed, the new session starts with the old session's card; the turn that reads the brief does not count as work there.
 - Unsent text, `@` references, and quotes in the source composer move to the new session automatically when you hand off the session you are looking at; a session that is not on screen keeps its draft. File and image attachments cannot be carried over; if your draft had attachments, the new session notes that they were left behind.
 - After 5 idle minutes the bars drop to 70k and 100k, and they are also capped at 60% and 80% of the model's context window.
 - Handoff works from a session with at least one turn; a session without turns returns an error.
 - If a handoff fails after the new session was created, that session is archived; your current session stays as it was, so you can run `/handoff` again.
-- Model Experience: the new session gets one follow-up message telling the agent to read `HANDOFF.md` and to treat the brief's session chain as one whole session; nothing is added to tools or the system prompt.
+- The disabled message box in the old session is a web UI lock only: prompts sent by other means, such as agents or schedules, still run. To continue from the old session, fork it.
+- Model Experience: the new session gets one handoff-sourced follow-up instruction telling the agent to read `HANDOFF.md` and to treat the brief's session chain as one whole session; nothing is added to tools or the system prompt.
+- The new session starts with a separate collapsed handoff instruction card instead of a user message; expand it to see the brief link.
+- If the first turn in the new session fails with a retryable error such as a timeout or rate limit, the Send button does not switch to Continue; send a message to retry the first turn.
 
 ## Install
 

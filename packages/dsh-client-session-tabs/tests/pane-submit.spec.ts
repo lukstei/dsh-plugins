@@ -11,6 +11,12 @@ import { sessionTabsStore } from "../src/client/session-tabs-store.ts";
 import { showSessionForTest } from "./store-setup.ts";
 
 const ui = vi.hoisted(() => ({
+	host: {
+		placement: "stacked" as "stacked" | "side",
+		SessionProvider: ({ children }: { children?: unknown }) => children,
+		renderOverlay: () => null,
+		setRefocusOnClose: () => {},
+	},
 	sessionsState: {
 		byId: {} as Record<string, SessionSummary>,
 		projectionsBySession: {},
@@ -41,7 +47,7 @@ const refSlots: Array<{ current: unknown }> = [];
 vi.mock("react", () => ({
 	Component: class {},
 	createContext: () => ({ Provider: () => null }),
-	useContext: () => ({}),
+	useContext: () => ui.host,
 	useMemo: (factory: () => unknown) => factory(),
 	useRef: (initial: unknown) => {
 		const index = refIndex++;
@@ -129,6 +135,7 @@ describe("SplitPane auto-close on prompt submission", () => {
 	beforeEach(() => {
 		refSlots.length = 0;
 		refIndex = 0;
+		ui.host.placement = "stacked";
 		sessionTabsStore.clear();
 		showSessionForTest(sessionId);
 		ui.sessionState = {
@@ -304,5 +311,23 @@ describe("SplitPane auto-close on prompt submission", () => {
 		expect(sessionTabsStore.getOverlay(sessionId)).toBeUndefined();
 		sessionTabsStore.closeOverlay(sessionId);
 		expect(sessionTabsStore.getOverlay(sessionId)).toBeUndefined();
+	});
+
+	it("keeps file and slot overlays open on submission in the side placement", () => {
+		ui.host.placement = "side";
+		sessionTabsStore.open(sessionId, {
+			kind: "slot",
+			slotName: "split.test",
+			title: "Inspector",
+			props: {},
+		});
+		renderPane();
+		ui.inputState.phase = "sending";
+		renderPane();
+		expect(sessionTabsStore.getOverlay(sessionId)?.kind).toBe("slot");
+
+		ui.sessionState.pendingSubmissions = [{ requestId: "req-1" }];
+		renderPane();
+		expect(sessionTabsStore.getOverlay(sessionId)?.kind).toBe("slot");
 	});
 });

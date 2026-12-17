@@ -116,7 +116,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 			view: (state) =>
 				sidecarView(state, config.exclude, undefined, route !== undefined),
 		},
-		stateVersion: 6,
+		stateVersion: 7,
 	});
 	ctx.effect(() => () => {
 		projection.dispose();
@@ -391,8 +391,8 @@ export class SidecarRunner {
 	}
 
 	/**
-	 * Sync the DSH session title for the first goal and its renames while
-	 * respecting manual/handoff/fork titles and ignoring goal switches.
+	 * Sync the DSH session title for the first goal and its renames, ignoring
+	 * goal switches. A `user` title Sidecar did not write is never replaced.
 	 */
 	private syncTitle(
 		session: Session,
@@ -402,31 +402,29 @@ export class SidecarRunner {
 		const titleApi = this.deps.title;
 		const goal = patch.goalChange;
 		if (titleApi === undefined || goal === undefined) return undefined;
-		const current = titleApi.get(session);
-		if (goal.action === "set") {
-			if (current !== undefined && current.source.kind === "user")
-				return undefined;
-			return this.renameSession(titleApi, session, goal.text);
-		}
+		if (goal.action !== "set" && goal.action !== "rename") return undefined;
 		if (goal.action === "rename") {
 			const goals =
 				state.card === null
 					? []
 					: state.card.timeline.filter(({ kind }) => kind === "goal");
 			if (goals.length !== 1) return undefined;
-			const owned = state.sessionTitle;
-			if (
-				owned === undefined ||
-				current === undefined ||
-				current.source.kind !== "user" ||
-				current.eventSeq !== owned.eventSeq ||
-				current.title !== owned.title
-			) {
-				return undefined;
-			}
-			return this.renameSession(titleApi, session, goal.text);
 		}
-		return undefined;
+		const current = titleApi.get(session);
+		const owned = state.sessionTitle;
+		// A person or another tool set this `user` title.
+		if (
+			current !== undefined &&
+			current.source.kind === "user" &&
+			!(
+				owned !== undefined &&
+				current.eventSeq === owned.eventSeq &&
+				current.title === owned.title
+			)
+		) {
+			return undefined;
+		}
+		return this.renameSession(titleApi, session, goal.text);
 	}
 
 	private renameSession(

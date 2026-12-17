@@ -17,7 +17,12 @@ import { createElement } from "react";
 import { launchedSessionId } from "../launch.ts";
 import { CONFIG_GLOBAL, type LimitsConfig } from "../limits.ts";
 import { type AcpUsageSubscribe, setAcpUsageSubscriber } from "./acp-usage.ts";
+import { HandoffCommand } from "./handoff-command.ts";
 import { ParentButton } from "./parent-button.ts";
+import {
+	ParentMessageCard,
+	parentMessageDefinition,
+} from "./parent-message.ts";
 import { HandoffRing } from "./ring.ts";
 import { registerHandoffStyles } from "./styles.ts";
 
@@ -28,9 +33,12 @@ export const inject = [
 	"commandUi",
 	"modelDirectories",
 	"conversation",
+	"uiConversation",
 ];
 
 const PLUGIN_ID = "dsh-session-handoff";
+
+const HANDED_OFF_REASON = "Handed off, continue in the new session";
 
 const ATTACHMENTS_DROPPED_NOTICE =
 	"Attached files or images from the previous session's draft were not carried over.";
@@ -41,7 +49,8 @@ interface CarryoverDraft {
 }
 
 function extractCarryoverDraft(state: InputState): CarryoverDraft | undefined {
-	if (state.phase !== "plain") return undefined;
+	// edge case: a draft that starts with a command chip is `claimed`, yet unsent like any other.
+	if (state.phase !== "plain" && state.phase !== "claimed") return undefined;
 	const trimmed = state.draft.trim();
 	const isHandoffDraft =
 		/^\/handoff(?:\s|$)/u.test(trimmed) ||
@@ -224,7 +233,30 @@ export function apply(ctx: Context): void {
 		off.set(id, unsubscribe);
 	};
 
+	/** Sessions whose composer this plugin blocked; other plugins' blocks are left alone. */
+	const locked = new Set<SessionId>();
+	// UI only: the Host still accepts prompts for a handed-off session. Read from the
+	// children's parent link, so a fork of the source stays writable.
+	const lockHandedOff = (): void => {
+		const parents = new Set<SessionId>();
+		for (const summary of Object.values(sessions.list.getSnapshot().byId)) {
+			if (summary.projectionValues === undefined) continue;
+			const parent = summary.projectionValues.handoffParent;
+			if (parent !== undefined && parent !== null) parents.add(parent);
+		}
+		for (const id of parents) {
+			ctx.conversation.blocks.set(id, { reason: HANDED_OFF_REASON });
+			locked.add(id);
+		}
+		for (const id of locked) {
+			if (parents.has(id)) continue;
+			ctx.conversation.blocks.set(id, undefined);
+			locked.delete(id);
+		}
+	};
+
 	const sync = (): void => {
+		lockHandedOff();
 		for (const id of sessions.list.getSnapshot().ids) {
 			if (off.has(id)) continue;
 			watch(id);
@@ -283,6 +315,51 @@ export function apply(ctx: Context): void {
 		"session-handoff: commandview",
 	);
 
+	ctx.effect(
+		() =>
+			ctx.slots.inject("conversation.chat.commandview", () =>
+				ctx.slots.register(
+					{
+						name: "conversation.chat.commandview",
+						key: "handoff",
+						inject: () => ({
+							openSessionWindow: (hostId: SessionId, target: SessionId) => {
+								try {
+									ctx.sessionTabs.open(hostId, { kind: "session", target });
+								} catch (error) {
+									console.warn(
+										"session-handoff: could not open the launched session",
+										error,
+									);
+								}
+							},
+						}),
+					},
+					HandoffCommand,
+				),
+			),
+		"session-handoff: handoff command card",
+	);
+
+	ctx.effect(
+		() => ctx.uiConversation.events.register(parentMessageDefinition),
+		"session-handoff: parent message node",
+	);
+
+	ctx.effect(
+		() =>
+			ctx.slots.inject("conversation.chat.node", () =>
+				ctx.slots.register(
+					{
+						name: "conversation.chat.node",
+						key: "parent-message",
+					},
+					ParentMessageCard,
+				),
+			),
+		"session-handoff: parent message card",
+	);
+
 	// Optional: the ACP adapter's remote exists only while that plugin is mounted. Outside this
 	// scope the subscriber stays unset and the ring falls back to the DSH `contextPressure`.
 	// `remote` is requested alongside, as the adapter's own client does for its namespace.
@@ -328,6 +405,8 @@ export function apply(ctx: Context): void {
 	ctx.effect(
 		() => () => {
 			dispose();
+			for (const id of locked) ctx.conversation.blocks.set(id, undefined);
+			locked.clear();
 			for (const unsubscribe of off.values()) unsubscribe();
 			off.clear();
 			for (const reference of running.values()) reference.release();

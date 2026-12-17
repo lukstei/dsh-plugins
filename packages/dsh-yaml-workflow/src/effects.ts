@@ -315,6 +315,9 @@ export abstract class WorkflowEffectContext {
 	 */
 	abstract whenIdle(): Promise<void>;
 
+	/** Whether the agent is currently executing a turn, read synchronously for immediate `/wf` feedback. */
+	abstract isAgentBusy(): boolean;
+
 	/**
 	 * Purpose: Determines whether a session title has already been set in the event log.
 	 * Contract:
@@ -918,6 +921,10 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 
 	whenIdle(): Promise<void> {
 		return this.agent.whenIdle();
+	}
+
+	isAgentBusy(): boolean {
+		return this.agent.status === "running";
 	}
 }
 

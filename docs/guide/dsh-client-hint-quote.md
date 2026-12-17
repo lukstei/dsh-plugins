@@ -29,7 +29,7 @@ description: Quote a visible sentence into the composer with keyboard hints.
 | Where | Gesture | Result |
 | --- | --- | --- |
 | Focused prompt field, or the only visible one | `F4` | Start or stop hint mode |
-| Agent text (any message, also between tool calls) | Select text | A floating Quote button quotes the selection into that view's composer |
+| Agent text (any message, also between tool calls) | Select text | A floating Quote text button quotes the selection into that view's composer |
 | Hint mode | `Tab` | Switch between sentence and paragraph targets |
 | Hint mode | `Backspace` | Remove the last typed letter |
 | Hint mode | Any non-label key or click | Leave hint mode |
@@ -46,7 +46,7 @@ None. The hotkey and alphabet are fixed.
 
 - The hotkey does nothing when several prompt fields are visible and none is focused.
 - Scrolling is fine: labels refresh once you stop, but a sentence keeps the letter it had, so one you already read still points at the same place. A half-typed label is dropped.
-- Intermediate agent messages between tool calls are quotable too. For final replies the Quote button on selection is the app's own.
+- Intermediate agent messages between tool calls are quotable too. For final replies the Quote text button on selection is the app's own.
 - If the composer rejects the quote, the sentence is copied to the clipboard as a markdown quote.
 - Code and diff views are always labelled line by line; `Tab` only changes how prose is split.
 - Inline code is quoted as one piece, a leading list number (`1.`) stays with its sentence, and a code block is labelled one line at a time. A file mention or a link is quoted as a markdown link, so the quote keeps the visible name and the path or URL. Paths inside the folder of the session you quote into are written relative to it.

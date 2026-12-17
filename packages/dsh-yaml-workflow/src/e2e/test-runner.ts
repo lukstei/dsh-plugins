@@ -614,6 +614,10 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 		});
 	}
 
+	isAgentBusy(): boolean {
+		return this.busy;
+	}
+
 	resolveIdle(): void {
 		this.busy = false;
 		const resolvers = this.whenIdleResolvers;

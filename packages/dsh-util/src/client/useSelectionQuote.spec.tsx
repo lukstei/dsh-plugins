@@ -311,14 +311,14 @@ describe("useSelectionQuote", () => {
 		});
 		const stateEl = host.querySelector('[data-testid="quote-state"]');
 		assert(stateEl);
-		assert.equal(JSON.parse(stateEl.textContent ?? "{}").top, 68);
+		assert.equal(JSON.parse(stateEl.textContent ?? "{}").top, 62);
 
 		rect.top = 200;
 		rect.bottom = 212;
 		await act(async () => {
 			window.dispatchEvent(new Event("scroll"));
 		});
-		assert.equal(JSON.parse(stateEl.textContent ?? "{}").top, 168);
+		assert.equal(JSON.parse(stateEl.textContent ?? "{}").top, 162);
 
 		rect.top = -80;
 		rect.bottom = -68;

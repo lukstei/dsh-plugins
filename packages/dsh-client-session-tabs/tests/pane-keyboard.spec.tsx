@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	SessionPaneContent,
+	SessionTabsView,
 	TabOverlayContent,
 } from "../src/client/SessionTabs.tsx";
 import { sessionTabsStore } from "../src/client/session-tabs-store.ts";
@@ -58,16 +59,21 @@ afterEach(() => {
 
 const openFile = (path: string) =>
 	act(() => {
-		sessionTabsStore.open(HOST, {
-			kind: "file",
-			address: `dsh-resource://file/session/session-1/${path}`,
-			ownerSessionId: HOST,
-			path,
-		});
+		sessionTabsStore.open(
+			HOST,
+			{
+				kind: "file",
+				address: `dsh-resource://file/session/session-1/${path}`,
+				ownerSessionId: HOST,
+				path,
+			},
+			{ stack: true },
+		);
 	});
 
 function renderPane() {
-	const props = {
+	const composer = <div data-composer-input tabIndex={-1} />;
+	const paneProps = {
 		sessionId: HOST,
 		useSession: (select: (s: unknown) => unknown) =>
 			select({ pendingSubmissions: [], blank: false, openState: "open" }),
@@ -75,15 +81,29 @@ function renderPane() {
 		useConversation: (select: (s: unknown) => unknown) =>
 			select({ activeTargets: new Set() }),
 		useSessions: (select: (s: unknown) => unknown) => select({ byId: {} }),
-		renderSlot: () => null,
-		renderFactorySlot: () => <div data-composer-input tabIndex={-1} />,
-		SessionProvider: ({ children }: { children?: ReactNode }) => children,
+		renderFactorySlot: () => composer,
 		openWorkspace: async () => {},
 	};
+	const renderFactorySlot = (name: string) =>
+		name === "conversation.content" ? composer : null;
 	act(() =>
 		root.render(
-			<SessionPaneContent
-				{...(props as unknown as ComponentProps<typeof SessionPaneContent>)}
+			<SessionTabsView
+				{...({
+					renderSlot: (name: string) =>
+						name === "sessionTabs.pane" ? (
+							<SessionPaneContent
+								{...(paneProps as unknown as ComponentProps<
+									typeof SessionPaneContent
+								>)}
+							/>
+						) : null,
+					renderFactorySlot,
+					useSessions: (
+						select: (s: { byId: Record<string, never> }) => unknown,
+					) => select({ byId: {} }),
+					SessionProvider: ({ children }: { children?: ReactNode }) => children,
+				} as unknown as ComponentProps<typeof SessionTabsView>)}
 			/>,
 		),
 	);

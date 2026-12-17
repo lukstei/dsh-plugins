@@ -120,7 +120,7 @@ const ENTRY_LENGTH =
 	"ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.";
 const TASK_DESCRIPTION = `Summarize the user’s main intent in one plain line, ${ENTRY_LENGTH}`;
 const GOAL_DESCRIPTION =
-	"The session’s overall goal. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.";
+	"The session’s overall goal. When a ticket number or issue ID is known from the conversation, start the goal text with it followed by the goal, for example ABC-123 Add dark mode; never invent an ID. Set it on the first call; afterwards omit it to keep the goal, and change it only when the messages support that change.";
 const GOAL_TEXT_DESCRIPTION = `The goal text, in one plain line, ${ENTRY_LENGTH}`;
 const SET_DESCRIPTION =
 	"The session’s wanted overall outcome; never a task, file, package or first step.";
@@ -253,8 +253,9 @@ function goalField(
 	goals: readonly { readonly text: string }[],
 ): Record<string, unknown> {
 	if (goals.length === 0) {
+		// smell: a single-branch oneOf is dropped by some routes, leaving the model a bare goal field; a plain object keeps the nested shape.
 		return {
-			oneOf: [goalVariant(goalText("set", SET_DESCRIPTION))],
+			...goalVariant(goalText("set", SET_DESCRIPTION)),
 			description: GOAL_DESCRIPTION,
 		};
 	}
@@ -266,7 +267,7 @@ function goalField(
 	if (earlier.length > 0) {
 		variants.push(
 			goalVariant({
-				action: { const: "resume" },
+				action: { type: "string", enum: ["resume"] },
 				goal: {
 					type: "string",
 					enum: earlier,
@@ -323,7 +324,11 @@ function goalText(
 	actionDescription: string,
 ): Record<string, Record<string, unknown>> {
 	return {
-		action: { const: action, description: actionDescription },
+		action: {
+			type: "string",
+			enum: [action],
+			description: actionDescription,
+		},
 		text: {
 			type: "string",
 			minLength: 1,

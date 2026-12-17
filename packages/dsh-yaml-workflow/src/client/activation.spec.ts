@@ -98,5 +98,9 @@ test("workflow-runner client activation smoke test", async () => {
 		name: "conversation.chat.node",
 		key: "wf-print",
 	});
+	expect(registeredSlots).toContainEqual({
+		name: "conversation.chat.node",
+		key: "wf-queue",
+	});
 	expect(listCommandViews.map((view) => view())).toEqual([null]);
 });

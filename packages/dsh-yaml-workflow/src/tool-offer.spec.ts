@@ -82,6 +82,31 @@ test("real tools service: a step captured right after a Session event declares t
 	await agentEvents(ctx, live).serial("agent/created", { source: "startup" });
 	assert.deepEqual(declared(live), []);
 
+	const queueRecord = {
+		kind: "queue",
+		queue: {
+			queueId: "cmd-queued",
+			runId: "cmd-queued",
+			owner: "live",
+			state: "queued",
+			rawInput: "wf.yaml",
+		},
+	};
+	append(live, runRecord(queueRecord));
+	assert.deepEqual(
+		declared(live),
+		[],
+		"a queue record alone does not offer wf_validate",
+	);
+	append(
+		live,
+		runRecord({
+			kind: "queue",
+			queue: { ...queueRecord.queue, state: "failed", error: "cancelled" },
+		}),
+	);
+	assert.deepEqual(declared(live), []);
+
 	append(live, runRecord({ kind: "def", def: definition }));
 	append(
 		live,

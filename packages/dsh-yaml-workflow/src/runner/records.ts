@@ -18,15 +18,67 @@ export interface RunDefinition {
 	readonly invocation: WorkflowInvocation;
 }
 
+export type QueueState = "queued" | "failed" | "cancelled";
+
+/**
+ * Presentation-only record of a `/wf` command accepted while the agent is busy.
+ * It does not participate in `fold` or `projectRun`; the run's `def` with the same `runId` supersedes it.
+ */
+export interface QueueRecord {
+	readonly queueId: string;
+	readonly runId: string;
+	readonly owner: string;
+	readonly state: QueueState;
+	readonly rawInput: string;
+	readonly error?: string;
+}
+
 export type RunRecord =
 	| { readonly kind: "event"; readonly event: RunEvent }
 	| { readonly kind: "def"; readonly def: RunDefinition }
-	| { readonly kind: "display"; readonly display: DisplayRecord };
+	| { readonly kind: "display"; readonly display: DisplayRecord }
+	| { readonly kind: "queue"; readonly queue: QueueRecord };
 
 type LogEntry = { readonly type: string; readonly data?: unknown };
 
 function isObject(value: unknown): value is object {
 	return typeof value === "object" && value !== null;
+}
+
+function isQueueState(value: unknown): value is QueueState {
+	return value === "queued" || value === "failed" || value === "cancelled";
+}
+
+function isQueueRecord(value: unknown): value is QueueRecord {
+	if (!isObject(value)) return false;
+	if (
+		!("queueId" in value) ||
+		typeof value.queueId !== "string" ||
+		value.queueId.length === 0
+	)
+		return false;
+	if (
+		!("runId" in value) ||
+		typeof value.runId !== "string" ||
+		value.runId.length === 0
+	)
+		return false;
+	if (
+		!("owner" in value) ||
+		typeof value.owner !== "string" ||
+		value.owner.length === 0
+	)
+		return false;
+	if (!("state" in value) || !isQueueState(value.state)) return false;
+	if (!("rawInput" in value) || typeof value.rawInput !== "string")
+		return false;
+	if (
+		"error" in value &&
+		value.error !== undefined &&
+		typeof value.error !== "string"
+	)
+		return false;
+	return true;
 }
 
 /**
@@ -40,6 +92,8 @@ function isRunRecord(value: unknown): value is RunRecord {
 			return "event" in value;
 		case "display":
 			return "display" in value;
+		case "queue":
+			return "queue" in value && isQueueRecord(value.queue);
 		case "def":
 			return (
 				"def" in value &&
@@ -87,6 +141,13 @@ function readRecords(log: readonly LogEntry[]): RunRecord[] {
 export function readRunEvents(log: readonly LogEntry[]): unknown[] {
 	return readRecords(log).flatMap((record) =>
 		record.kind === "event" ? [record.event] : [],
+	);
+}
+
+/** Queue presentation records in log order; other record kinds are skipped. */
+export function readQueueRecords(log: readonly LogEntry[]): QueueRecord[] {
+	return readRecords(log).flatMap((record) =>
+		record.kind === "queue" ? [record.queue] : [],
 	);
 }
 

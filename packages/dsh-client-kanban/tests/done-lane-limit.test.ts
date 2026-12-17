@@ -19,6 +19,7 @@ import { DONE_LANE_VISIBLE_LIMIT } from "../src/types.ts";
 
 const ui = vi.hoisted(() => ({
 	jsx: vi.fn((_type: unknown, _props: unknown) => null),
+	effect: vi.fn((_effect: () => unknown) => {}),
 }));
 vi.mock("react", () => ({
 	useState: <T>(
@@ -31,7 +32,7 @@ vi.mock("react", () => ({
 			vi.fn<Dispatch<SetStateAction<T | undefined>>>(),
 		];
 	},
-	useEffect: () => {},
+	useEffect: ui.effect,
 	useMemo: (compute: () => unknown) => compute(),
 	useCallback: (callback: unknown) => callback,
 	useRef: (current: unknown) => ({ current }),
@@ -90,7 +91,7 @@ function elementOf(className: string): ComponentProps<"div"> {
 	return call[1] as ComponentProps<"div">;
 }
 
-beforeEach(() => ui.jsx.mockClear());
+beforeEach(() => vi.clearAllMocks());
 
 test("mounts only the Done lane limit and keeps the full header count", () => {
 	const sessions = doneSessions(DONE_LANE_VISIBLE_LIMIT + 5);
@@ -135,16 +136,23 @@ test("leaves unlimited lanes whole", () => {
 	).toHaveLength(DONE_LANE_VISIBLE_LIMIT + 5);
 });
 
-test("caps the Done lane of the board at the visible limit", () => {
-	const sessions = doneSessions(DONE_LANE_VISIBLE_LIMIT + 5);
+/** Renders the pane over one Done lane and returns the Done section's props. */
+function renderPane(
+	sessions: readonly SessionSummary[],
+	others: readonly SessionSummary[] = [],
+	overrides: Partial<KanbanPaneInjected> = {},
+	workspaceItems: WorkspaceSnapshot["items"] = [],
+): ComponentProps<typeof KanbanSection> {
 	const list: SessionListState = {
-		ids: sessions.map((session) => session.id),
-		byId: Object.fromEntries(sessions.map((session) => [session.id, session])),
+		ids: [...sessions, ...others].map((session) => session.id),
+		byId: Object.fromEntries(
+			[...sessions, ...others].map((session) => [session.id, session]),
+		),
 		phase: "ready",
 		projectionsBySession: {},
 	};
 	const workspaces: WorkspaceSnapshot = {
-		items: [],
+		items: workspaceItems,
 		archivedSessionIds: [],
 		pinnedSessionIds: [],
 		state: "idle",
@@ -173,10 +181,11 @@ test("caps the Done lane of the board at the visible limit", () => {
 		unholdSession: async () => {},
 		markDone: async () => {},
 		reopen: async () => {},
+		...overrides,
 	};
 	vi.mocked(useKanban).mockReturnValue({
 		activeSessionId: undefined,
-		workspaces: [],
+		workspaces: workspaceItems,
 		workspaceCounts: new Map(),
 		totalCounts: { running: 0, inReview: 0, recentInReview: 0, alerts: 0 },
 		sidebarSessions: [],
@@ -199,7 +208,162 @@ test("caps the Done lane of the board at the visible limit", () => {
 			(sectionProps as ComponentProps<typeof KanbanSection>).lane === "done",
 	);
 	assert(section);
-	const doneSection = section[1] as ComponentProps<typeof KanbanSection>;
+	return section[1] as ComponentProps<typeof KanbanSection>;
+}
+
+test("caps the Done lane of the board at the visible limit", () => {
+	const doneSection = renderPane(doneSessions(DONE_LANE_VISIBLE_LIMIT + 5));
+
 	expect(doneSection.sessions).toHaveLength(DONE_LANE_VISIBLE_LIMIT + 5);
 	expect(doneSection.visibleLimit).toBe(DONE_LANE_VISIBLE_LIMIT);
+});
+
+test("keeps a chain when only a relative outside Done matches the title", () => {
+	const [child, unrelated] = doneSessions(2);
+	const parent: SessionSummary = {
+		...doneSession(9),
+		displayTitle: "Alpha",
+		projectionValues: { kanban: null },
+	};
+	const linked: SessionSummary = {
+		...child,
+		projectionValues: { ...child.projectionValues, handoffParent: parent.id },
+	} as SessionSummary;
+	const searchViewStore = new KanbanSearchViewStore();
+	searchViewStore.set({ query: "alpha" });
+
+	const doneSection = renderPane([linked, unrelated], [parent], {
+		searchViewStore,
+	});
+
+	expect(doneSection.sessions).toEqual([linked]);
+	expect(doneSection.chains).toEqual([[linked, parent]]);
+	expect(
+		ui.jsx.mock.calls.some(([, props]) =>
+			String((props as { children?: unknown }).children).startsWith(
+				"No matching titles",
+			),
+		),
+	).toBe(false);
+});
+
+test("loads the status of chain members the view does not cover", () => {
+	const [child] = doneSessions(1);
+	const parent: SessionSummary = { ...doneSession(9), projectionValues: {} };
+	const linked = {
+		...child,
+		projectionValues: { ...child.projectionValues, handoffParent: parent.id },
+	} as SessionSummary;
+	const fillStatus = vi.fn();
+	// edge case: the selected workspace does not hold the parent
+	const workspace = {
+		workspaceId: "ws",
+		path: "/ws",
+		sessionIds: [linked.id],
+	} as unknown as WorkspaceSnapshot["items"][number];
+
+	renderPane([linked], [parent], { fillStatus }, [workspace]);
+	for (const [effect] of ui.effect.mock.calls) {
+		// edge case: other pane effects need a DOM
+		if (String(effect).includes("fillStatus")) effect();
+	}
+
+	expect(fillStatus).toHaveBeenCalledWith([parent.id]);
+});
+
+test("limits chains, never cuts one, and marks members from elsewhere", () => {
+	const [latest, older, next] = doneSessions(3);
+	const stray: SessionSummary = {
+		...doneSession(9),
+		projectionValues: { kanban: null },
+	};
+	KanbanSection({
+		lane: "done",
+		title: "Done",
+		sessions: [older, next],
+		chains: [[latest, older, stray], [next]],
+		getLane: (id) => (id === latest.id ? "review" : "done"),
+		expandChains: true,
+		visibleLimit: 1,
+		onSelect: () => {},
+		onOpenLink: () => {},
+		onDropSession: () => {},
+	});
+
+	const cards = ui.jsx.mock.calls
+		.filter(([type]) => type === KanbanCard)
+		.map(([, props]) => props as ComponentProps<typeof KanbanCard>);
+	expect(cards.map((card) => [card.session.id, card.lane, card.note])).toEqual([
+		["done-0", "review", "Review"],
+		["done-1", "done", undefined],
+		["done-9", "done", "Not on board"],
+	]);
+	expect(cards[2].onTransition).toBeUndefined();
+	expect(elementOf("dsh-kanban-hidden-note").children).toEqual([
+		"Showing ",
+		1,
+		" of ",
+		2,
+	]);
+});
+
+test("claims no board state for a chain member whose status is not loaded", () => {
+	const [latest] = doneSessions(1);
+	const unloaded: SessionSummary = { ...doneSession(9), projectionValues: {} };
+	KanbanSection({
+		lane: "done",
+		title: "Done",
+		sessions: [latest],
+		chains: [[latest, unloaded]],
+		getLane: (id) => (id === latest.id ? "done" : "todo"),
+		expandChains: true,
+		onSelect: () => {},
+		onOpenLink: () => {},
+		onDropSession: () => {},
+	});
+	const [, card] = ui.jsx.mock.calls
+		.filter(([type]) => type === KanbanCard)
+		.map(([, props]) => props as ComponentProps<typeof KanbanCard>);
+	expect([card.note, card.onTransition]).toEqual([undefined, undefined]);
+
+	ui.jsx.mockClear();
+	KanbanCard(card);
+	const root = ui.jsx.mock.calls
+		.map(([, props]) => props as ComponentProps<"div">)
+		.find((props) => props.className?.startsWith("dsh-kanban-card "));
+	expect(root?.draggable).toBe(false);
+	expect(
+		ui.jsx.mock.calls.some(
+			([, props]) => (props as { children?: unknown }).children === "On hold",
+		),
+	).toBe(false);
+});
+
+test("folds older chain members until asked, except while filtering", () => {
+	const [latest, older] = doneSessions(2);
+	const mounted = (expandChains: boolean) => {
+		ui.jsx.mockClear();
+		KanbanSection({
+			lane: "done",
+			title: "Done",
+			sessions: [latest, older],
+			chains: [[latest, older]],
+			expandChains,
+			onSelect: () => {},
+			onOpenLink: () => {},
+			onDropSession: () => {},
+		});
+		return ui.jsx.mock.calls
+			.filter(([type]) => type === KanbanCard)
+			.map(
+				([, props]) => (props as ComponentProps<typeof KanbanCard>).session.id,
+			);
+	};
+
+	expect(mounted(false)).toEqual([latest.id]);
+	expect(elementOf("dsh-kanban-chain-toggle")).toHaveProperty(
+		"aria-expanded",
+		false,
+	);
+	expect(mounted(true)).toEqual([latest.id, older.id]);
 });

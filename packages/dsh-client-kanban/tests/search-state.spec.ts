@@ -66,23 +66,23 @@ describe("KanbanSearchViewStore", () => {
 		expect(store.getResultsScrollTop()).toBe(0);
 	});
 
-	it("keeps the role only while a query is present and resets the offset when it changes", () => {
+	it("keeps the mode only while a query is present and resets the offset when it changes", () => {
 		const store = new KanbanSearchViewStore();
-		store.set({ query: "auth", role: "user" });
-		expect(store.getSnapshot()).toEqual({ query: "auth", role: "user" });
+		store.set({ query: "auth", mode: "user" });
+		expect(store.getSnapshot()).toEqual({ query: "auth", mode: "user" });
 		store.setResultsScrollTop(140);
-		store.set({ query: "auth", role: "user", focusedId: sid("s1") });
+		store.set({ query: "auth", mode: "user", focusedId: sid("s1") });
 		expect(store.getResultsScrollTop()).toBe(140);
-		store.set({ query: "auth", role: "assistant" });
+		store.set({ query: "auth", mode: "assistant" });
 		expect(store.getResultsScrollTop()).toBe(0);
 		store.setResultsScrollTop(90);
-		store.set({ query: "  auth  ", role: "assistant" });
+		store.set({ query: "  auth  ", mode: "assistant" });
 		expect(store.getResultsScrollTop()).toBe(90);
 		expect(store.getSnapshot()).toEqual({
 			query: "  auth  ",
-			role: "assistant",
+			mode: "assistant",
 		});
-		store.set({ query: "", role: "assistant" });
+		store.set({ query: "", mode: "assistant" });
 		expect(store.getSnapshot()).toEqual({ query: "" });
 	});
 });

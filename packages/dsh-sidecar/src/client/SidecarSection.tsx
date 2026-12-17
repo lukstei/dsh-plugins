@@ -31,11 +31,7 @@ import {
 } from "@lukstei/dsh-util/client/session-activity.ts";
 import { activeSubagentParentIds } from "@lukstei/dsh-util/hack/subagent-hierarchy";
 import { shortSha } from "@lukstei/dsh-util/review";
-import type {
-	SidecarCard,
-	SidecarCommit,
-} from "@lukstei/dsh-util/sidecar/types.ts";
-import { formatAge } from "@lukstei/dsh-util/time";
+import { formatAge, formatCompactAge } from "@lukstei/dsh-util/time";
 import type { PresentedReviewScope } from "@lukstei/dsh-util/types";
 import {
 	type FocusEvent,
@@ -52,6 +48,11 @@ import {
 import { ReplyIcon } from "./ReplyIcon.tsx";
 import type { SidecarRevealOutcome, SidecarRevealTarget } from "./reveal.ts";
 import { useRowVisibility } from "./row-visibility.ts";
+import {
+	type OrderedRow,
+	orderTimeline,
+	type TimelineRow,
+} from "./timeline-order.ts";
 import { type RowClass, windowTimeline } from "./timeline-window.ts";
 
 /** The glyph of each row kind, with the label that names it; the Ladle story draws its legend from here. */
@@ -88,6 +89,12 @@ interface RowAction {
 	readonly run: () => void;
 }
 
+/** The relative-time pill an expanded timeline row shows at its right edge. */
+interface RowAge {
+	readonly short: string;
+	readonly label: string;
+}
+
 /** The current time, refreshed every minute so a stale card's age keeps counting. */
 function useMinuteClock(): number {
 	const [now, setNow] = useState(() => Date.now());
@@ -113,6 +120,7 @@ function useMinuteClock(): number {
  * @param props.nextStep - render the row as a next step of this kind: leading reply icon, emphasized when required.
  * @param props.peek - the answer passage this next step came from; hovering or focusing the row highlights it.
  * @param props.system - render the card's own copy, not a model-written entry.
+ * @param props.age - relative time pill for an expanded timeline row.
  * @returns the native panel row.
  */
 function TextRow({
@@ -127,6 +135,7 @@ function TextRow({
 	nextStep,
 	peek,
 	system,
+	age,
 }: {
 	text: string;
 	icon?: ReactNode;
@@ -139,6 +148,7 @@ function TextRow({
 	nextStep?: "required" | "optional";
 	peek?: QuoteSource | undefined;
 	system?: boolean;
+	age?: RowAge | undefined;
 }) {
 	const [element, setElement] = useState<HTMLSpanElement | null>(null);
 	// The expanded text's own string: a patch that replaces the text folds the row.
@@ -190,7 +200,16 @@ function TextRow({
 			<span data-row-part="tag" aria-hidden="true">
 				Required
 			</span>
-		) : null;
+		) : age === undefined ? null : (
+			<span
+				data-row-part="tag"
+				role="img"
+				aria-label={age.label}
+				title={age.label}
+			>
+				{age.short}
+			</span>
+		);
 	const jumpable = jump !== undefined || action !== undefined;
 	const toggle = () => setOpenText(expanded ? null : text);
 	const press = () => {
@@ -242,7 +261,7 @@ function TextRow({
 			aria-label={
 				title === undefined
 					? undefined
-					: `${label === undefined ? "" : `${label} `}${text}. ${title}`
+					: `${label === undefined ? "" : `${label} `}${text}. ${title}${age === undefined ? "" : `. ${age.label}`}`
 			}
 			title={title}
 			onClick={press}
@@ -403,57 +422,8 @@ function Disclosure({
 	);
 }
 
-type TimelineEntry = SidecarCard["timeline"][number];
-type Problem = SidecarCard["problems"][number];
-type CommitRow = SidecarCommit & { readonly kind: "commit" };
-type TimelineRow =
-	| TimelineEntry
-	| (Problem & { readonly kind: "problem" })
-	| CommitRow;
-
 function isResolvedProblem(entry: TimelineRow): boolean {
 	return entry.kind === "problem" && entry.resolvedTurn !== undefined;
-}
-
-/** Turn numbers are local to a source session, including after a handoff. */
-function orderedTurns(card: SidecarCard, commits: readonly SidecarCommit[]) {
-	const sessions = new Map<string | undefined, Map<number, TimelineRow[]>>();
-	const unlocated: TimelineRow[] = [];
-	const entries: TimelineRow[] = [
-		...card.timeline,
-		...card.problems.map((problem) => ({
-			...problem,
-			kind: "problem" as const,
-		})),
-		...commits.map((commit) => ({ ...commit, kind: "commit" as const })),
-	];
-	for (const entry of entries) {
-		const { session, turn } = entry;
-		if (
-			turn === undefined ||
-			turn < 1 ||
-			(entry.kind === "problem" && entry.unlocated)
-		) {
-			unlocated.push(entry);
-			continue;
-		}
-		let turns = sessions.get(session);
-		if (turns === undefined) {
-			turns = new Map();
-			sessions.set(session, turns);
-		}
-		const rows = turns.get(turn);
-		if (rows === undefined) turns.set(turn, [entry]);
-		else rows.push(entry);
-	}
-	const inherited = new Set([...(card.sessionOrder ?? []), ...sessions.keys()]);
-	inherited.delete(undefined);
-	const turns = [...inherited, undefined].flatMap((session) =>
-		[...(sessions.get(session) ?? [])]
-			.sort(([a], [b]) => a - b)
-			.map(([turn, entries]) => ({ session, turn, entries })),
-	);
-	return { unlocated, turns };
 }
 
 export function SidecarSection({
@@ -482,36 +452,34 @@ export function SidecarSection({
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the value keys the cleanup; the effect never reads it
 	useEffect(() => clearQuoteSource, [liveTurn]);
 	if (card === null || card === undefined) return null;
-	const currentGoal = card.timeline
-		.filter(({ kind }) => kind === "goal")
-		.at(-1);
-	// Flow order is oldest first; the live turn is the newest local turn, so it lands last.
-	const { unlocated, turns } = orderedTurns(
+	// Natural order includes the current goal at its source turn; collapsed pins it above.
+	const { rows: orderedRows, currentGoal: currentGoalRow } = orderTimeline(
 		card,
 		visible.commits ? card.commits : [],
 	);
-	// The current goal is the header; every other row, past goals included, is in the flow.
-	const flow = [
-		...unlocated,
-		...turns.flatMap(({ entries }) => entries),
-	].filter((entry) => entry !== currentGoal);
+	const flow = orderedRows.filter((row) => row.key !== currentGoalRow?.key);
 	const current = card.current;
 	// Resolved problems fold first: they never take a collapsed slot, so Show earlier holds them.
-	const rowClass = (entry: TimelineRow): RowClass => {
+	const rowClass = ({ entry }: OrderedRow): RowClass => {
 		if (entry.kind === "goal") return "goal";
 		if (entry.kind === "problem")
 			return isResolvedProblem(entry) ? "resolved" : "open";
 		return "countable";
 	};
-	// Collapsed: open problems and the newest countable rows. Expanded: the whole flow, past goals first.
-	const { listed, earlierAvailable } = windowTimeline(
-		flow,
-		rowClass,
-		historyOpen,
-	);
+	// Collapsed: open problems and the newest countable rows, with the current goal pinned above.
+	// Expanded: every row, including the current goal, in natural order.
+	const { listed, earlierAvailable } = windowTimeline(flow, rowClass);
 	// The control's state ends with the control: a card that folds nothing must not reopen expanded later.
 	if (historyOpen && !earlierAvailable) setHistoryOpen(false);
-	const hasTimelineRows = currentGoal !== undefined || flow.length > 0;
+	const expanded = historyOpen && earlierAvailable;
+	const ageOf = (at: number | undefined): RowAge | undefined =>
+		expanded && at !== undefined
+			? {
+					short: formatCompactAge(at, now),
+					label: `Recorded ${formatAge(at, now)}`,
+				}
+			: undefined;
+	const hasTimelineRows = orderedRows.length > 0;
 	// A card whose only rows were hidden commits still holds the control that brings them back.
 	const hiddenCommits = visible.commits ? 0 : card.commits.length;
 	const failures =
@@ -545,18 +513,19 @@ export function SidecarSection({
 		const resolved = resolveTarget(entry, sessionId, canOpenForeign);
 		return resolved === undefined ? undefined : { ...resolved, revealTurn };
 	};
-	const row = (entry: TimelineRow, index: number) => {
+	const row = ({ key, entry }: OrderedRow) => {
 		const jump =
 			entry.kind === "problem" && entry.unlocated ? undefined : jumpOf(entry);
 		if (entry.kind === "commit") {
 			return (
 				<TextRow
-					key={`${entry.session ?? ""}:commit:${entry.id}`}
+					key={key}
 					text={entry.subject}
 					label="Commit"
 					lines={2}
 					icon={<ROW_ICONS.commit.Icon size={14} />}
 					jump={jump}
+					age={ageOf(entry.at)}
 					action={
 						openReview === undefined
 							? undefined
@@ -572,7 +541,7 @@ export function SidecarSection({
 			const resolved = entry.resolvedTurn !== undefined;
 			return (
 				<TextRow
-					key={entry.id}
+					key={key}
 					text={entry.text}
 					label={resolved ? "Resolved problem" : "Open problem"}
 					icon={
@@ -584,13 +553,14 @@ export function SidecarSection({
 					}
 					done={resolved}
 					jump={jump}
+					age={ageOf(entry.at)}
 				/>
 			);
 		}
 		const goal = entry.kind === "goal";
 		return (
 			<TextRow
-				key={`${entry.session ?? ""}:${entry.turn}:${entry.kind}:${index}`}
+				key={key}
 				text={entry.text}
 				label={goal ? ROW_ICONS.goal.label : ROW_ICONS.question.label}
 				icon={
@@ -601,11 +571,36 @@ export function SidecarSection({
 					)
 				}
 				jump={jump}
+				age={ageOf(entry.at)}
 			/>
 		);
 	};
 	const instruction = current?.instruction;
 	const outcome = current?.outcome;
+	const timelineRows: ReactNode[] = expanded
+		? [
+				<Disclosure
+					key="earlier"
+					label="Hide earlier"
+					expanded
+					toggle={() => setHistoryOpen(false)}
+				/>,
+				...orderedRows.map(row),
+			]
+		: [
+				...(currentGoalRow === undefined ? [] : [row(currentGoalRow)]),
+				...(earlierAvailable
+					? [
+							<Disclosure
+								key="earlier"
+								label="Show earlier"
+								expanded={false}
+								toggle={() => setHistoryOpen(true)}
+							/>,
+						]
+					: []),
+				...listed.map(row),
+			];
 	const running = summary?.running === true || status?.running === true;
 	// A completed turn keeps writing its outcome after it stopped running; the host's marker
 	// is the only signal that the row still waits for that summary.
@@ -651,15 +646,7 @@ export function SidecarSection({
 		<div data-sidecar-card="">
 			{hasTimelineRows ? (
 				<section className="dsh-sidecar-timeline" aria-label="Timeline">
-					{currentGoal === undefined ? null : row(currentGoal, 0)}
-					{earlierAvailable ? (
-						<Disclosure
-							label={historyOpen ? "Hide earlier" : "Show earlier"}
-							expanded={historyOpen}
-							toggle={() => setHistoryOpen((open) => !open)}
-						/>
-					) : null}
-					{listed.map((entry) => row(entry, flow.indexOf(entry)))}
+					{timelineRows}
 				</section>
 			) : null}
 			{current === null ? null : (

@@ -8,15 +8,60 @@ import { installStyles } from "@lukstei/dsh-util/client/styles.ts";
  */
 export const DOCK_MIN_WIDTH = 1100;
 
+/** Free width right of the capped frame from which an open window moves beside it. */
+export const SIDE_WINDOW_MIN_AVAILABLE = 700;
+
 export const SESSION_TABS_CSS = `
 .dsh-tabs-root {
+  /* One left-aligned frame caps the workspace at 1385px on the base surface.
+   * Its pane fills the space left of the docked card, so the 860px transcript
+   * and 892px composer card keep their room and center in that pane while the
+   * card stays bound to the frame's right side. The free space right of the
+   * frame uses the sidebar fill, so the frame reads as content on app chrome;
+   * its right hairline reuses the sidebar and header rule token for a clean
+   * cut. */
+  --dsh-tabs-content-width: 860px;
+  --dsh-tabs-frame-max-width: 1385px;
+  --dsh-tabs-panel-width: 305px;
+  --dsh-tabs-panel-gutter: 8px;
   position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
   overflow: hidden;
+  background: var(--dsw-specific-sidebar-fill);
+}
+
+/* With a side window open the root becomes a row: the capped frame keeps its
+ * width on the left and the side window fills the free space right of its
+ * border. The frame's auto end margin would reserve that space, so it drops
+ * to zero and the frame stops flexing horizontally. */
+.dsh-tabs-root[data-overlay-placement="side"] {
+  flex-direction: row;
+}
+
+/* One left-aligned, bounded column for the toolbar and workspace. The root
+ * keeps the full-bleed surface; auto on the inline end absorbs the free space
+ * to the right and the end border marks where its capped content stops. */
+.dsh-tabs-frame {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--dsh-tabs-frame-max-width);
+  min-width: 0;
+  min-height: 0;
+  margin-inline-end: auto;
   background: var(--dsw-alias-bg-base);
+  border-inline-end: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.dsh-tabs-root[data-overlay-placement="side"] > .dsh-tabs-frame {
+  flex: 0 0 var(--dsh-tabs-frame-max-width);
+  width: var(--dsh-tabs-frame-max-width);
+  margin-inline-end: 0;
 }
 
 /* The workspace holds the pane, and the card beside it while the card docks. Its
@@ -44,14 +89,20 @@ export const SESSION_TABS_CSS = `
   align-self: flex-start;
   display: flex;
   flex-direction: column;
-  width: 320px;
+  width: var(--dsh-tabs-panel-width, 305px);
   max-height: calc(100% - 24px);
-  margin: 12px 8px;
+  margin: 12px var(--dsh-tabs-panel-gutter, 8px);
   padding: 6px 8px;
   border-radius: var(--dsw-radius-lg);
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-layer-1);
   box-shadow: var(--dsw-elevation-panel);
+}
+
+/* Docked, the card's column puts the transcript's scrollbar between the text and
+ * the card, so the thumb shows only under the pointer. */
+.dsh-tabs-workspace[data-presentation="docked"]:has(> .dsh-tabs-panel [data-slot-item]:not(:empty)) [data-conversation-scroll]:not(:hover) {
+  --dsh-scrollbar-thumb: transparent;
 }
 
 /* Floating: a pop-up over the session, portaled to the page body and placed by
@@ -64,7 +115,7 @@ export const SESSION_TABS_CSS = `
   top: max(12px, calc(anchor(bottom) + 8px));
   right: max(12px, anchor(right));
   z-index: 1100;
-  width: min(320px, calc(100vw - 24px));
+  width: min(var(--dsh-tabs-panel-width, 305px), calc(100vw - 24px));
   max-height: min(520px, calc(100dvh - 96px));
   margin: 0;
   background: none;
@@ -539,14 +590,16 @@ export const SESSION_TABS_CSS = `
   overflow: hidden;
 }
 
-.dsh-tabs-pane [data-conversation-scroll] {
+.dsh-tabs-pane [data-conversation-scroll],
+.dsh-tabs-side-window [data-conversation-scroll] {
   scroll-padding-top: 8px;
 }
 
 /* The pane draws its own side panel from the same section list, so the native
    Session panel's card inside the pane stays hidden; jobs and subagents live in
    the toolbar pills. */
-.dsh-tabs-pane [data-session-panel] {
+.dsh-tabs-pane [data-session-panel],
+.dsh-tabs-side-window [data-session-panel] {
   display: none;
 }
 
@@ -562,14 +615,37 @@ export const SESSION_TABS_CSS = `
 
 /* Panes showing another session (a subagent or a session window) recolour the composer's
  * send button (info-fill tokens) so it is obvious you are not messaging the session you opened. */
-.dsh-tabs-pane-wrapper.is-warn {
+.dsh-tabs-pane-wrapper.is-warn,
+.dsh-tabs-side-window.is-warn {
   --dsw-alias-button-info-fill: var(--dsw-alias-state-warn-primary);
   --dsw-alias-button-info-hover: var(--dsw-alias-state-warn-secondary);
 }
 
+.dsh-tabs-side-window {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-base);
+}
+
+.dsh-tabs-side-window-body {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
 /* The header scrolls out of sight while the composer stays at the bottom, so an open window also
  * runs a rail down its body: the one mark that survives scrolling. */
-.dsh-tabs-pane-wrapper.is-warn.has-overlay .dsh-tabs-pane-body::after {
+.dsh-tabs-pane-wrapper.is-warn.has-overlay .dsh-tabs-pane-body::after,
+.dsh-tabs-side-window.is-warn .dsh-tabs-side-window-body::after {
   content: '';
   position: absolute;
   inset: 0 auto 0 0;
@@ -1049,7 +1125,8 @@ export const SESSION_TABS_CSS = `
   pointer-events: none;
 }
 
-.dsh-tabs-pane-body > [data-slot-factory="conversation.content"] > [data-conversation-content] {
+.dsh-tabs-pane-body > [data-slot-factory="conversation.content"] > [data-conversation-content],
+.dsh-tabs-side-window-body [data-slot-factory="conversation.content"] > [data-conversation-content] {
   flex: 1 1 0;
   height: 100%;
   width: 100%;
@@ -1057,10 +1134,14 @@ export const SESSION_TABS_CSS = `
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  --dsh-chat-content-width: min(100%, 860px);
+  --dsh-chat-content-width: min(100%, var(--dsh-tabs-content-width, 860px));
+  --dsh-composer-card-max-width: min(calc(100% - 16px), calc(var(--dsh-tabs-content-width, 860px) + 32px));
+  /* Thinner than the theme's 5px bar. */
+  --dsh-scrollbar-width: 3px;
 }
 
-.dsh-tabs-pane-body > [data-slot-factory="conversation.content"] > [data-conversation-content] > [data-conversation-scroll] {
+.dsh-tabs-pane-body > [data-slot-factory="conversation.content"] > [data-conversation-content] > [data-conversation-scroll],
+.dsh-tabs-side-window-body [data-slot-factory="conversation.content"] > [data-conversation-content] > [data-conversation-scroll] {
   flex: 1 1 0;
   height: 100%;
   width: 100%;
@@ -1068,11 +1149,13 @@ export const SESSION_TABS_CSS = `
   overflow-x: hidden;
 }
 
-.dsh-tabs-pane-body [data-conversation-scroll] :is([class*="_scroll"], :has(> [data-chat-flow])) {
+.dsh-tabs-pane-body [data-conversation-scroll] :is([class*="_scroll"], :has(> [data-chat-flow])),
+.dsh-tabs-side-window-body [data-conversation-scroll] :is([class*="_scroll"], :has(> [data-chat-flow])) {
   padding: 16px 12px;
 }
 
-.dsh-tabs-pane-body [data-conversation-content] :is([class*="md-table-wide"], .md-table-wide) {
+.dsh-tabs-pane-body [data-conversation-content] :is([class*="md-table-wide"], .md-table-wide),
+.dsh-tabs-side-window-body [data-conversation-content] :is([class*="md-table-wide"], .md-table-wide) {
   width: 100% !important;
   max-width: 100% !important;
   margin-left: 0 !important;

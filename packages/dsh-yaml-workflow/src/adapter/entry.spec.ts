@@ -7,18 +7,29 @@
 import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 import { WorkflowTestRunner } from "../e2e/test-runner.ts";
-import { readRunEvents } from "../runner/records.ts";
+import {
+	parseRunRecord,
+	readQueueRecords,
+	readRunEvents,
+} from "../runner/records.ts";
 import { fold } from "../state/index.ts";
 import { validateWorkflowInvocation } from "./commands.ts";
 import {
+	cancelQueuedRun,
 	discardNewRun,
+	markQueuedRunFailed,
 	type NewRunRequest,
 	newRunRefusal,
+	pendingQueuedRun,
+	queueNewRun,
 	repairNewRun,
+	repairOrphanQueuedRuns,
 	requestNewResume,
 	saveNewOutput,
 	saveOutputOffered,
 	startNewRun,
+	startQueuedNewRun,
+	workflowContextStarted,
 } from "./entry.ts";
 import { currentRunState, recordDefinition, writeRunRecord } from "./ports.ts";
 
@@ -358,6 +369,240 @@ describe("new runner on the effects layer", () => {
 		assert.equal(ack.kind, "success");
 		await settle();
 		assert.equal(stateOf(runner)?.status, "completed");
+	});
+});
+
+describe("queued new runs on the effects layer", () => {
+	const queuedRecord = (
+		queueId: string,
+		runId = queueId,
+		rawInput = "wf.yaml",
+	) => ({
+		queueId,
+		runId,
+		owner: "s-queue",
+		state: "queued",
+		rawInput,
+	});
+
+	test("queue records are presentation-only and settle to cancelled or failed", () => {
+		const runner = new WorkflowTestRunner({ sessionId: "s-queue" });
+		const queue = queueNewRun(runner, "cmd-1", "cmd-1", "wf.yaml");
+		assert.equal(queue.state, "queued");
+		assert.equal(queue.owner, "s-queue");
+		assert.equal(pendingQueuedRun(runner.events, "s-queue")?.queueId, "cmd-1");
+		assert.equal(stateOf(runner), undefined);
+		assert.equal(readQueueRecords(runner.events).length, 1);
+		assert.equal(
+			parseRunRecord(JSON.stringify({ kind: "queue", queue }))?.kind,
+			"queue",
+		);
+
+		const cancelled = cancelQueuedRun(runner, queue);
+		assert.equal(cancelled.kind, "success");
+		assert.equal(pendingQueuedRun(runner.events, "s-queue"), undefined);
+		assert.equal(readQueueRecords(runner.events).at(-1)?.state, "cancelled");
+		assert.equal(stateOf(runner), undefined);
+
+		const second = queueNewRun(runner, "cmd-2", "cmd-2", "wf.yaml");
+		markQueuedRunFailed(runner, second, "start refused");
+		const latest = readQueueRecords(runner.events).at(-1);
+		assert.equal(latest?.state, "failed");
+		assert.equal(latest?.error, "start refused");
+		assert.equal(pendingQueuedRun(runner.events, "s-queue"), undefined);
+	});
+
+	test("a queued run waits for idle, then records its definition and starts", async () => {
+		const runner = new WorkflowTestRunner({
+			sessionId: "s-queued",
+			behavior: { agent: { initiallyBusy: true } },
+		});
+		const request = await prepare(runner, "steps:\n  - print: hello", "q-run");
+		const queue = queueNewRun(runner, "q-run", "q-run", "wf.yaml");
+		let started = 0;
+		const running = startQueuedNewRun(
+			request,
+			runner,
+			queue,
+			new AbortController(),
+			() => {
+				started++;
+			},
+		);
+		await settle();
+		assert.equal(started, 0);
+		assert.equal(stateOf(runner), undefined);
+		assert.equal(pendingQueuedRun(runner.events, "s-queued")?.queueId, "q-run");
+
+		runner.resolveIdle();
+		const result = await running;
+		assert.equal(result.kind, "success");
+		assert.equal(started, 1);
+		assert.equal(stateOf(runner)?.status, "completed");
+		assert.ok(
+			runner.events.some(
+				(event) =>
+					event.type === "command/run" &&
+					(event.data as { readonly args?: string }).args?.includes(
+						'"kind":"def"',
+					) === true,
+			),
+		);
+		assert.equal(pendingQueuedRun(runner.events, "s-queued"), undefined);
+	});
+
+	test("Stop during queued startup cancels the request instead of starting the run", async () => {
+		const runner = new WorkflowTestRunner({
+			sessionId: "s-queue-stop",
+			behavior: {
+				agent: { initiallyBusy: true, abortWhileBusy: true },
+			},
+		});
+		const request = await prepare(runner, "steps:\n  - print: hello", "q-stop");
+		const queue = queueNewRun(runner, "q-stop", "q-stop", "wf.yaml");
+		let started = 0;
+		const result = await startQueuedNewRun(
+			request,
+			runner,
+			queue,
+			new AbortController(),
+			() => {
+				started++;
+			},
+		);
+		assert.equal(result.kind, "success");
+		assert.equal(started, 0);
+		assert.equal(stateOf(runner), undefined);
+		assert.equal(readQueueRecords(runner.events).at(-1)?.state, "cancelled");
+	});
+
+	test("an aborted queue controller cancels a waiting queued run", async () => {
+		const runner = new WorkflowTestRunner({
+			sessionId: "s-queue-abort",
+			behavior: { agent: { initiallyBusy: true } },
+		});
+		const request = await prepare(
+			runner,
+			"steps:\n  - print: hello",
+			"q-abort",
+		);
+		const queue = queueNewRun(runner, "q-abort", "q-abort", "wf.yaml");
+		const controller = new AbortController();
+		const running = startQueuedNewRun(
+			request,
+			runner,
+			queue,
+			controller,
+			() => {
+				throw new Error("must not start");
+			},
+		);
+		await settle();
+		controller.abort({ kind: "cancel" });
+		const result = await running;
+		assert.equal(result.kind, "success");
+		assert.equal(stateOf(runner), undefined);
+		assert.equal(readQueueRecords(runner.events).at(-1)?.state, "cancelled");
+		runner.resolveIdle();
+	});
+
+	test("a failed idle wait records a failed queue card and starts no run", async () => {
+		const runner = new WorkflowTestRunner({ sessionId: "s-queue-fail" });
+		const request = await prepare(runner, "steps:\n  - print: hello", "q-fail");
+		const queue = queueNewRun(runner, "q-fail", "q-fail", "wf.yaml");
+		runner.whenIdle = () =>
+			Promise.reject(new Error("Agent connection dropped"));
+		const result = await startQueuedNewRun(
+			request,
+			runner,
+			queue,
+			new AbortController(),
+			() => {
+				throw new Error("must not start");
+			},
+		);
+		assert.equal(result.kind, "error");
+		assert.match(result.text ?? "", /Agent connection dropped/);
+		assert.equal(stateOf(runner), undefined);
+		const failed = readQueueRecords(runner.events).at(-1);
+		assert.equal(failed?.state, "failed");
+		assert.equal(
+			failed?.error,
+			"Workflow execution failed: Agent connection dropped",
+		);
+	});
+
+	test("restart repair fails orphan queued records without a live start or definition", async () => {
+		const runner = new WorkflowTestRunner({ sessionId: "s-queue-repair" });
+		queueNewRun(runner, "q-live", "q-live", "wf.yaml");
+		assert.equal(repairOrphanQueuedRuns(runner, new Set(["q-live"])), false);
+		assert.equal(
+			pendingQueuedRun(runner.events, "s-queue-repair")?.queueId,
+			"q-live",
+		);
+		assert.equal(repairOrphanQueuedRuns(runner, new Set()), true);
+		const failed = readQueueRecords(runner.events).at(-1);
+		assert.equal(failed?.state, "failed");
+		assert.match(failed?.error ?? "", /harness restarted/);
+		assert.equal(pendingQueuedRun(runner.events, "s-queue-repair"), undefined);
+		assert.equal(repairOrphanQueuedRuns(runner, new Set()), false);
+
+		const defined = new WorkflowTestRunner({ sessionId: "s-queue-def" });
+		const request = await prepare(defined, "steps:\n  - print: hello", "q-def");
+		queueNewRun(defined, "q-def", "q-def", "wf.yaml");
+		recordDefinition(defined, {
+			runId: "q-def",
+			owner: "s-queue-def",
+			workflow: request.doc,
+			invocation: request.invocation,
+		});
+		assert.equal(repairOrphanQueuedRuns(defined, new Set()), false);
+	});
+
+	test("workflowContextStarted ignores commands and queue records, but reads real run records", () => {
+		const command = (name: string, args?: string) => ({
+			type: "command/run",
+			data: args === undefined ? { name } : { name, args },
+		});
+		const queue = queuedRecord("q", "q", "deploy.yaml");
+		assert.equal(
+			workflowContextStarted([
+				command("wf", "deploy.yaml"),
+				command("wf-abort"),
+				command("wf-resume"),
+				command("wf-validate", "deploy.yaml"),
+				command("wf-run", JSON.stringify({ kind: "queue", queue })),
+				command("wf-run", "{"),
+			]),
+			false,
+		);
+		const def = {
+			kind: "def",
+			def: {
+				runId: "q",
+				owner: "s-queue",
+				workflow: { args: {}, steps: [] },
+				invocation: { targetPath: "wf.yaml", resolvedArgs: {}, runId: "q" },
+			},
+		};
+		assert.equal(
+			workflowContextStarted([command("wf-run", JSON.stringify(def))]),
+			true,
+		);
+		const display = {
+			kind: "display",
+			display: {
+				kind: "print",
+				id: "p",
+				runId: "q",
+				step: 0,
+				text: "hi",
+			},
+		};
+		assert.equal(
+			workflowContextStarted([command("wf-run", JSON.stringify(display))]),
+			true,
+		);
 	});
 });
 

@@ -6,7 +6,12 @@ import { sessionTabsStore } from "../src/client/session-tabs-store.ts";
 vi.mock("react", () => ({
 	Component: class {},
 	createContext: () => ({ Provider: () => null }),
-	useContext: () => ({}),
+	useContext: () => ({
+		placement: "stacked",
+		SessionProvider: "SessionProvider",
+		renderOverlay: () => null,
+		setRefocusOnClose: () => {},
+	}),
 	useMemo: (factory: () => unknown) => factory(),
 	useRef: (value: unknown) => ({ current: value }),
 	useState: (initial: unknown) => [initial, () => {}],
@@ -25,6 +30,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	IconChevronLeftOutlineRegular: "Icon",
 	IconCloseOutlineRegular: "Icon",
 	IconRightUpOutlineRegular: "Icon",
+	IconFullscreenOutlineRegular: "Icon",
 	languageForPath: vi.fn(),
 	MarkdownText: "MarkdownText",
 	Menu: "Menu",
@@ -125,7 +131,8 @@ describe("session title", () => {
 			expected: [main, window(1), window(2)],
 		},
 	])("stays in place with $name", ({ open, expected }) => {
-		for (const target of open) sessionTabsStore.open(host, target);
+		for (const target of open)
+			sessionTabsStore.open(host, target, { stack: true });
 		expect(titles()).toEqual(expected);
 	});
 });

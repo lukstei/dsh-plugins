@@ -239,7 +239,7 @@ function independenceProblems(): Problem[] {
 
 /**
  * A private checkout path: an absolute or `~/` path, or a checkout under `external/`.
- * Headers travel to npm and, through `scripts/public-repo/sync.ts`, into the public repo,
+ * Headers travel to npm and, through `scripts/public-repo/release.ts`, into the public repo,
  * whose leak scan rejects exactly this shape — including in `non-source.hacks.txt`, which
  * the npm `files` negation does not exempt from that copy.
  */

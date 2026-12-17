@@ -13,6 +13,7 @@ import { useSyncExternalStore } from "react";
 import type { DisplayRecord } from "../runner/ports.ts";
 import {
 	parseRunRecord,
+	type QueueRecord,
 	RUN_RECORD_NAME,
 	type RunRecord,
 } from "../runner/records.ts";
@@ -283,6 +284,62 @@ export const workflowStateDefinition: ConversationNodeDefinition<RunNodeState> =
 		},
 	};
 
+interface QueueNodeState {
+	readonly queue: QueueRecord | undefined;
+	readonly hasDefinition: boolean;
+}
+
+export const workflowQueueDefinition: ConversationNodeDefinition<QueueNodeState> =
+	{
+		kind: "wf-queue",
+		target: "chat",
+		match(event) {
+			const record = runRecordOf(event);
+			if (record === undefined) return null;
+			if (record.kind === "queue")
+				return { id: record.queue.queueId, role: "start" };
+			if (record.kind === "def") return { id: record.def.runId, role: "start" };
+			return null;
+		},
+		start(_context, match) {
+			const record = runRecordOf(match.event);
+			if (record?.kind === "queue")
+				return { queue: record.queue, hasDefinition: false };
+			if (record?.kind === "def")
+				return { queue: undefined, hasDefinition: true };
+			throw new Error(
+				"wf-queue requires a queue or definition record to start",
+			);
+		},
+		update(context, match) {
+			const record = runRecordOf(match.event);
+			if (record?.kind === "def")
+				return { ...context.state, hasDefinition: true };
+			if (record?.kind === "queue")
+				return { ...context.state, queue: record.queue };
+			return context.state;
+		},
+		buildViewNode(context) {
+			const state = context.state;
+			if (state === undefined) return null;
+			const queue = state.queue;
+			if (queue === undefined) return null;
+			const startMatch = context.start;
+			return {
+				key: context.key,
+				kind: "wf-queue",
+				id: context.id,
+				target: "chat",
+				anchorSeq: startMatch ? startMatch.event.seq : 0,
+				location: startMatch ? startMatch.location : { kind: "unresolved" },
+				// edge case: a materialized node must hide with hidden visibility, never be withdrawn with null.
+				visibility: state.hasDefinition ? "hidden" : "visible",
+				groupTree: "process",
+				data: queue,
+			};
+		},
+	};
+
 /** The display record of one kind a conversation event carries. */
 function displayOf<K extends "step" | "print">(
 	event: SessionEventLike,
@@ -521,6 +578,9 @@ export function registerWorkflowChatNodes(ctx: ClientContext): () => void {
 	const unregisterState = ctx.uiConversation.events.register(
 		workflowStateDefinition,
 	);
+	const unregisterQueue = ctx.uiConversation.events.register(
+		workflowQueueDefinition,
+	);
 	const unregisterStep = ctx.uiConversation.events.register(
 		workflowStepDefinition,
 	);
@@ -535,6 +595,7 @@ export function registerWorkflowChatNodes(ctx: ClientContext): () => void {
 	);
 	return () => {
 		unregisterState();
+		unregisterQueue();
 		unregisterStep();
 		unregisterPrint();
 		unregisterError();

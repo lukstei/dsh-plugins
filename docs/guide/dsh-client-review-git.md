@@ -25,7 +25,7 @@ description: Review a presented commit without leaving the session.
 1. Ask the agent to present a commit. A review card appears in its reply.
 2. Click the card to open the diff as a window.
 3. Click a file row to expand its diff.
-4. Select lines and click **Quote** to put them in the composer.
+4. Select lines and click **Quote text** to put them in the composer.
 
 ## Controls & gestures
 
@@ -34,8 +34,8 @@ description: Review a presented commit without leaving the session.
 | Where | Gesture | Result |
 |---|---|---|
 | File row | hover | Tooltip with the full path |
-| Diff text | select | A floating **Quote** button appears above the selection |
-| Floating **Quote** button | click | Insert the selected text with file path and the file's line numbers (`old …` for removed lines only) into the composer, or copy it to the clipboard if no composer is available |
+| Diff text | select | A floating **Quote text** button appears above the selection |
+| Floating **Quote text** button | click | Insert the selected text with file path and the file's line numbers (`old …` for removed lines only) into the composer, or copy it to the clipboard if no composer is available |
 
 :::
 

@@ -135,6 +135,23 @@ describe("sidecarCardSchema", () => {
 		expect(card.current).toBeNull();
 		expect(card.error).toBeNull();
 	});
+
+	it("accepts optional row times and reads older rows without them", () => {
+		const card = sidecarCardSchema.parse({
+			timeline: [
+				{ kind: "goal", turn: 1, text: "Timed goal", at: 10 },
+				{ kind: "ask", turn: 2, text: "Untimed ask" },
+			],
+			language: null,
+			problems: [
+				{ id: "c1:problem:0", text: "Timed problem", turn: 1, at: 20 },
+			],
+			updatedAt: 30,
+		});
+		expect(card.timeline[0]?.at).toBe(10);
+		expect(card.timeline[1]).not.toHaveProperty("at");
+		expect(card.problems[0]?.at).toBe(20);
+	});
 });
 
 describe("sidecarStateSchema", () => {

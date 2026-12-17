@@ -141,6 +141,11 @@ export const WORKFLOW_CARD_CSS = `
   font-weight: 500;
 }
 
+.dsh-wf-badge-queued {
+  color: var(--dsw-alias-state-business-primary, #3b82f6);
+  font-weight: 500;
+}
+
 .dsh-wf-body {
   border-top: 0.5px solid var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.08));
   background: var(--dsw-alias-markdown-code-block, rgba(0, 0, 0, 0.15));
@@ -156,6 +161,10 @@ export const WORKFLOW_CARD_CSS = `
 
 .dsh-wf-body[data-paused="true"] {
   color: var(--dsw-alias-state-warning-primary, #f59e0b);
+}
+
+.dsh-wf-body[data-queued="true"] {
+  color: var(--dsw-alias-label-secondary, #a1a1aa);
 }
 
 .dsh-wf-gate-line {

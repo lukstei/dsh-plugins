@@ -23,6 +23,7 @@ import {
 import { sessionLinkId } from "@lukstei/dsh-util/session-link";
 import { normalizeLineRange, parseFileUri } from "./file-preview.ts";
 import { sessionTabsStore } from "./session-tabs-store.ts";
+import { OVERLAY_VIEW_CLASS, SIDE_WINDOW_CLASS } from "./window-classes.ts";
 
 function reportNavigationError(error: unknown): void {
 	console.error(error);
@@ -109,6 +110,23 @@ export function installNavigation(
 	/** The pane that stands in for the Sidebar; the tabs view has none of its own. */
 	const sidebarPane = (): SessionId | undefined =>
 		tabsShown() ? sessionTabsStore.getSnapshot().selectedId : undefined;
+	// A click inside a subwindow stacks; every other open replaces. The host's own
+	// openSession/openResource carry no origin, so the click that triggers them is
+	// recorded for the rest of its dispatch.
+	let clickInWindow = false;
+	const WINDOW_SELECTOR = `.${SIDE_WINDOW_CLASS}, .${OVERLAY_VIEW_CLASS}`;
+	const openOptions = (): { readonly stack: true } | undefined =>
+		clickInWindow ? { stack: true } : undefined;
+	const recordClickOrigin = (event: MouseEvent): void => {
+		clickInWindow =
+			event.target instanceof Element &&
+			event.target.closest(WINDOW_SELECTOR) !== null;
+		setTimeout(() => {
+			clickInWindow = false;
+		}, 0);
+	};
+	// registered before captureLinks so its handler sees the origin
+	globalThis.document?.addEventListener("click", recordClickOrigin, true);
 	const resolveOverlayOwnerSessionId = (hostId: SessionId): SessionId => {
 		const overlay = sessionTabsStore.getOverlay(hostId);
 		if (overlay?.kind === "session") {
@@ -158,7 +176,11 @@ export function installNavigation(
 		() => (target: SessionTarget) => {
 			const hostId = sidebarPane();
 			if (hostId !== undefined) {
-				sessionTabsStore.open(hostId, { kind: "session", target });
+				sessionTabsStore.open(
+					hostId,
+					{ kind: "session", target },
+					openOptions(),
+				);
 				return;
 			}
 			sessionTabsStore.select(
@@ -225,18 +247,22 @@ export function installNavigation(
 				"endLine" in rawParams
 					? rawParams.endLine
 					: undefined;
-			sessionTabsStore.open(hostId, {
-				kind: "file",
-				address,
-				ownerSessionId:
-					parsed.scope === "session" ? SessionId(parsed.sessionId) : hostId,
-				path: parsed.path,
-				fullPath:
-					parsed.scope === "absolute" || isAbsoluteWorkspacePath(parsed.path)
-						? parsed.path
-						: undefined,
-				...normalizeLineRange(line, endLine),
-			});
+			sessionTabsStore.open(
+				hostId,
+				{
+					kind: "file",
+					address,
+					ownerSessionId:
+						parsed.scope === "session" ? SessionId(parsed.sessionId) : hostId,
+					path: parsed.path,
+					fullPath:
+						parsed.scope === "absolute" || isAbsoluteWorkspacePath(parsed.path)
+							? parsed.path
+							: undefined,
+					...normalizeLineRange(line, endLine),
+				},
+				openOptions(),
+			);
 		},
 	);
 
@@ -312,7 +338,9 @@ export function installNavigation(
 		const ownerSessionId =
 			hostId === undefined
 				? getActiveSessionId()
-				: resolveOverlayOwnerSessionId(hostId);
+				: clickInWindow
+					? resolveOverlayOwnerSessionId(hostId)
+					: hostId;
 		if (ownerSessionId === undefined) return false;
 		// Cancel before the store write for the same reason as above
 		event.preventDefault();
@@ -322,14 +350,18 @@ export function installNavigation(
 			fileLink.path,
 		);
 		if (hostId !== undefined) {
-			sessionTabsStore.open(hostId, {
-				kind: "file",
-				address,
-				ownerSessionId,
-				path: fileLink.path,
-				line: fileLink.line,
-				endLine: fileLink.endLine,
-			});
+			sessionTabsStore.open(
+				hostId,
+				{
+					kind: "file",
+					address,
+					ownerSessionId,
+					path: fileLink.path,
+					line: fileLink.line,
+					endLine: fileLink.endLine,
+				},
+				openOptions(),
+			);
 			return true;
 		}
 		sidebarRight.openResource(
@@ -345,6 +377,7 @@ export function installNavigation(
 
 	return () => {
 		restoreLinks();
+		globalThis.document?.removeEventListener("click", recordClickOrigin, true);
 		restoreOpenTabIn();
 		restoreOpenResourceIn();
 		restoreOpenContent();

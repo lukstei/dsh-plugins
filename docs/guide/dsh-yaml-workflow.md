@@ -81,9 +81,9 @@ Run states shown on the workflow card:
 
 | Where | Gesture | Result |
 |---|---|---|
-| Composer | slash command `/wf <file> [key=value ...] [instructions]` | Starts a workflow |
+| Composer | slash command `/wf <file> [key=value ...] [instructions]` | Starts a workflow; if the agent is busy, shows a Queued card and starts when the current turn finishes |
 | Composer | slash command `/wf-resume [instructions]` | Resumes a paused workflow or retries the failed step; instructions go to the resumed step; an aborted run cannot be resumed |
-| Composer | slash command `/wf-abort` | Discards the active or paused workflow |
+| Composer | slash command `/wf-abort` | Discards the active or paused workflow, or cancels a queued `/wf` before it starts |
 | Composer | slash command `/wf-list` | Lists valid workflows in `.agents/wf` and `~/.agents/wf` with their parameters |
 | Composer | slash command `/wf-validate <file> [key=value ...]` | Checks a workflow without running it |
 
@@ -137,7 +137,8 @@ steps:
 
 ## Good to know
 
-- Only one workflow can be active per session: `/wf` is rejected while a workflow is running or paused. Resume or discard it first.
+- Only one workflow can be active per session: `/wf` is rejected while a workflow is running or paused, and a second `/wf` is rejected while one is already validating or queued. Resume or discard the active run first.
+- **Queued while the agent is busy:** `/wf` validates right away and a Queued card appears; the run starts when the current turn finishes. It runs the document validated when you submitted it, so editing the YAML while queued takes effect only after you cancel with `/wf-abort` and run `/wf` again. Stop or `/wf-abort` during queued startup cancels it without starting a run. If the queued start fails, the card shows the error as Failed.
 - **When a step fails** the run pauses instead of continuing, so no later step runs on broken input:
   - A prompt turn that ends in an error, at the output-token limit, or blocked before it ran fails the step; a turn you stopped is a pause, not a failure.
   - A subagent that ends with `error`, `max-tokens` or `refusal` fails the step, even when the step declares no outputs.
@@ -147,7 +148,7 @@ steps:
 - **Discard is terminal.** `/wf-abort` or **Discard** drops the failure and the stored progress, so the **Retry** button disappears. An aborted run cannot be resumed.
 - Arguments are validated before a run is accepted. An unresolved `{{args.*}}` fails validation before any step runs.
 - Long print output starts collapsed to about five lines. Click the output or **Show more** to expand it, and click again or **Show less** to collapse it; short output is shown in full without a toggle.
-- Model Experience: each prompt step is one message with step instructions and rules; print steps and gates cost no tokens. A skill catalog entry and two tools (`wf_validate`, `save_output`) are added while relevant.
+- Model Experience: each prompt step is one message with step instructions and rules; print steps and gates cost no tokens. A skill catalog entry and two tools (`wf_validate`, `save_output`) are added while relevant; a queued `/wf` does not add `wf_validate` before its run starts.
 
 ## Install
 

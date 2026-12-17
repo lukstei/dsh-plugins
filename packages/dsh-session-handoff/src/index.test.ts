@@ -10,6 +10,7 @@ import type {
 	CommandDefinition,
 	CommandInvocation,
 } from "@deepseek-ai/dsh-commands";
+import type { MessageSource } from "@deepseek-ai/dsh-llm";
 import type { SessionEvent } from "@deepseek-ai/dsh-session";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type {
@@ -19,13 +20,21 @@ import type {
 import { normalizeSessionTitle } from "@deepseek-ai/dsh-session-title";
 import type { WorkspaceId } from "@deepseek-ai/dsh-workspace";
 import {
+	foldParent,
 	handoffInstruction,
+	handoffSource,
+	lastAssistantMessageText,
+	NO_PARENT,
 	parentSessionId,
 	renderHandoff,
 	type ScratchListing,
 } from "./handoff.ts";
 import * as plugin from "./index.ts";
 import { formatLaunchResult, launchedSessionId } from "./launch.ts";
+import {
+	PARENT_MESSAGE_COMMAND_ID,
+	PARENT_MESSAGE_RECORD,
+} from "./parent-message.ts";
 
 const CURRENT_ID = "session-11111111-2222-3333-4444-555555555555";
 const TARGET_ID = "06542298-c989-417d-9ed4-fa5877768140";
@@ -203,6 +212,8 @@ interface Harness {
 	readonly read: string[];
 	readonly kanban: string[];
 	readonly appended: { type: string; data: unknown }[];
+	/** Appended record and follow-up order: `run:<name>`, `command/done`, or `followup`. */
+	readonly order: string[];
 	readonly ctx: Context;
 	readonly launched: object;
 	readonly titles: { sessionId: unknown; title: string }[];
@@ -229,6 +240,7 @@ async function setup(
 	const read: string[] = [];
 	const kanban: string[] = [];
 	const appended: { type: string; data: unknown }[] = [];
+	const order: string[] = [];
 	const titles: { sessionId: unknown; title: string }[] = [];
 	const archived: string[] = [];
 	const projections: ProjectionUnit[] = [];
@@ -238,6 +250,10 @@ async function setup(
 			header: { agentPreset: "code" },
 			append: (type: string, data: unknown) => {
 				appended.push({ type, data });
+				const name = (data as { name?: string } | undefined)?.name;
+				order.push(
+					type === "command/run" && name !== undefined ? `run:${name}` : type,
+				);
 			},
 		},
 		model: {
@@ -248,6 +264,7 @@ async function setup(
 		},
 		followup: (message: unknown) => {
 			followups.push(message);
+			order.push("followup");
 		},
 	};
 	const ctx = new Context();
@@ -340,6 +357,7 @@ async function setup(
 		read,
 		kanban,
 		appended,
+		order,
 		ctx,
 		launched,
 		titles,
@@ -714,7 +732,22 @@ test("handoff launch creates the resumed session beside this one", async (t) => 
 	]);
 	assert.match(await readFile(file, "utf8"), /^# Handoff — /);
 	assert.equal(harness.followups.length, 1);
-	assert.match(JSON.stringify(harness.followups[0]), /HANDOFF\.md/);
+	const followup = harness.followups[0] as {
+		role: string;
+		content: { type: string; text?: string }[];
+		source: unknown;
+	};
+	assert.equal(followup.role, "user");
+	assert.deepEqual(followup.source, {
+		kind: "handoff",
+		form: "notice",
+		summary: `Handoff brief from session ${CURRENT_ID}`,
+		parentSessionId: CURRENT_ID,
+	});
+	assert.equal(
+		followup.content[0]?.text?.split("\n", 1)[0],
+		`Read the [handoff brief](${file}).`,
+	);
 	assert.match(
 		JSON.stringify(harness.followups[0]),
 		/Treat that chain and this session as one whole session/,
@@ -739,6 +772,186 @@ test("handoff launch creates the resumed session beside this one", async (t) => 
 		),
 		false,
 	);
+});
+
+test("lastAssistantMessageText takes the last text-bearing assistant message verbatim", () => {
+	const long = `Opening\n${"z".repeat(25_000)}`;
+	const assistant = (
+		seq: number,
+		content: readonly { type: string; text?: string }[],
+	) => ({
+		type: "assistant/message",
+		seq,
+		time: CREATED,
+		data: {
+			turn: 1,
+			step: 1,
+			message: {
+				id: `m-${seq}`,
+				role: "assistant",
+				content,
+				source: { kind: "model" },
+			},
+			stream: [],
+		},
+	});
+	const log = {
+		...snapshot,
+		events: [
+			assistant(1, [{ type: "text", text: "Earlier reply" }]),
+			assistant(2, [
+				{ type: "text", text: "First block" },
+				{ type: "text", text: long },
+			]),
+			assistant(3, [{ type: "reasoning", text: "Only thinking" }]),
+			assistant(4, []),
+			assistant(5, [{ type: "text", text: " \n\t" }]),
+		],
+	} as unknown as SessionLogSnapshot;
+
+	assert.equal(lastAssistantMessageText(log), `First block\n${long}`);
+});
+
+test("lastAssistantMessageText returns undefined when no assistant message has text", () => {
+	const log = {
+		...snapshot,
+		events: [
+			...snapshot.events.filter((event) => event.type !== "assistant/message"),
+			{
+				type: "assistant/message",
+				seq: 100,
+				time: CREATED,
+				data: {
+					turn: 2,
+					step: 1,
+					message: {
+						id: "m-empty",
+						role: "assistant",
+						content: [{ type: "reasoning", text: "thinking" }],
+						source: { kind: "model" },
+					},
+					stream: [],
+				},
+			},
+		],
+	} as unknown as SessionLogSnapshot;
+
+	assert.equal(lastAssistantMessageText(log), undefined);
+});
+
+test("handoff launch carries the parent's exact last message before the follow-up", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+
+	const parentText = `Finish the refactor.\n\n${"x".repeat(25_000)}`;
+	const log = {
+		...snapshot,
+		events: [
+			...snapshot.events,
+			{
+				type: "assistant/message",
+				seq: 100,
+				time: CREATED,
+				data: {
+					turn: 2,
+					step: 2,
+					message: {
+						id: "m-parent",
+						role: "assistant",
+						content: [
+							{ type: "reasoning", text: "Checking the diff" },
+							{ type: "text", text: parentText },
+						],
+						source: { kind: "model" },
+					},
+					stream: [],
+				},
+			},
+			{
+				type: "tool/call",
+				seq: 101,
+				time: CREATED,
+				data: {
+					turn: 2,
+					step: 2,
+					callId: "c-parent",
+					name: "bash",
+					arguments: "{}",
+				},
+			},
+		],
+	} as unknown as SessionLogSnapshot;
+	const harness = await setup(cwd, records, {
+		logs: { [CURRENT_ID]: log },
+	});
+	await harness.definition.handler(invocation(harness, ""));
+
+	const run = harness.appended.find(
+		({ type, data }) =>
+			type === "command/run" &&
+			(data as { name?: string }).name === PARENT_MESSAGE_RECORD,
+	);
+	assert.ok(run !== undefined);
+	const { commandId, args } = run.data as {
+		commandId: string;
+		args: string;
+	};
+	assert.equal(commandId, String(PARENT_MESSAGE_COMMAND_ID));
+	assert.deepEqual(JSON.parse(args), { text: parentText });
+	const done = harness.appended.find(
+		({ type, data }) =>
+			type === "command/done" &&
+			(data as { commandId?: string }).commandId === commandId,
+	);
+	assert.deepEqual(done?.data, {
+		commandId,
+		kind: "success",
+		text: "Parent message carried over",
+	});
+	assert.ok(
+		harness.order.indexOf(`run:${PARENT_MESSAGE_RECORD}`) <
+			harness.order.indexOf("followup"),
+	);
+});
+
+test("handoff launch omits the parent message record when the parent has no text reply", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+
+	const log = {
+		...snapshot,
+		events: [
+			...snapshot.events.filter((event) => event.type !== "assistant/message"),
+			{
+				type: "assistant/message",
+				seq: 100,
+				time: CREATED,
+				data: {
+					turn: 2,
+					step: 1,
+					message: {
+						id: "m-empty",
+						role: "assistant",
+						content: [{ type: "reasoning", text: "thinking" }],
+						source: { kind: "model" },
+					},
+					stream: [],
+				},
+			},
+		],
+	} as unknown as SessionLogSnapshot;
+	const harness = await setup(cwd, records, {
+		logs: { [CURRENT_ID]: log },
+	});
+	await harness.definition.handler(invocation(harness, ""));
+
+	assert.equal(
+		harness.appended.some(
+			({ data }) => (data as { name?: string }).name === PARENT_MESSAGE_RECORD,
+		),
+		false,
+	);
+	assert.equal(harness.followups.length, 1);
 });
 
 test("handoff launch carries the source's approved ask-once tools", async (t) => {
@@ -873,7 +1086,13 @@ test("handoff launch seeds the new session's sidecar card from the source", asyn
 	const args = (seed.data as { args: string }).args;
 	assert.deepEqual(JSON.parse(args), {
 		timeline: [
-			{ kind: "goal", turn: 2, text: "Ship the sidecar", session: TARGET_ID },
+			{
+				kind: "goal",
+				turn: 2,
+				text: "Ship the sidecar",
+				session: TARGET_ID,
+				at: CREATED,
+			},
 		],
 		sessionOrder: [TARGET_ID],
 		language: null,
@@ -949,12 +1168,13 @@ test("handoff launch replays the source's git review cards as the first turn's c
 	const harness = await setup(cwd, records);
 	await harness.definition.handler(invocation(harness, ""));
 
-	// Only the sidecar seed is appended before the new session's first turn has started.
+	// Only the sidecar seed and the parent message are appended before the new
+	// session's first turn has started.
 	assert.deepEqual(
 		harness.appended
 			.filter(({ type }) => type === "command/run")
 			.map(({ data }) => (data as { name: string }).name),
-		["sidecar-handoff"],
+		["sidecar-handoff", PARENT_MESSAGE_RECORD],
 	);
 	const decision = { kind: "enter", messages: [] };
 	const input = {
@@ -978,9 +1198,16 @@ test("handoff launch replays the source's git review cards as the first turn's c
 
 	assert.deepEqual(
 		harness.appended.map(({ type }) => type),
-		["command/run", "command/done", "command/run", "command/done"],
+		[
+			"command/run",
+			"command/done",
+			"command/run",
+			"command/done",
+			"command/run",
+			"command/done",
+		],
 	);
-	const data = harness.appended[2].data as { name: string; args: string };
+	const data = harness.appended[4].data as { name: string; args: string };
 	assert.equal(data.name, "git-review");
 	assert.deepEqual(JSON.parse(data.args), {
 		turn: 1,
@@ -1048,7 +1275,7 @@ test("a replayed review keeps the origin an earlier handoff recorded", async (t)
 		messages: [],
 	}));
 
-	const data = harness.appended[2].data as { name: string; args: string };
+	const data = harness.appended[4].data as { name: string; args: string };
 	assert.equal(data.name, "git-review");
 	assert.deepEqual(JSON.parse(data.args), {
 		turn: 1,
@@ -1268,9 +1495,9 @@ test("a cancelled handoff creates no session", async (t) => {
 
 test("handoffInstruction states the chain is one whole session and formats the summary list", () => {
 	assert.equal(
-		handoffInstruction(TARGET_ID, "/scratch/HANDOFF.md"),
+		handoffInstruction("/scratch/HANDOFF.md"),
 		[
-			`The handoff brief for session ${TARGET_ID} is at /scratch/HANDOFF.md.`,
+			"Read the [handoff brief](/scratch/HANDOFF.md).",
 			"",
 			'This session continues the session chain listed in that brief. Treat that chain and this session as one whole session: earlier work in the chain belongs to this session, and "this session" includes the whole chain.',
 			"",
@@ -1282,6 +1509,47 @@ test("handoffInstruction states the chain is one whole session and formats the s
 			"Do not start the work until the user confirms the next action.",
 		].join("\n"),
 	);
+});
+
+test("handoffInstruction escapes Markdown link destinations", () => {
+	const cases = [
+		["/scratch/HANDOFF.md", "/scratch/HANDOFF.md"],
+		["/scratch dir/HANDOFF.md", "</scratch dir/HANDOFF.md>"],
+		["/scratch/notes(1)/HANDOFF.md", "</scratch/notes(1)/HANDOFF.md>"],
+		["/scratch/notes(HANDOFF.md", "</scratch/notes(HANDOFF.md>"],
+		["/scratch/a?b/HANDOFF.md", "/scratch/a%3Fb/HANDOFF.md"],
+		["/scratch/a#b/HANDOFF.md", "/scratch/a%23b/HANDOFF.md"],
+		["/scratch/a<b>c/HANDOFF.md", "/scratch/a%3Cb%3Ec/HANDOFF.md"],
+	] as const;
+	for (const [file, destination] of cases) {
+		assert.equal(
+			handoffInstruction(file).split("\n", 1)[0],
+			`Read the [handoff brief](${destination}).`,
+			file,
+		);
+	}
+});
+
+test("malformed handoff sources settle without a parent", () => {
+	const stateOf = (source: unknown) =>
+		foldParent(NO_PARENT, {
+			type: "user/message",
+			data: {
+				content: [],
+				source,
+			},
+		} as unknown as SessionEvent);
+	for (const source of [
+		{ kind: "handoff" },
+		{ kind: "handoff", parentSessionId: 123 },
+		{ kind: "handoff", parentSessionId: "" },
+	]) {
+		assert.deepEqual(stateOf(source), { settled: true, parent: null });
+	}
+	assert.deepEqual(stateOf(handoffSource("parent")), {
+		settled: true,
+		parent: "parent",
+	});
 });
 
 test("launchedSessionId only reads the launch marker", () => {
@@ -1338,6 +1606,7 @@ interface TurnSpec {
 	readonly ask: string;
 	readonly path?: string;
 	readonly commit?: { readonly sha: string; readonly subject: string };
+	readonly source?: MessageSource;
 }
 
 function sessionLog(
@@ -1357,7 +1626,7 @@ function sessionLog(
 					id: `u${turn}`,
 					role: "user",
 					content: [{ type: "text", text: spec.ask }],
-					source: { kind: "user" },
+					source: spec.source ?? { kind: "user" },
 				},
 			},
 		);
@@ -1420,6 +1689,14 @@ function sessionLog(
 
 const BRIEF = "/scratch/HANDOFF.md";
 
+function handoffSpec(parent: string, path = BRIEF): TurnSpec {
+	return { ask: handoffInstruction(path), path, source: handoffSource(parent) };
+}
+
+function legacyInstruction(sessionId: string, file: string): string {
+	return `The handoff brief for session ${sessionId} is at ${file}.`;
+}
+
 test("a chained handoff keeps goal, turns, commits and scratch files grouped by source session", () => {
 	const a = sessionLog("aaaaaaaa-0000", [
 		{
@@ -1429,12 +1706,10 @@ test("a chained handoff keeps goal, turns, commits and scratch files grouped by 
 		},
 	]);
 	const b = sessionLog("bbbbbbbb-0000", [
-		{ ask: handoffInstruction("aaaaaaaa-0000", BRIEF), path: BRIEF },
+		handoffSpec("aaaaaaaa-0000"),
 		{ ask: "second ask", path: "/repo/b.ts" },
 	]);
-	const c = sessionLog("cccccccc-0000", [
-		{ ask: handoffInstruction("bbbbbbbb-0000", BRIEF), path: BRIEF },
-	]);
+	const c = sessionLog("cccccccc-0000", [handoffSpec("bbbbbbbb-0000")]);
 
 	assert.equal(parentSessionId(c), "bbbbbbbb-0000");
 	assert.equal(parentSessionId(a), undefined);
@@ -1479,6 +1754,21 @@ test("a chained handoff keeps goal, turns, commits and scratch files grouped by 
 	assert.doesNotMatch(rendered.markdown, /HANDOFF\.md/);
 });
 
+test("legacy handoff logs still resolve the parent and skip the handoff turn", () => {
+	const log = sessionLog("bbbbbbbb-0000", [
+		{ ask: legacyInstruction("aaaaaaaa-0000", BRIEF) },
+		{ ask: "second ask" },
+	]);
+	assert.equal(parentSessionId(log), "aaaaaaaa-0000");
+	const rendered = renderHandoff([log]);
+	assert.equal(rendered.turns, 1);
+	assert.match(
+		rendered.markdown,
+		/#### T1 \[completed\] \(seq 3–5\)\n\n\*\*User \(seq 4\):\*\*\n\nsecond ask/,
+	);
+	assert.doesNotMatch(rendered.markdown, /The handoff brief for session/);
+});
+
 test("a ten-link chain stays within the section bounds", () => {
 	const chain: SessionLogSnapshot[] = [];
 	const scratch = new Map<string, ScratchListing>();
@@ -1487,8 +1777,7 @@ test("a ten-link chain stays within the section bounds", () => {
 		const id = `${String(link).padStart(8, "0")}-0000`;
 		const specs: TurnSpec[] = [];
 		const files: string[] = [];
-		if (previous !== undefined)
-			specs.push({ ask: handoffInstruction(previous, BRIEF), path: BRIEF });
+		if (previous !== undefined) specs.push(handoffSpec(previous));
 		for (let n = 0; n < 20; n++) {
 			specs.push({
 				ask: `ask ${link}.${n}`,
@@ -1535,7 +1824,7 @@ test("every user message of an old turn survives a long handoff chain", () => {
 	} as unknown as SessionLogSnapshot;
 	const later = (id: string, parent: string) =>
 		sessionLog(id, [
-			{ ask: handoffInstruction(parent, BRIEF) },
+			handoffSpec(parent),
 			...Array.from({ length: 30 }, (_, n) => ({ ask: `${id} ${n}` })),
 		]);
 
@@ -1597,8 +1886,8 @@ test("a cycle in the parent chain ends it", async (t) => {
 	const A = "aaaaaaaa-0000";
 	const B = "bbbbbbbb-0000";
 	const { harness, result } = await handoffOf(t, A, [A, B], {
-		[A]: sessionLog(A, [{ ask: handoffInstruction(B, BRIEF) }, { ask: "a" }]),
-		[B]: sessionLog(B, [{ ask: handoffInstruction(A, BRIEF) }, { ask: "b" }]),
+		[A]: sessionLog(A, [handoffSpec(B), { ask: "a" }]),
+		[B]: sessionLog(B, [handoffSpec(A), { ask: "b" }]),
 	});
 	assert.equal(result.kind, "success");
 	assert.deepEqual(harness.read, [A, B]);
@@ -1607,10 +1896,7 @@ test("a cycle in the parent chain ends it", async (t) => {
 test("a deleted parent ends the chain without an error", async (t) => {
 	const A = "aaaaaaaa-0000";
 	const { harness, result } = await handoffOf(t, A, [A], {
-		[A]: sessionLog(A, [
-			{ ask: handoffInstruction("deleted-0000", BRIEF) },
-			{ ask: "a" },
-		]),
+		[A]: sessionLog(A, [handoffSpec("deleted-0000"), { ask: "a" }]),
 	});
 	assert.equal(result.kind, "success");
 	assert.deepEqual(harness.read, [A]);
@@ -1620,7 +1906,7 @@ test("a failing read of a listed parent surfaces as an error", async (t) => {
 	const A = "aaaaaaaa-0000";
 	const B = "bbbbbbbb-0000";
 	const { result } = await handoffOf(t, A, [A, B], {
-		[A]: sessionLog(A, [{ ask: handoffInstruction(B, BRIEF) }, { ask: "a" }]),
+		[A]: sessionLog(A, [handoffSpec(B), { ask: "a" }]),
 		[B]: new Error("corrupt log"),
 	});
 	assert.equal(result.kind, "error");
@@ -1637,8 +1923,8 @@ test("the handoffParent projection names the parent from the first ask only", as
 	assert.equal(
 		viewOf(
 			sessionLog("bbbbbbbb-0000", [
-				{ ask: handoffInstruction("aaaaaaaa-0000", BRIEF) },
-				{ ask: handoffInstruction("cccccccc-0000", BRIEF) },
+				handoffSpec("aaaaaaaa-0000"),
+				handoffSpec("cccccccc-0000"),
 			]),
 		),
 		"aaaaaaaa-0000",
@@ -1647,7 +1933,7 @@ test("the handoffParent projection names the parent from the first ask only", as
 		viewOf(
 			sessionLog("aaaaaaaa-0000", [
 				{ ask: "real goal" },
-				{ ask: handoffInstruction("bbbbbbbb-0000", BRIEF) },
+				{ ask: legacyInstruction("bbbbbbbb-0000", BRIEF) },
 			]),
 		),
 		null,
@@ -1657,7 +1943,7 @@ test("the handoffParent projection names the parent from the first ask only", as
 test("an instruction pasted later in a session is an ordinary ask", () => {
 	const log = sessionLog("aaaaaaaa-0000", [
 		{ ask: "real goal" },
-		{ ask: handoffInstruction("bbbbbbbb-0000", BRIEF) },
+		{ ask: legacyInstruction("bbbbbbbb-0000", BRIEF) },
 	]);
 	assert.equal(parentSessionId(log), undefined);
 	const rendered = renderHandoff([log]);
@@ -1892,10 +2178,7 @@ test("handoff groups scratch files by ancestor session and skips missing scratch
 	const ANCESTOR = "aaaaaaaa-0000";
 	const logMissing = sessionLog(MISSING, [{ ask: "step 0" }]);
 	const logAncestor = {
-		...sessionLog(ANCESTOR, [
-			{ ask: handoffInstruction(MISSING, BRIEF) },
-			{ ask: "step 1" },
-		]),
+		...sessionLog(ANCESTOR, [handoffSpec(MISSING), { ask: "step 1" }]),
 		session: {
 			version: 4,
 			id: ANCESTOR,
@@ -1905,7 +2188,7 @@ test("handoff groups scratch files by ancestor session and skips missing scratch
 		},
 	} as unknown as SessionLogSnapshot;
 	const logCurrent = sessionLog(CURRENT_ID, [
-		{ ask: handoffInstruction(ANCESTOR, BRIEF) },
+		handoffSpec(ANCESTOR),
 		{ ask: "step 2" },
 	]);
 

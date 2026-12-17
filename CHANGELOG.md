@@ -1,5 +1,36 @@
 # Changelog
 
+## v0.3.0-rc.2.1 - 2026-12-17
+
+- **General**
+  - The floating **Quote** button is now labelled **Quote text** and styled like DSH's own selection pill, in every plugin that offers it.
+- **@lukstei/dsh-client-session-tabs**
+  - The session workspace is now left-aligned with a capped width (1385px) instead of full width. The side panel stays bound to the right edge of that frame.
+  - With at least 700px of free space right of the frame, files, reviews and related sessions open as a column beside the conversation. The conversation and composer stay visible, and the side panel stays on if it was on. On narrower windows they still stack over the conversation.
+  - Clicking another link in the conversation replaces the open windows. Only a link clicked inside a window stacks more.
+  - A regular session window has a new maximize button before **×**. It closes the current session and its windows and shows that session as the root.
+  - Sending a message closes stacked file and review windows, but not windows in the side column.
+- **@lukstei/dsh-client-kanban**
+  - New search mode: the search box filters the board by session title as you type. **Title** is the default, and **Messages**, **User** and **Assistant** switch to the message search. `Esc` clears the text and returns to **Title**.
+  - Handed-off sessions show as one chain in the Done lane: the latest session on top, `N older` opens the rest. A chain counts as one entry toward the Done lane's 30-entry limit and is never cut.
+  - Fixes and polish to the board's handling of handoff chains: members that sit in other lanes or are not on the board are labelled and open on click, but cannot be dragged.
+- **@lukstei/dsh-session-handoff**
+  - The old session's message box is disabled after a handoff and reads "Handed off, continue in the new session". It is a lock in the web UI only; other means of prompting the session still work, and a fork continues it.
+  - A successful `/handoff` command row is now a clickable card that opens the new session in a window.
+  - The new session shows the parent session's last agent message at the top of its transcript as a labelled, display-only card. It is never sent to the model.
+  - The handoff instruction in the new session appears as a separate collapsed card instead of a user message.
+  - If the first turn of the new session fails with a retryable error such as a timeout or rate limit, the Send button no longer switches to **Continue**. Send a message to retry.
+- **@lukstei/dsh-sidecar**
+  - When your request names a ticket or issue ID, the goal, and the session title taken from it, starts with that ID.
+  - **Show earlier** lists entries, earlier goals and resolved problems in the order they happened. Each row shows a small pill with its age.
+  - Sidecar never replaces a session title set by you or another tool (manual renames, handoffs, forks, scheduled tasks, workflows).
+- **@lukstei/dsh-yaml-workflow**
+  - `/wf` while the agent is busy now validates right away, shows a **Queued** card and starts the run when the current turn finishes. `/wf-abort` or Stop cancels a queued workflow before it starts. A failed queued start shows its error on the card.
+  - A second `/wf` is rejected while one is already validating or queued.
+  - A queued `/wf` runs the document as validated when you submitted it. Editing the YAML while it is queued has no effect.
+- **@lukstei/dsh-util**
+  - New client hack `link-context-menu` lets a plugin keep the browser's own right-click menu on web links instead of DSH's menu.
+
 ## v0.3.0-rc.1.1 - 2026-12-15
 
 - **General**

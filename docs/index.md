@@ -20,7 +20,7 @@ features:
     details: The sidebar lists only running sessions and those waiting for you, not every session. The board plans tasks.
     link: /guide/dsh-client-kanban
   - title: Session workspace
-    details: One session at full width, with files, reviews and related sessions stacked on top.
+    details: One session in a left-aligned, capped-width workspace, with files, reviews and related sessions stacked on top or beside it.
     link: /guide/dsh-client-session-tabs
   - title: Git review
     details: Review a presented commit without leaving the session and quote lines back to the agent.

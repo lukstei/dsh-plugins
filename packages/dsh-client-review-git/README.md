@@ -23,7 +23,7 @@ Install: `dsh plugin --profile <web|desktop> add @lukstei/dsh-client-review-git`
 
 1. Ask the agent to present a commit; a review card appears in its reply.
 2. Click the card to open the commit's diff next to the conversation.
-3. Click a file row to expand its diff; select lines and click **Quote**.
+3. Click a file row to expand its diff; select lines and click **Quote text**.
 
 
 -----

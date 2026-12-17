@@ -3,7 +3,10 @@ import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SessionPaneContent } from "../src/client/SessionTabs.tsx";
+import {
+	SessionPaneContent,
+	TabOverlayHostContext,
+} from "../src/client/SessionTabs.tsx";
 import { sessionTabsStore } from "../src/client/session-tabs-store.ts";
 import { showSessionForTest } from "./store-setup.ts";
 
@@ -47,6 +50,14 @@ vi.mock("@lukstei/dsh-util/client/QuoteSource.tsx", () => ({
 const HOST = "session-1" as SessionId;
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
+const SessionProvider = ({ children }: { children?: ReactNode }) => children;
+const hostValue = {
+	sessionId: HOST,
+	placement: "stacked" as const,
+	SessionProvider,
+	renderOverlay: () => null,
+	setRefocusOnClose: () => {},
+};
 
 beforeEach(() => {
 	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -66,13 +77,17 @@ afterEach(() => {
 
 function openFile(path: string, fullPath?: string): void {
 	act(() => {
-		sessionTabsStore.open(HOST, {
-			kind: "file",
-			address: `dsh-resource://file/session/session-1/${path}`,
-			ownerSessionId: HOST,
-			path,
-			...(fullPath === undefined ? {} : { fullPath }),
-		});
+		sessionTabsStore.open(
+			HOST,
+			{
+				kind: "file",
+				address: `dsh-resource://file/session/session-1/${path}`,
+				ownerSessionId: HOST,
+				path,
+				...(fullPath === undefined ? {} : { fullPath }),
+			},
+			{ stack: true },
+		);
 	});
 }
 
@@ -92,9 +107,11 @@ function renderPane(): void {
 	};
 	act(() =>
 		root.render(
-			<SessionPaneContent
-				{...(props as unknown as ComponentProps<typeof SessionPaneContent>)}
-			/>,
+			<TabOverlayHostContext.Provider value={hostValue}>
+				<SessionPaneContent
+					{...(props as unknown as ComponentProps<typeof SessionPaneContent>)}
+				/>
+			</TabOverlayHostContext.Provider>,
 		),
 	);
 }
@@ -202,11 +219,15 @@ describe("file window copy controls", () => {
 
 	it("has no copy control on a session window", () => {
 		act(() => {
-			sessionTabsStore.open(HOST, {
-				kind: "session",
-				target: "child-session" as SessionId,
-				title: "Child",
-			});
+			sessionTabsStore.open(
+				HOST,
+				{
+					kind: "session",
+					target: "child-session" as SessionId,
+					title: "Child",
+				},
+				{ stack: true },
+			);
 		});
 		renderPane();
 

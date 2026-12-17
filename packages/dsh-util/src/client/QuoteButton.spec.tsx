@@ -32,7 +32,7 @@ describe("QuoteButton", () => {
 		);
 		assert(button);
 		expect(button.parentElement).toBe(document.body);
-		expect(button.textContent).toBe("Quote");
+		expect(button.textContent).toBe("Quote text");
 		expect(button.style.position).toBe("fixed");
 		expect(button.style.top).toBe("40px");
 		expect(button.style.left).toBe("80px");
