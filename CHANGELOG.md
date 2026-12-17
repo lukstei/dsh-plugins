@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.0-rc.2.2 - 2026-12-17
+
+- **General**
+  - The README and the user guide home page now show a screenshot of the Sidecar card in the session workspace.
+- **@lukstei/dsh-sidecar**
+  - The Sidecar guide page now includes a screenshot of the card.
+
 ## v0.3.0-rc.2.1 - 2026-12-17
 
 - **General**

@@ -7,6 +7,8 @@
 
 **Run several coding agents in parallel in [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), spot which one needs you, and review their changes in the browser.**
 
+![Sidecar card in the session workspace, showing the timeline and current turn](assets/screenshots/sidecar-card.webp)
+
 **[Starter setup](#starter-setup)** · [User guide & demos](https://lukstei.github.io/dsh-plugins/) · [Standalone utilities](#standalone-utilities) · [Plugin catalog](#plugin-catalog)
 
 ## How it works

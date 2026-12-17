@@ -34,9 +34,6 @@
 	width: 100%;
 	margin-left: auto;
 	height: auto;
-	border-radius: 12px;
-	border: 1px solid var(--vp-c-divider);
-	box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
 }
 .VPHero .image-container {
 	height: auto;

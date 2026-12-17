@@ -5,6 +5,9 @@ hero:
   name: "@lukstei/dsh-plugins"
   text: Run several coding agents in parallel
   tagline: Plugins for DeepSeek Harness that add a Kanban board, a focused session workspace, git review and deterministic workflows and schedules.
+  image:
+    src: /assets/hero-sidecar.webp
+    alt: Sidecar card in the session workspace, showing the timeline and current turn
   actions:
     - theme: brand
       text: Install
