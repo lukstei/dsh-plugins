@@ -32,3 +32,64 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 export function asRecord(value: unknown): Record<string, unknown> {
 	return isRecord(value) ? value : {};
 }
+
+/**
+ * Throws a `TypeError` when `value` is not losslessly JSON-serializable
+ * (matching DSH's projection-cache contract: rejects `undefined` properties,
+ * `-0`, non-finite numbers, symbols, functions, non-plain objects, and cycles).
+ */
+export function assertLosslessJson(value: unknown, path = "$"): void {
+	const ancestors = new Set<object>();
+	const visit = (current: unknown, at: string): void => {
+		if (
+			current === null ||
+			typeof current === "boolean" ||
+			typeof current === "string"
+		) {
+			return;
+		}
+		if (typeof current === "number") {
+			if (!Number.isFinite(current) || Object.is(current, -0)) {
+				throw new TypeError(`${at} is not a lossless JSON number`);
+			}
+			return;
+		}
+		if (typeof current !== "object") {
+			throw new TypeError(`${at} has non-JSON type ${typeof current}`);
+		}
+		if (ancestors.has(current)) {
+			throw new TypeError(`${at} contains a circular reference`);
+		}
+		ancestors.add(current);
+		try {
+			if (Array.isArray(current)) {
+				if (
+					Object.getPrototypeOf(current) !== Array.prototype ||
+					Reflect.ownKeys(current).length !== current.length + 1
+				) {
+					throw new TypeError(`${at} is not a plain dense JSON array`);
+				}
+				for (let i = 0; i < current.length; i++) {
+					visit(current[i], `${at}[${i}]`);
+				}
+				return;
+			}
+			const proto = Object.getPrototypeOf(current);
+			if (proto !== Object.prototype && proto !== null) {
+				throw new TypeError(`${at} is not a plain JSON object`);
+			}
+			for (const key of Reflect.ownKeys(current)) {
+				if (typeof key !== "string") {
+					throw new TypeError(`${at} has a symbol key`);
+				}
+				const descriptor = Object.getOwnPropertyDescriptor(current, key);
+				if (descriptor?.enumerable) {
+					visit((current as Record<string, unknown>)[key], `${at}.${key}`);
+				}
+			}
+		} finally {
+			ancestors.delete(current);
+		}
+	};
+	visit(value, path);
+}

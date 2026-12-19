@@ -10,6 +10,7 @@ import {
 } from "../hack/git-review-record.ts";
 import { parseJson } from "../json.ts";
 import { reviewCommit } from "../review.ts";
+import { capText } from "../text-cap.ts";
 import {
 	type Exchange,
 	SIDECAR_COMMAND,
@@ -25,10 +26,6 @@ import {
 const EXCHANGE_LIMIT = 5;
 /** Human messages kept per exchange; a steered turn drops its oldest ones. */
 const MESSAGE_LIMIT = 5;
-/** Longest stored message text; the middle is dropped. */
-const TEXT_LIMIT = 2_000;
-const TEXT_HEAD = 500;
-const TEXT_TAIL = 1_500;
 
 type TimelineEntry = SidecarCard["timeline"][number];
 type Problem = SidecarCard["problems"][number];
@@ -196,9 +193,13 @@ export function foldSidecarEvent(
 			patch.revision !== undefined
 		) {
 			// A finished call with nothing to apply settles its marker; it is not a failure.
-			return patch.mode === "instruction"
-				? { ...state, pendingRequest: undefined }
-				: { ...state, pendingOutcome: undefined };
+			// Omit the key instead of assigning undefined so the state stays losslessly JSON-serializable.
+			if (patch.mode === "instruction") {
+				const { pendingRequest: _pendingRequest, ...rest } = state;
+				return rest;
+			}
+			const { pendingOutcome: _pendingOutcome, ...rest } = state;
+			return rest;
 		}
 		if (patch.updateError !== undefined) {
 			if (
@@ -542,14 +543,4 @@ function textOf(content: readonly ContentBlock[]): string {
 		.filter((block) => block.type === "text")
 		.map((block) => block.text)
 		.join("\n");
-}
-
-/**
- * Cap stored message text at {@link TEXT_LIMIT}: the first 500 and last 1,500 characters.
- * @param text - raw message text.
- * @returns the text unchanged when short enough.
- */
-export function capText(text: string): string {
-	if (text.length <= TEXT_LIMIT) return text;
-	return text.slice(0, TEXT_HEAD) + text.slice(-TEXT_TAIL);
 }

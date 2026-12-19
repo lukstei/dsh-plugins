@@ -21,6 +21,54 @@ export function useStore<T>(store: ObservableSnapshot<T>): T {
 }
 
 /**
+ * Single derived KanbanBoard store shared across plugin surfaces that do not pass
+ * custom `now`/`opened` inputs. Recomputes at most once per distinct tuple of
+ * source snapshots regardless of subscriber execution order.
+ */
+export function createKanbanBoardStore(
+	sessionsList: ObservableSnapshot<SessionListState>,
+	workspacesList: ObservableSnapshot<WorkspaceSnapshot>,
+	sessionStatus: ObservableSnapshot<SessionStatusSnapshot>,
+): ObservableSnapshot<KanbanBoard> {
+	let lastSessions: SessionListState | undefined;
+	let lastWorkspaces: WorkspaceSnapshot["items"] | undefined;
+	let lastStatus: SessionStatusSnapshot | undefined;
+	let current: KanbanBoard | undefined;
+
+	const getSnapshot = (): KanbanBoard => {
+		const sessions = sessionsList.getSnapshot();
+		const workspaces = workspacesList.getSnapshot().items;
+		const status = sessionStatus.getSnapshot();
+		if (
+			current !== undefined &&
+			sessions === lastSessions &&
+			workspaces === lastWorkspaces &&
+			status === lastStatus
+		) {
+			return current;
+		}
+		lastSessions = sessions;
+		lastWorkspaces = workspaces;
+		lastStatus = status;
+		current = deriveKanbanBoard(sessions, workspaces, status);
+		return current;
+	};
+
+	const subscribe = (listener: () => void): (() => void) => {
+		const offList = sessionsList.subscribe(listener);
+		const offWorkspaces = workspacesList.subscribe(listener);
+		const offStatus = sessionStatus.subscribe(listener);
+		return () => {
+			offList();
+			offWorkspaces();
+			offStatus();
+		};
+	};
+
+	return { getSnapshot, subscribe };
+}
+
+/**
  * Purpose: React hook subscribing to session and workspace stores and providing derived KanbanBoard state.
  * Contract:
  * - Inputs: Observable snapshots for sessionsList, workspacesList, sessionStatus, optional timestamp now, and when the user opened each session.

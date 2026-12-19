@@ -70,7 +70,9 @@ export function activeSubagentParentIds(
 	byId: Readonly<Record<string, SessionHierarchy | undefined>>,
 ): Set<SessionId> {
 	const parents = new Set<SessionId>();
-	for (const summary of Object.values(byId)) {
+	for (const id in byId) {
+		if (!Object.hasOwn(byId, id)) continue;
+		const summary = byId[id];
 		if (
 			isSubagent(summary) &&
 			summary?.parentId !== undefined &&

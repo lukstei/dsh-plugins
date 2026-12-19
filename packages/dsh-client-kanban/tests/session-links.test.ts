@@ -1,12 +1,20 @@
 import type { SessionHeader, SessionId } from "@deepseek-ai/dsh-session/types";
+import { assertLosslessJson } from "@lukstei/dsh-util/json";
 import { expect, test } from "vitest";
 import {
-	foldKanbanEvent,
 	foldKanbanState,
 	initialKanbanState,
+	foldKanbanEvent as rawFoldKanbanEvent,
 	toKanbanRecord,
 } from "../src/fold.ts";
 import { kanbanLinkSchema } from "../src/types.ts";
+
+const foldKanbanEvent: typeof rawFoldKanbanEvent = (state, event) => {
+	assertLosslessJson(state);
+	const next = rawFoldKanbanEvent(state, event);
+	assertLosslessJson(next);
+	return next;
+};
 
 const header: SessionHeader = {
 	// edge case: fixture IDs use DSH's branded session identity

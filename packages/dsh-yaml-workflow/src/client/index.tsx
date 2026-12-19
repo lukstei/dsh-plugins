@@ -81,7 +81,13 @@ export function apply(ctx: ClientContext): void {
 						name: "conversation.chat.node",
 						key: "wf-queue",
 					},
-					WorkflowQueueCard,
+					(props: Pick<ChatNodeViewProps<"wf-queue">, "node">) => (
+						<WorkflowClientContext.Provider
+							value={ctx as unknown as WorkflowClientContextType}
+						>
+							<WorkflowQueueCard {...props} />
+						</WorkflowClientContext.Provider>
+					),
 				);
 				const unregisterList = ctx.slots.register(
 					{

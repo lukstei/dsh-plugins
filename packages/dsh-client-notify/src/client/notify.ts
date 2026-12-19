@@ -1,8 +1,20 @@
-import {
-	type NotificationSound,
-	playAlertChime,
-	playPopChime,
-} from "./sound.ts";
+import { playSound, type SoundEvent } from "./sound.ts";
+
+export interface NotificationPresentation {
+	readonly actions?: readonly {
+		readonly action: string;
+		readonly title: string;
+	}[];
+	readonly data?: Record<string, unknown>;
+	readonly tag?: string;
+	readonly renotify?: boolean;
+	readonly requireInteraction?: boolean;
+}
+
+interface RichNotificationOptions extends NotificationOptions {
+	actions?: { action: string; title: string }[];
+	renotify?: boolean;
+}
 
 export function registerServiceWorker(): void {
 	if (typeof navigator === "undefined" || !("serviceWorker" in navigator))
@@ -52,10 +64,36 @@ function constructNotification(
 	}
 }
 
+function toNotificationOptions(
+	message: string,
+	presentation: NotificationPresentation | undefined,
+): RichNotificationOptions {
+	const options: RichNotificationOptions = {
+		body: message,
+		icon: "/favicon.svg",
+	};
+	if (presentation === undefined) return options;
+	if (presentation.actions !== undefined) {
+		options.actions = presentation.actions.map(({ action, title }) => ({
+			action,
+			title,
+		}));
+	}
+	if (presentation.data !== undefined) options.data = presentation.data;
+	if (presentation.tag !== undefined) options.tag = presentation.tag;
+	if (presentation.renotify !== undefined)
+		options.renotify = presentation.renotify;
+	if (presentation.requireInteraction !== undefined) {
+		options.requireInteraction = presentation.requireInteraction;
+	}
+	return options;
+}
+
 export function showBrowserNotification(
 	title: string,
 	message: string,
-	sound: NotificationSound,
+	sound: SoundEvent,
+	presentation?: NotificationPresentation,
 ): void {
 	if (typeof window === "undefined") return;
 
@@ -71,7 +109,7 @@ export function showBrowserNotification(
 		"Notification" in window &&
 		window.Notification.permission === "granted"
 	) {
-		const options: NotificationOptions = {
+		const baseOptions: NotificationOptions = {
 			body: message,
 			icon: "/favicon.svg",
 		};
@@ -93,22 +131,21 @@ export function showBrowserNotification(
 			void resolveSwReg()
 				.then((reg) => {
 					if (reg && "showNotification" in reg) {
-						void reg.showNotification(title, options);
+						void reg.showNotification(
+							title,
+							toNotificationOptions(message, presentation),
+						);
 						return;
 					}
-					constructNotification(title, options);
+					constructNotification(title, baseOptions);
 				})
 				.catch(() => {
-					constructNotification(title, options);
+					constructNotification(title, baseOptions);
 				});
 		} else {
-			constructNotification(title, options);
+			constructNotification(title, baseOptions);
 		}
 	}
 
-	if (sound === "alert") {
-		playAlertChime();
-	} else {
-		playPopChime();
-	}
+	playSound(sound);
 }

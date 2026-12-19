@@ -78,8 +78,10 @@ export function HandoffCommand({
 	openSessionWindow,
 }: HandoffCommandProps) {
 	const targetId = launchedSessionIdFromText(node.outcome?.text);
-	const target = useSessions((state) =>
-		targetId === undefined ? undefined : state.byId[targetId],
+	// Select the title string, not the summary object: the list store rebuilds
+	// every summary on each publish and would re-render every command card.
+	const targetTitle = useSessions((state) =>
+		targetId === undefined ? undefined : state.byId[targetId]?.displayTitle,
 	);
 
 	if (node.outcome === null) {
@@ -96,17 +98,17 @@ export function HandoffCommand({
 	}
 
 	const title =
-		target === undefined
+		targetTitle === undefined
 			? "Handoff launched"
-			: target.displayTitle.trim() === ""
+			: targetTitle.trim() === ""
 				? "Untitled Task"
-				: target.displayTitle;
+				: targetTitle;
 	const meta =
-		target === undefined
+		targetTitle === undefined
 			? `Session ${shortSessionId(targetId)} unavailable`
 			: `Handoff · Session ${shortSessionId(targetId)}`;
 	const open =
-		target === undefined
+		targetTitle === undefined
 			? undefined
 			: () => openSessionWindow(sessionId, targetId);
 	const handleKeyDown =

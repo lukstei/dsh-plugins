@@ -21,7 +21,6 @@ import {
 	writeConversationDraft,
 } from "@lukstei/dsh-util/hack/conversation-draft";
 import { interceptMethod } from "@lukstei/dsh-util/hack/method-override";
-import { activeSubagentParentIds } from "@lukstei/dsh-util/hack/subagent-hierarchy";
 import type { z } from "zod";
 import {
 	type fillStatusResultSchema,
@@ -31,7 +30,6 @@ import {
 import type { KanbanPayload } from "../types.ts";
 import "./dsh.d.ts";
 import type {} from "@lukstei/dsh-client-favicon/client-contract";
-import type {} from "@lukstei/dsh-client-notify/client-contract";
 import { InFlightSidebar } from "./InFlightSidebar.tsx";
 import { KanbanIcon } from "./KanbanIcon.tsx";
 import { KanbanMain } from "./KanbanMain.tsx";
@@ -39,6 +37,11 @@ import type { KanbanSearchApi } from "./KanbanPane.tsx";
 import { KanbanPaneStatus, KanbanTitleStatus } from "./KanbanPaneStatus.tsx";
 import { KanbanSessionPreview } from "./KanbanSessionPreview.tsx";
 import { KanbanTransitionDropdown } from "./KanbanTransitionDropdown.tsx";
+import {
+	readLastActive,
+	resetBoardAfterLongBreak,
+	writeLastActive,
+} from "./long-break.ts";
 import { createNavigation } from "./navigation.ts";
 import { OPENED_STORAGE_KEY, trackOpenedSessions } from "./opened-sessions.ts";
 import { ScratchFilesMenu } from "./ScratchFilesMenu.tsx";
@@ -47,13 +50,13 @@ import { loadScratchFiles } from "./scratch-files.ts";
 import { KanbanSearchViewStore } from "./search-state.ts";
 import { sidebarModeStore } from "./sidebar-mode.ts";
 import {
-	deriveKanbanBoard,
 	getStoredKanbanWorkspace,
 	isSessionRelevantToSidebar,
 	resolveKanbanStartSession,
 	shouldSeedKanbanDraft,
 } from "./store.ts";
 import { registerKanbanStyles } from "./styles.ts";
+import { createKanbanBoardStore } from "./use-kanban.ts";
 
 /** Further requests for a session whose status the host could not fill. */
 const STATUS_RETRY_LIMIT = 3;
@@ -246,6 +249,11 @@ export function apply(ctx: ClientContext): void {
 	});
 	// Page-lifetime, plugin-owned: the pane unmounts when a search result opens.
 	const searchViewStore = new KanbanSearchViewStore();
+	const boardStore = createKanbanBoardStore(
+		sessions.list,
+		workspaces.list,
+		uiSession.sessionStatus,
+	);
 
 	// Fill missing statuses of sessions relevant to the in-flight sidebar
 	ctx.effect(() => {
@@ -255,7 +263,8 @@ export function apply(ctx: ClientContext): void {
 				activeSessionId: getActiveSessionId(),
 				shownSessionId: navigation.getSnapshot().selectedId,
 				sessionStatus: uiSession.sessionStatus.getSnapshot(),
-				activeSubagentParentIds: activeSubagentParentIds(snapshot.byId),
+				activeSubagentParentIds:
+					boardStore.getSnapshot().activeSubagentParentIds,
 			};
 			fillStatus(
 				snapshot.ids.filter((id) => {
@@ -315,8 +324,7 @@ export function apply(ctx: ClientContext): void {
 								name: "sessionTabs.tab.status",
 								inject: () => ({
 									sessionsList: sessions.list,
-									workspacesList: workspaces.list,
-									sessionStatus: uiSession.sessionStatus,
+									boardStore,
 									navigation,
 								}),
 							},
@@ -333,9 +341,7 @@ export function apply(ctx: ClientContext): void {
 							{
 								name: "sessionTabs.title.status",
 								inject: () => ({
-									sessionsList: sessions.list,
-									workspacesList: workspaces.list,
-									sessionStatus: uiSession.sessionStatus,
+									boardStore,
 								}),
 							},
 							KanbanTitleStatus,
@@ -514,7 +520,7 @@ export function apply(ctx: ClientContext): void {
 	) => ({
 		sessionsList: sessions.list,
 		workspacesList: workspaces.list,
-		sessionStatus: uiSession.sessionStatus,
+		boardStore,
 		currentSessionId: activeSessionId ?? getActiveSessionId(),
 		searchStore,
 		searchViewStore,
@@ -663,8 +669,8 @@ export function apply(ctx: ClientContext): void {
 
 	// Register global main panel view (root-scoped, session-independent)
 	ctx.effect(() => {
-		return ctx.slots.inject("main", () =>
-			ctx.slots.register(
+		return ctx.slots.inject("main", () => {
+			const unregisterMain = ctx.slots.register(
 				{
 					name: "main",
 					key: "kanban",
@@ -672,8 +678,46 @@ export function apply(ctx: ClientContext): void {
 					inject: () => createKanbanProps(undefined, navigation.select),
 				},
 				KanbanMain,
-			),
-		);
+			);
+			// After a long break, start on the board instead of the old session the
+			// workspace would restore, so the client opens on what still needs work.
+			const selectBoard = () => ctx.layout.selectPanel("kanban" as MainPanelId);
+			const checkLongBreak = () => {
+				const now = Date.now();
+				const lastActiveAt = readLastActive();
+				writeLastActive(now);
+				resetBoardAfterLongBreak({
+					lastActiveAt,
+					now,
+					sidebarMode: sidebarModeStore.getSnapshot(),
+					selectBoard,
+				});
+			};
+			checkLongBreak();
+			const onVisibilityChange = () => {
+				if (document.visibilityState === "hidden") {
+					writeLastActive(Date.now());
+					return;
+				}
+				checkLongBreak();
+			};
+			globalThis.document?.addEventListener(
+				"visibilitychange",
+				onVisibilityChange,
+			);
+			const onPageHide = () => {
+				writeLastActive(Date.now());
+			};
+			window.addEventListener("pagehide", onPageHide);
+			return () => {
+				globalThis.document?.removeEventListener(
+					"visibilitychange",
+					onVisibilityChange,
+				);
+				window.removeEventListener("pagehide", onPageHide);
+				unregisterMain();
+			};
+		});
 	}, "kanban: main view");
 
 	ctx.effect(
@@ -770,6 +814,7 @@ export function apply(ctx: ClientContext): void {
 							priority: -10,
 							inject: () => ({
 								...createKanbanProps(undefined, navigation.select),
+								sessionStatus: uiSession.sessionStatus,
 								isWorkspaceOnScreen: () =>
 									ctx.layout.panelInfo.getSnapshot().activePanelId ===
 									"session-tabs",
@@ -821,57 +866,18 @@ export function apply(ctx: ClientContext): void {
 		apply(badgeCtx) {
 			badgeCtx.effect(() => {
 				const update = () => {
-					const board = deriveKanbanBoard(
-						sessions.list.getSnapshot(),
-						workspaces.list.getSnapshot().items,
-						uiSession.sessionStatus.getSnapshot(),
-					);
+					const board = boardStore.getSnapshot();
 					badgeCtx.faviconBadge.setBadge({
 						reviewCount: board.totalCounts.inReview,
 					});
 				};
 				update();
-				const offList = sessions.list.subscribe(update);
-				const offStatus = uiSession.sessionStatus.subscribe(update);
-				const offWorkspaces = workspaces.list.subscribe(update);
+				const offBoard = boardStore.subscribe(update);
 				return () => {
-					offList();
-					offStatus();
-					offWorkspaces();
+					offBoard();
 					badgeCtx.faviconBadge.setBadge({ reviewCount: 0 });
 				};
 			}, "kanban: favicon review count");
-		},
-	});
-
-	ctx.plugin({
-		inject: ["appBadge"],
-		apply(badgeCtx) {
-			badgeCtx.effect(() => {
-				const update = () => {
-					const board = deriveKanbanBoard(
-						sessions.list.getSnapshot(),
-						workspaces.list.getSnapshot().items,
-						uiSession.sessionStatus.getSnapshot(),
-					);
-					badgeCtx.appBadge.setRecentReviewCount(
-						board.totalCounts.recentInReview,
-					);
-				};
-				update();
-				const offList = sessions.list.subscribe(update);
-				const offStatus = uiSession.sessionStatus.subscribe(update);
-				const offWorkspaces = workspaces.list.subscribe(update);
-				// edge case: sessions age out of the recent window without any store event.
-				const timer = setInterval(update, 60_000);
-				return () => {
-					clearInterval(timer);
-					offList();
-					offStatus();
-					offWorkspaces();
-					badgeCtx.appBadge.setRecentReviewCount(0);
-				};
-			}, "kanban: app badge recent review count");
 		},
 	});
 }

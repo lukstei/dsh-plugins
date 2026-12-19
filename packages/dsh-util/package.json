@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-util",
-	"version": "0.3.0-rc.2.2",
+	"version": "0.3.0-rc.2.3",
 	"type": "module",
 	"exports": {
 		".": "./src/types.ts",
@@ -12,12 +12,15 @@
 		"./folds": "./src/folds.ts",
 		"./approval-record": "./src/approval-record.ts",
 		"./approvals": "./src/approvals.ts",
+		"./decisions": "./src/decisions.ts",
+		"./jev-decisions": "./src/jev-decisions.ts",
 		"./hack/*": "./src/hack/*.ts",
 		"./model-route": "./src/model-route.ts",
 		"./time": "./src/time.ts",
 		"./client/*": "./src/client/*",
 		"./paths": "./src/paths.ts",
 		"./shell": "./src/shell.ts",
+		"./text-cap": "./src/text-cap.ts",
 		"./sidecar/*": "./src/sidecar/*"
 	},
 	"scripts": {
@@ -42,6 +45,7 @@
 		"@deepseek-ai/dsh-session": "catalog:",
 		"@deepseek-ai/dsh-session-projection": "catalog:",
 		"@deepseek-ai/dsh-session-query": "catalog:",
+		"@deepseek-ai/dsh-session-title": "catalog:",
 		"@deepseek-ai/dsh-user-approval": "catalog:",
 		"@deepseek-ai/dsh-util-workspace-path": "catalog:",
 		"@types/node": "catalog:",
@@ -63,6 +67,7 @@
 		"@deepseek-ai/dsh-session": "*",
 		"@deepseek-ai/dsh-session-projection": "*",
 		"@deepseek-ai/dsh-session-query": "*",
+		"@deepseek-ai/dsh-session-title": "*",
 		"@deepseek-ai/dsh-user-approval": "*",
 		"@deepseek-ai/dsh-util-workspace-path": "*",
 		"react": "*",
@@ -79,6 +84,9 @@
 			"optional": true
 		},
 		"@deepseek-ai/dsh-util-workspace-path": {
+			"optional": true
+		},
+		"@deepseek-ai/dsh-session-title": {
 			"optional": true
 		},
 		"react": {

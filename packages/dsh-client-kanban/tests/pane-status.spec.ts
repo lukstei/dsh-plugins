@@ -12,6 +12,7 @@ import {
 	KanbanPaneStatus,
 	KanbanTitleStatus,
 } from "../src/client/KanbanPaneStatus.tsx";
+import { createKanbanBoardStore } from "../src/client/use-kanban.ts";
 
 const ui = vi.hoisted(() => ({ jsx: vi.fn() }));
 vi.mock("react", () => ({
@@ -104,11 +105,16 @@ describe("Kanban pane indicator", () => {
 					},
 				],
 			]);
+			const sessionsList = store(sessions);
+			const boardStore = createKanbanBoardStore(
+				sessionsList,
+				store(workspaces),
+				store(statuses),
+			);
 			KanbanPaneStatus({
 				sessionId,
-				sessionsList: store(sessions),
-				workspacesList: store(workspaces),
-				sessionStatus: store(statuses),
+				sessionsList,
+				boardStore,
 				navigation: { close: () => {} },
 			});
 			// a record-less or finished session is not live, so it offers close instead
@@ -154,11 +160,16 @@ describe("Kanban pane indicator", () => {
 			phase: "ready",
 			projectionsBySession: {},
 		};
+		const sessionsList = store(sessions);
+		const boardStore = createKanbanBoardStore(
+			sessionsList,
+			store(workspaces),
+			store(new Map()),
+		);
 		const props = {
 			sessionId,
-			sessionsList: store(sessions),
-			workspacesList: store(workspaces),
-			sessionStatus: store(new Map()),
+			sessionsList,
+			boardStore,
 		};
 		ui.jsx.mockClear();
 		KanbanPaneStatus({ ...props, navigation: { close: () => {} } });
@@ -178,11 +189,16 @@ describe("Kanban pane indicator", () => {
 			phase: "ready",
 			projectionsBySession: {},
 		};
+		const sessionsList = store(sessions);
+		const boardStore = createKanbanBoardStore(
+			sessionsList,
+			store(workspaces),
+			store(new Map()),
+		);
 		KanbanPaneStatus({
 			sessionId,
-			sessionsList: store(sessions),
-			workspacesList: store(workspaces),
-			sessionStatus: store(new Map()),
+			sessionsList,
+			boardStore,
 			navigation: { close: () => {} },
 		});
 		expect(ui.jsx.mock.calls.at(-1)?.[1]).toMatchObject({

@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.3.0-rc.2.3 - 2026-12-19
+
+- **@lukstei/dsh-client-kanban**
+  - When the Kanban sidebar is active and you return after 12 hours or more without using the app, the board opens instead of restoring the last session. A shorter break restores the session as usual.
+- **@lukstei/dsh-client-notify**
+  - Notification titles now show the session title instead of the app name.
+  - Approval notifications in Chrome and Edge have **Allow** and **Reject** buttons that answer the request without opening DSH.
+  - Stop chimes now play a two-note chime for a finished session and a rising three-note chime when the last running session stops. Request and approval alerts use a new attention chime.
+  - A stop banner replaces the previous stop banner for the same session, and approval banners stay until handled.
+  - The app badge counts top-level sessions that are working and not waiting on you, including a parent while its subagents work. It no longer depends on Kanban.
+  - Breaking: the `appBadge` client service and the `./client-contract` export are removed.
+- **@lukstei/dsh-client-session-tabs**
+  - The short session id is now shown on hover or focus in every window title bar, not only the toolbar, with the same copy control. In a narrow toolbar it stays hidden.
+- **@lukstei/dsh-session-handoff**
+  - The brief now separates **Earlier sessions** from the **Handed-off session**. Each earlier session keeps every user message and the replies of its last 5 work turns.
+  - Each session in the brief links its scratch directory instead of listing the files in it.
+  - A handoff is now allowed when any session in the chain has a work turn, even if the current session has none.
+  - Long handoff chains are faster to prepare because earlier history is copied from the previous brief instead of rereading every ancestor.
+- **@lukstei/dsh-sidecar**
+  - Sidecar no longer records a problem that is already open, even when reworded, and only reopens a resolved problem when the evidence shows it happened again.
+- **@lukstei/dsh-util**
+  - Breaking: `capText` moved from `./sidecar/state` to the new `./text-cap` export.
+  - New `./decisions` and `./jev-decisions` exports provide typed decision-model questions, response validation and a Jev/OpenRouter provider.
+  - Adds `assertLosslessJson` to `./json`, the `session-title-record` hack for appending provider-sourced session titles, and `Path` as a file-path key in tool argument slots.
+  - Sidecar state omits cleared pending fields instead of storing `undefined`, keeping folded state losslessly JSON-serializable.
+- **@lukstei/dsh-yaml-workflow**
+  - The Queued card now has a **Discard** button that cancels the queued `/wf` before it starts, like `/wf-abort`.
+  - The `review` example now defaults to reviewing commits since the most recent review across the current and parent sessions, asks the brief to link relevant documents, and suggests concise comment phrasing. The `bullshit` example is renamed to `bs`.
+
 ## v0.3.0-rc.2.2 - 2026-12-17
 
 - **General**

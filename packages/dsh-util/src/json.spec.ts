@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { asRecord, isRecord, parseJson } from "./json.ts";
+import { asRecord, assertLosslessJson, isRecord, parseJson } from "./json.ts";
 
 describe("parseJson", () => {
 	it("returns the parsed value for every JSON shape", () => {
@@ -56,5 +56,44 @@ describe("asRecord", () => {
 		expect(asRecord(undefined)).toEqual({});
 		expect(asRecord([])).toEqual({});
 		expect(asRecord("a")).toEqual({});
+	});
+});
+
+describe("assertLosslessJson", () => {
+	it("accepts plain lossless JSON values", () => {
+		expect(() =>
+			assertLosslessJson({
+				a: 1,
+				b: "text",
+				c: true,
+				d: null,
+				e: [0, -1, 1.5, { nested: Object.create(null) }],
+			}),
+		).not.toThrow();
+	});
+
+	it("rejects own undefined properties, non-finite numbers, -0, non-plain objects, and cycles", () => {
+		expect(() => assertLosslessJson({ a: undefined })).toThrow(TypeError);
+		expect(() => assertLosslessJson({ a: Number.NaN })).toThrow(TypeError);
+		expect(() => assertLosslessJson({ a: Number.POSITIVE_INFINITY })).toThrow(
+			TypeError,
+		);
+		expect(() => assertLosslessJson({ a: -0 })).toThrow(TypeError);
+		expect(() => assertLosslessJson({ a: new Date() })).toThrow(TypeError);
+		expect(() => assertLosslessJson({ a: new Map() })).toThrow(TypeError);
+		expect(() => assertLosslessJson([1, undefined])).toThrow(TypeError);
+		const sparse: unknown[] = [];
+		sparse.length = 1;
+		expect(() => assertLosslessJson(sparse)).toThrow(TypeError);
+		const cycle: Record<string, unknown> = {};
+		cycle.self = cycle;
+		expect(() => assertLosslessJson(cycle)).toThrow(TypeError);
+		expect(() => assertLosslessJson({ [Symbol("k")]: 1 })).toThrow(TypeError);
+		const withHidden = {};
+		Object.defineProperty(withHidden, "hidden", {
+			value: 1,
+			enumerable: false,
+		});
+		expect(() => assertLosslessJson(withHidden)).not.toThrow();
 	});
 });

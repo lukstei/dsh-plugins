@@ -5,7 +5,6 @@
  * - Outputs: Toolbar row (session title, actions), the overlay stack and the conversation.
  * - Errors: Never throws; renders nothing while no session is shown.
  */
-import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/client";
 import type {
 	WorkspaceFileBytes,
 	WorkspaceFileText,
@@ -836,9 +835,11 @@ const OVERLAY_CONVERSATION_OPTIONS = {
  * - Inputs: Standard session props, renderSlot/renderFactorySlot, and SessionProvider.
  * - Outputs: Embedded conversation content or the pane overlay with its title rows.
  */
+type OverlayTargetKind = "subagent" | "session" | undefined;
+
 function resolveOverlayChrome(
 	overlay: TabOverlay,
-	targetSession: SessionSummary | undefined,
+	targetKind: OverlayTargetKind,
 ): {
 	kind: "subagent" | "session" | "file" | "slot";
 	badgeLabel: string;
@@ -846,8 +847,7 @@ function resolveOverlayChrome(
 	title: string;
 } {
 	if (overlay.kind === "session") {
-		const isSubagent =
-			targetSession !== undefined && targetSession.origin === "subagent";
+		const isSubagent = targetKind === "subagent";
 		return {
 			kind: isSubagent ? "subagent" : "session",
 			badgeLabel: isSubagent ? "Subagent" : "Session",
@@ -893,18 +893,21 @@ function useOverlayWindows(
 	stack: readonly TabOverlay[],
 	useSessions: PropsRuntime<"sessionTabs.pane">["useSessions"],
 ): readonly OverlayWindow[] {
-	// one entry per window, so a chat window's badge can tell a subagent from a session
-	const windowSummaries = useSessions(
+	// one entry per window, so a chat window's badge can tell a subagent from a session;
+	// select a stable kind instead of summary objects, which the session list rebuilds on every publish
+	const windowTargets = useSessions(
 		(s) =>
-			stack.map((entry) =>
-				entry.kind === "session"
-					? s.byId[
-							typeof entry.target === "string"
-								? entry.target
-								: entry.target.childSessionId
-						]
-					: undefined,
-			),
+			stack.map((entry): OverlayTargetKind => {
+				if (entry.kind !== "session") return undefined;
+				const summary =
+					s.byId[
+						typeof entry.target === "string"
+							? entry.target
+							: entry.target.childSessionId
+					];
+				if (summary === undefined) return undefined;
+				return summary.origin === "subagent" ? "subagent" : "session";
+			}),
 		isSameItems,
 	);
 	// the working directory of each file window's session, to shorten its header path
@@ -916,15 +919,13 @@ function useOverlayWindows(
 		isSameItems,
 	);
 	return stack.map((entry, index) => {
-		const chrome = resolveOverlayChrome(entry, windowSummaries[index]);
+		const target = windowTargets[index];
+		const chrome = resolveOverlayChrome(entry, target);
 		return {
 			entry,
 			chrome,
 			cwd: windowCwds[index],
-			canOpenStandalone:
-				entry.kind === "session" &&
-				chrome.kind === "session" &&
-				windowSummaries[index] !== undefined,
+			canOpenStandalone: entry.kind === "session" && target === "session",
 		};
 	});
 }
@@ -1093,11 +1094,13 @@ export function SessionPaneContent({
 		useSessions,
 	});
 
-	const currentSummary = useSessions((s) => s.byId[sessionId]);
 	const overlayChrome = windows.at(-1)?.chrome;
 	const stackedOverlay = placement === "stacked" && overlay !== undefined;
+	const isSubagentPane = useSessions(
+		(s) => s.byId[sessionId]?.origin === "subagent",
+	);
 	const isWarnPane =
-		(currentSummary !== undefined && currentSummary.origin === "subagent") ||
+		isSubagentPane ||
 		(stackedOverlay &&
 			overlayChrome !== undefined &&
 			overlayChrome.badgeTone === "warning");

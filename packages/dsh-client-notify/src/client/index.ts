@@ -10,9 +10,15 @@ import {
 	isChildSession,
 } from "@lukstei/dsh-util/hack/subagent-hierarchy";
 import { createTurnIdleTracker } from "@lukstei/dsh-util/hack/turn-idle-debounce";
-import { syncAppBadge } from "./badge.ts";
-import type {} from "./contract.ts";
 import {
+	APPROVAL_ACTIONS,
+	approvalOutcome,
+	isAnswerableApproval,
+	isApprovalActionMessage,
+} from "./approval-actions.ts";
+import { countInProgressSessions, syncAppBadge } from "./badge.ts";
+import {
+	type NotificationPresentation,
 	requestNotificationPermission,
 	showBrowserNotification,
 } from "./notify.ts";
@@ -109,10 +115,20 @@ export function apply(ctx: ClientContext): void {
 	const sessions = ctx.sessions;
 	const remote = ctx.remote;
 	const sessionStatus = ctx.uiSession.sessionStatus;
+	const notificationTitle = (sessionId: SessionId): string =>
+		sessions.list.getSnapshot().byId[sessionId]?.displayTitle ||
+		"DeepSeek Harness";
 
 	const isSubagent = (sessionId: SessionId): boolean =>
 		sessions.subagentAddress(sessionId) !== undefined ||
 		isChildSession(sessions.list.getSnapshot().byId[sessionId]);
+
+	const hasOtherRunningSession = (sessionId: SessionId): boolean => {
+		for (const [id, status] of sessionStatus.getSnapshot()) {
+			if (id !== sessionId && status.running === true) return true;
+		}
+		return false;
+	};
 
 	const stopNotifications = createTurnIdleTracker({
 		debounceMs: STOP_NOTIFICATION_DEBOUNCE_MS,
@@ -122,8 +138,16 @@ export function apply(ctx: ClientContext): void {
 		hasActiveSubagents: (sessionId) =>
 			activeSubagentParentIds(sessions.list.getSnapshot().byId).has(sessionId),
 		shouldReport: (sessionId) => hasRecentMessage(ctx, sessionId),
-		report: () =>
-			showBrowserNotification("DeepSeek Harness", "Agent stopped", "stop"),
+		report: (sessionId) =>
+			showBrowserNotification(
+				notificationTitle(sessionId),
+				"Agent stopped",
+				hasOtherRunningSession(sessionId) ? "sessionDone" : "allDone",
+				{
+					tag: `stop:${sessionId}`,
+					renotify: true,
+				},
+			),
 	});
 
 	ctx.effect(() => {
@@ -147,6 +171,33 @@ export function apply(ctx: ClientContext): void {
 	const seenInteractions = new Set<string>();
 
 	ctx.effect(() => {
+		if (typeof navigator === "undefined" || !("serviceWorker" in navigator))
+			return () => {};
+		const onMessage = (event: MessageEvent): void => {
+			if (!isApprovalActionMessage(event.data)) return;
+			const interaction = sessionStatus
+				.getSnapshot()
+				.get(event.data.sessionId)?.pendingInteraction;
+			if (
+				interaction === undefined ||
+				interaction.key !== event.data.interactionKey ||
+				!isAnswerableApproval(interaction)
+			) {
+				return;
+			}
+			void interaction
+				.answer(approvalOutcome(event.data.decision))
+				.catch((error: unknown) => {
+					console.warn("dsh-client-notify: approval answer failed", error);
+				});
+		};
+		navigator.serviceWorker.addEventListener("message", onMessage);
+		return () => {
+			navigator.serviceWorker.removeEventListener("message", onMessage);
+		};
+	}, "dsh-client-notify: service worker action listener");
+
+	ctx.effect(() => {
 		const unsubscribe = sessionStatus.subscribe(() => {
 			const snapshot = sessionStatus.getSnapshot();
 			const activeKeys = new Set<string>();
@@ -161,6 +212,7 @@ export function apply(ctx: ClientContext): void {
 
 				const alertKind = getSessionAlert(interaction);
 				if (alertKind === undefined) continue;
+				const title = notificationTitle(interaction.sessionId);
 
 				if (alertKind === "permission") {
 					let toolName: string;
@@ -182,11 +234,22 @@ export function apply(ctx: ClientContext): void {
 					} else {
 						toolName = "tool";
 					}
-					showBrowserNotification(
-						"DeepSeek Harness",
-						`Tool approval requested: ${toolName}`,
-						"alert",
-					);
+					const message = `Tool approval requested: ${toolName}`;
+					if (isAnswerableApproval(interaction)) {
+						const presentation: NotificationPresentation = {
+							actions: APPROVAL_ACTIONS,
+							data: {
+								interactionKey: interaction.key,
+								sessionId: interaction.sessionId,
+							},
+							tag: `approval:${interaction.sessionId}`,
+							renotify: true,
+							requireInteraction: true,
+						};
+						showBrowserNotification(title, message, "attention", presentation);
+					} else {
+						showBrowserNotification(title, message, "attention");
+					}
 				} else if (alertKind === "question") {
 					const questions =
 						"questions" in interaction && Array.isArray(interaction.questions)
@@ -201,15 +264,15 @@ export function apply(ctx: ClientContext): void {
 							? questions[0].question
 							: "Question asked";
 					showBrowserNotification(
-						"DeepSeek Harness",
+						title,
 						`Question: ${questionText}`,
-						"alert",
+						"attention",
 					);
 				} else if (alertKind === "error") {
 					showBrowserNotification(
-						"DeepSeek Harness",
+						title,
 						`Action required: ${interaction.kind}`,
-						"alert",
+						"attention",
 					);
 				}
 			}
@@ -226,33 +289,27 @@ export function apply(ctx: ClientContext): void {
 		};
 	}, "dsh-client-notify: uiSession status subscription");
 
-	let recentReview = 0;
 	// edge case: undefined makes the first update clear a number left over from the previous run.
 	let lastBadge: number | undefined;
 	const updateBadge = () => {
-		let alerts = 0;
-		for (const status of sessionStatus.getSnapshot().values()) {
-			if (status.pendingInteraction !== undefined) alerts++;
-		}
-		const total = alerts + recentReview;
+		const total = countInProgressSessions(
+			sessions.list.getSnapshot(),
+			sessionStatus.getSnapshot(),
+			isSubagent,
+		);
 		if (total === lastBadge) return;
 		lastBadge = total;
 		syncAppBadge(total);
 	};
-	ctx.provide("appBadge", {
-		setRecentReviewCount: (count) => {
-			recentReview = count;
-			updateBadge();
-		},
-	});
 	ctx.effect(() => {
 		updateBadge();
-		const unsubscribe = sessionStatus.subscribe(updateBadge);
+		const offList = sessions.list.subscribe(updateBadge);
+		const offStatus = sessionStatus.subscribe(updateBadge);
 		return () => {
-			unsubscribe();
-			recentReview = 0;
+			offStatus();
+			offList();
 			lastBadge = undefined;
 			syncAppBadge(0);
 		};
-	}, "dsh-client-notify: app icon badge");
+	}, "dsh-client-notify: in-progress app icon badge");
 }

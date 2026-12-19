@@ -5,8 +5,12 @@
  */
 
 import type { ChatNodeViewProps } from "@deepseek-ai/dsh-client-ui-chat/client";
+import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type React from "react";
 import type { QueueRecord } from "../runner/records.ts";
+import { sendDiscardQueuedCommand } from "./actions.ts";
+import { useWorkflowClientContext } from "./context.ts";
+import { DiscardIcon } from "./icons.tsx";
 import { WorkflowStyles } from "./WorkflowStyles.tsx";
 
 export type WorkflowQueueCardProps = Pick<
@@ -24,6 +28,7 @@ export type WorkflowQueueCardProps = Pick<
 export function WorkflowQueueCard({
 	node,
 }: WorkflowQueueCardProps): React.JSX.Element {
+	const ctx = useWorkflowClientContext();
 	const queue: QueueRecord = node.data;
 	const rawInput = queue.rawInput.trim();
 	const isQueued = queue.state === "queued";
@@ -31,6 +36,13 @@ export function WorkflowQueueCard({
 	const cardState = isQueued ? "queued" : isCancelled ? "aborted" : "failed";
 	const errorText =
 		queue.error !== undefined ? queue.error : "Workflow failed to start";
+	const handleDiscard = async () => {
+		try {
+			await sendDiscardQueuedCommand(ctx, queue.owner as SessionId);
+		} catch (err: unknown) {
+			console.error("Failed to discard queued workflow:", err);
+		}
+	};
 	return (
 		<>
 			<WorkflowStyles />
@@ -46,6 +58,18 @@ export function WorkflowQueueCard({
 					</div>
 					<div className="dsh-wf-status">
 						{isQueued && <span className="dsh-wf-badge-queued">◷ Queued</span>}
+						{isQueued && (
+							<button
+								type="button"
+								className="dsh-wf-discard-btn"
+								onClick={handleDiscard}
+								title="Discard queued workflow"
+								aria-label="Discard queued workflow"
+							>
+								<DiscardIcon />
+								<span className="dsh-wf-discard-btn-label">Discard</span>
+							</button>
+						)}
 						{isCancelled && (
 							<span className="dsh-wf-badge-aborted">✕ Cancelled</span>
 						)}

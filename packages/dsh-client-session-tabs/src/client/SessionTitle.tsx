@@ -3,7 +3,7 @@
  * Contract:
  * - Inputs: the titled session, the pane hosting it and the title's depth in the window stack.
  * - Outputs: status, `workspace / … / title` breadcrumb, the title slots, a copy control for the
- *   session name and, in the toolbar only, the short session id with its own copy control.
+ *   session name and the short session id with its own copy control.
  * - Errors: Never throws.
  */
 import type {
@@ -206,7 +206,7 @@ export function SessionTitle({
 									{crumbTitle}
 								</span>
 							)}
-							{isLast && depth === 0 && (
+							{isLast && (
 								<CopyText
 									className="dsh-tabs-session-id dsh-tabs-copy"
 									text={sessionValue.slice(0, SHORT_SESSION_ID_LENGTH)}

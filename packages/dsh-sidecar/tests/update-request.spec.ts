@@ -276,6 +276,7 @@ describe("instruction request", () => {
 			        ],
 			        "language": null,
 			        "problems": [],
+			        "resolvedProblems": [],
 			        "targetTurn": 4,
 			      },
 			      "role": "user",
@@ -408,6 +409,7 @@ describe("instruction request", () => {
 			        ],
 			        "language": null,
 			        "problems": [],
+			        "resolvedProblems": [],
 			        "targetTurn": 4,
 			      },
 			      "role": "user",
@@ -538,6 +540,7 @@ describe("instruction request", () => {
 			        ],
 			        "language": null,
 			        "problems": [],
+			        "resolvedProblems": [],
 			        "targetTurn": 4,
 			      },
 			      "role": "user",
@@ -662,6 +665,7 @@ describe("instruction request", () => {
 			        ],
 			        "language": "en",
 			        "problems": [],
+			        "resolvedProblems": [],
 			        "targetTurn": 4,
 			      },
 			      "role": "user",
@@ -835,6 +839,7 @@ describe("instruction request", () => {
 			            "turn": 3,
 			          },
 			        ],
+			        "resolvedProblems": [],
 			        "targetTurn": 4,
 			      },
 			      "role": "user",
@@ -1026,6 +1031,7 @@ describe("instruction request", () => {
 			        ],
 			        "language": "en",
 			        "problems": [],
+			        "resolvedProblems": [],
 			        "targetTurn": 4,
 			      },
 			      "role": "user",
@@ -1190,6 +1196,7 @@ describe("instruction request", () => {
 			        ],
 			        "language": "en",
 			        "problems": [],
+			        "resolvedProblems": [],
 			        "targetTurn": 4,
 			      },
 			      "role": "user",
@@ -1311,6 +1318,7 @@ describe("instruction request", () => {
 			        ],
 			        "language": null,
 			        "problems": [],
+			        "resolvedProblems": [],
 			        "targetTurn": 4,
 			      },
 			      "role": "user",
@@ -1465,6 +1473,15 @@ describe("instruction request", () => {
 			        ],
 			        "language": "en",
 			        "problems": [],
+			        "resolvedProblems": [
+			          {
+			            "goalTurn": 1,
+			            "id": "problem-1",
+			            "resolvedTurn": 2,
+			            "text": "Check failed",
+			            "turn": 1,
+			          },
+			        ],
 			        "targetTurn": 4,
 			      },
 			      "role": "user",
@@ -1633,6 +1650,7 @@ describe("turn-end request", () => {
 			            "turn": 3,
 			          },
 			        ],
+			        "resolvedProblems": [],
 			        "targetTurn": 4,
 			      },
 			      "role": "user",
@@ -1760,6 +1778,15 @@ describe("turn-end request", () => {
 			        ],
 			        "language": "en",
 			        "problems": [],
+			        "resolvedProblems": [
+			          {
+			            "goalTurn": 1,
+			            "id": "problem-1",
+			            "resolvedTurn": 2,
+			            "text": "Check failed",
+			            "turn": 1,
+			          },
+			        ],
 			        "targetTurn": 4,
 			      },
 			      "role": "user",
@@ -1868,6 +1895,7 @@ describe("turn-end request", () => {
 			        ],
 			        "language": "en",
 			        "problems": [],
+			        "resolvedProblems": [],
 			        "targetTurn": 4,
 			      },
 			      "role": "user",
@@ -1968,6 +1996,7 @@ describe("turn-end request", () => {
 			        ],
 			        "language": null,
 			        "problems": [],
+			        "resolvedProblems": [],
 			        "targetTurn": 4,
 			      },
 			      "role": "user",
@@ -2127,7 +2156,7 @@ describe("prompt text", () => {
 			- outcome: Summarize the most important delivered result or finding in one plain line, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements. Add a limitation or a required user decision only if it changes how the result can be used.
 			Base the outcome on evidence from the target turn. A plan, promise, attempt, or completed status alone is insufficient.
 			Problems: default to no problem. Record one only if all three hold at the end of the target turn: it is still unresolved; it has a major impact on the user, such as a wrong, unsafe, or unusable result, data loss, or a blocked goal; the agent cannot fix it itself.
-			If several qualify, record only the one with the greatest user impact. Write it as its condition and impact. Never record anything fixed, retried, or passed during the session, a risk, friction, a style issue, a missed check that no longer matters, or an open question.
+			If several qualify, record only the one with the greatest user impact. Write it as its condition and impact. Never record anything fixed, retried, or passed during the session, a risk, friction, a style issue, a missed check that no longer matters, or an open question. Never record a problem that is already listed in problems, even reworded. Record one listed in resolvedProblems only if the evidence shows it occurred again.
 			Next steps: collect every required and optional action and every optional decision from the target turn’s agent text, never from user messages or earlier turns. There is no limit on how many; list each distinct action or optional decision once and do not merge or drop steps to stay short. Include a step when the answer names it, asks for it, or clearly implies it (for example a numbered or bulleted follow-up, a pending decision, an optional addition, or an offer). An optional decision is a user-facing choice the answer leaves to the user, such as an optional addition, an alternative with a recommendation or default, or a question the user may answer without blocking the result. Record each optional decision as its own optional step even when it appears beside or inside a required approval; do not fold it into the required step or its quote. Do not record informational caveats, examples, rejected alternatives, or implementation details as optional decisions. Never invent steps the answer does not support. List the steps in the order they appear in the text, the first mentioned first. Omit next_steps when none exist.
 			Classify each as required (the user must answer, decide, approve or act before the work can proceed or be considered complete, including an open decision with no stated default) or optional (a non-blocking follow-up, suggestion, offer, or decision with a stated default, recommendation, or alternative; optional decisions stay optional even when the answer also asks for approval to proceed). When unsure, choose optional.
 			- next_steps[].text: one plain line naming the next step in the card’s language, ideally 3–6 words and never more than 8. Use the fewest words that preserve the overall meaning; omit details and secondary requirements.

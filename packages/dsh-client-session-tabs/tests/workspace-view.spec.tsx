@@ -151,7 +151,7 @@ describe("SessionToolbar", () => {
 			root.render(createElement(Harness));
 		});
 		// the window row carries the origin badge, so the crumb drops the prefix
-		expect(container.textContent).toBe("DOTRepoParentUPChildLINKS");
+		expect(container.textContent).toBe("DOTRepoParentUPChildchildLINKS");
 		expect(
 			container.querySelectorAll(".dsh-tabs-crumb-sep[aria-hidden='true']"),
 		).toHaveLength(2);

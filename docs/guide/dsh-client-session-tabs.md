@@ -48,8 +48,8 @@ description: One session in a left-aligned, capped-width workspace, with files, 
 | Jobs pill → job row | click | Show the session in the native view, where the Background jobs panel expands that job's output and offers Stop |
 | Session title (toolbar and every window title bar) | click | Copy the session name. A copy glyph appears on hover and turns into a check while copied |
 | Session title | hover or keyboard focus | Highlight the title and reveal its copy glyph, the same surface the Git review card's commit message gets |
-| Session title | hover or keyboard focus | Reveal the short session id right after the title |
-| Short session id (revealed) | click | Copy the full session id. Its tooltip reads **Copy session ID** |
+| Session title (toolbar and every window title bar) | hover or keyboard focus | Reveal the short session id right after the title |
+| Short session id (revealed) | click | Copy the full session id. Its tooltip reads **Copy session ID**. In the toolbar it is hidden when the toolbar is narrow |
 | Side-panel button (right end of the toolbar before the native-view button) | click | Turn the side panel on or off; the button stays pressed while the panel is visible. On a wide window the choice is remembered across reloads, on a narrow one it opens the pop-up over the conversation. It appears only while a plugin has registered a panel section |
 | Side panel pop-up (narrow window) | focus leaves the card | Close the card. `Esc` and a press outside it close it too, and the toolbar button unpresses with it |
 | Floating side panel (narrow window) | key `Esc` | Close the card. This press does not count towards `Esc Esc` (stop the turn), and an open dialog takes it first |

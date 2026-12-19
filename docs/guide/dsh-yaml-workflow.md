@@ -84,6 +84,7 @@ Run states shown on the workflow card:
 | Composer | slash command `/wf <file> [key=value ...] [instructions]` | Starts a workflow; if the agent is busy, shows a Queued card and starts when the current turn finishes |
 | Composer | slash command `/wf-resume [instructions]` | Resumes a paused workflow or retries the failed step; instructions go to the resumed step; an aborted run cannot be resumed |
 | Composer | slash command `/wf-abort` | Discards the active or paused workflow, or cancels a queued `/wf` before it starts |
+| Queued card | click Discard | Cancels the queued `/wf` before it starts (same as `/wf-abort`) |
 | Composer | slash command `/wf-list` | Lists valid workflows in `.agents/wf` and `~/.agents/wf` with their parameters |
 | Composer | slash command `/wf-validate <file> [key=value ...]` | Checks a workflow without running it |
 

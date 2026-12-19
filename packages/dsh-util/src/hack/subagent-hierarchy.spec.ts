@@ -79,4 +79,9 @@ describe("activeSubagentParentIds", () => {
 	it("silently misses a child that is not listed yet", () => {
 		expect([...activeSubagentParentIds({ parent: ROOT })]).toEqual([]);
 	});
+
+	it("ignores inherited properties", () => {
+		const byId = Object.create({ inherited: SUBAGENT });
+		expect([...activeSubagentParentIds(byId)]).toEqual([]);
+	});
 });

@@ -1,31 +1,31 @@
+import type { SessionListState } from "@deepseek-ai/dsh-api-session-controller/client";
+import type { ObservableSnapshot } from "@deepseek-ai/dsh-client-store";
 import type { PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
 import { sessionAlertLabel } from "@lukstei/dsh-util/client/session-activity.ts";
 import { CloseSessionButton } from "./CloseSessionButton.tsx";
-import type { KanbanPaneInjected } from "./KanbanPane.tsx";
 import type { createNavigation } from "./navigation.ts";
-import { getKanbanSessionTitle } from "./store.ts";
-import { useKanban, useStore } from "./use-kanban.ts";
+import { getKanbanSessionTitle, type KanbanBoard } from "./store.ts";
+import { useStore } from "./use-kanban.ts";
 
-type StatusStores = Pick<
-	KanbanPaneInjected,
-	"sessionsList" | "workspacesList" | "sessionStatus"
->;
+interface StatusStores {
+	readonly sessionsList: ObservableSnapshot<SessionListState>;
+	readonly boardStore: ObservableSnapshot<KanbanBoard>;
+}
 
 /**
  * Purpose: Render a session's Kanban lane and alert indicator.
  * Contract:
- * - Inputs: Bound Session identity and the sidebar's reactive stores.
+ * - Inputs: Bound Session identity and the shared Kanban board store.
  * - Outputs: An accessible dot using the sidebar's classification and paint rules.
  * - Throws / Errors: Missing required stores fail at the call site.
  */
 export function KanbanTitleStatus({
 	sessionId,
-	sessionsList,
-	workspacesList,
-	sessionStatus,
-}: Pick<PropsRuntime<"sessionTabs.title.status">, "sessionId"> & StatusStores) {
-	const board = useKanban(sessionsList, workspacesList, sessionStatus);
+	boardStore,
+}: Pick<PropsRuntime<"sessionTabs.title.status">, "sessionId"> &
+	Pick<StatusStores, "boardStore">) {
+	const board = useStore(boardStore);
 	const lane = board.getLane(sessionId);
 	const alert = board.getAlert(sessionId);
 	const label =
@@ -53,15 +53,14 @@ export function KanbanTitleStatus({
 export function KanbanPaneStatus({
 	sessionId,
 	sessionsList,
-	workspacesList,
-	sessionStatus,
+	boardStore,
 	navigation,
 }: Pick<PropsRuntime<"sessionTabs.tab.status">, "sessionId"> &
 	StatusStores & {
 		readonly navigation: Pick<ReturnType<typeof createNavigation>, "close">;
 	}) {
 	const summary = useStore(sessionsList).byId[sessionId];
-	const board = useKanban(sessionsList, workspacesList, sessionStatus);
+	const board = useStore(boardStore);
 	if (!board.liveSessionIds.has(sessionId) && summary !== undefined) {
 		return (
 			<CloseSessionButton
@@ -70,12 +69,5 @@ export function KanbanPaneStatus({
 			/>
 		);
 	}
-	return (
-		<KanbanTitleStatus
-			sessionId={sessionId}
-			sessionsList={sessionsList}
-			workspacesList={workspacesList}
-			sessionStatus={sessionStatus}
-		/>
-	);
+	return <KanbanTitleStatus sessionId={sessionId} boardStore={boardStore} />;
 }

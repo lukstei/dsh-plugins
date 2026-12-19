@@ -116,7 +116,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 			view: (state) =>
 				sidecarView(state, config.exclude, undefined, route !== undefined),
 		},
-		stateVersion: 7,
+		stateVersion: 8,
 	});
 	ctx.effect(() => () => {
 		projection.dispose();

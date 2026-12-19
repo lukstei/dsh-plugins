@@ -167,7 +167,7 @@ describe("session title copy controls", () => {
 		expect(clipboard.copied).toEqual(["Child"]);
 	});
 
-	it("omits the id from a window title but keeps the name copy", () => {
+	it("offers the id copy in a window title too", () => {
 		const child = "session-child" as SessionId;
 		renderTitle({
 			sessionId: child,
@@ -175,7 +175,9 @@ describe("session title copy controls", () => {
 			sessions: [session(child, "Child", "subagent")],
 		});
 
-		expect(idCopy()).toBeNull();
+		act(() => idCopy()?.click());
+
+		expect(clipboard.copied).toEqual(["child"]);
 		expect(titleCopy().textContent).toBe("Child");
 	});
 

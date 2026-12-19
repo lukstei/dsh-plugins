@@ -17,6 +17,36 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const data = event.notification.data;
+  if (event.action === 'approve' || event.action === 'reject') {
+    if (
+      !data ||
+      typeof data.interactionKey !== 'string' ||
+      data.interactionKey === '' ||
+      typeof data.sessionId !== 'string' ||
+      data.sessionId === ''
+    ) {
+      return;
+    }
+    event.waitUntil(
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+        if (clientList.length === 0) {
+          if (self.clients.openWindow) return self.clients.openWindow('/');
+          return;
+        }
+        for (const client of clientList) {
+          client.postMessage({
+            type: 'dsh-notify:action',
+            interactionKey: data.interactionKey,
+            sessionId: data.sessionId,
+            decision: event.action,
+          });
+        }
+      })
+    );
+    return;
+  }
+  if (event.action !== '') return;
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {

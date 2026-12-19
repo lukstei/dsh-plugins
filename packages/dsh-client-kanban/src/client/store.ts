@@ -150,9 +150,6 @@ export function isSessionRelevantToSidebar(
 	return false;
 }
 
-/** How long a finished turn keeps counting on the app-icon badge; Review rows themselves never expire. */
-export const RECENT_REVIEW_WINDOW_MS = 30 * 60 * 1000;
-
 /**
  * Purpose: Read the start time of a session's newest turn, the key every Kanban list sorts by.
  * Contract:
@@ -166,20 +163,6 @@ export function getSessionTurnStart(
 ): number {
 	const record = session.projectionValues?.kanban;
 	return Math.max(session.updatedAt, record?.lastTurnStartedAt ?? 0);
-}
-
-/**
- * Purpose: Read the time a session's newest turn ended, which bounds the recent-review window.
- * Contract:
- * - Inputs: SessionSummary or a session subset with updatedAt and optional projectionValues.
- * - Outputs: Last turn end, or the turn-start key when no turn has ended yet.
- * - Throws / Errors: Never throws.
- */
-export function getSessionTurnEnd(
-	session: Pick<SessionSummary, "updatedAt" | "projectionValues">,
-): number {
-	const record = session.projectionValues?.kanban;
-	return Math.max(getSessionTurnStart(session), record?.lastTurnEndedAt ?? 0);
 }
 
 /**
@@ -301,8 +284,6 @@ export interface WorkspaceSessionCounts {
 export interface ActiveAndReviewCounts {
 	readonly running: number;
 	readonly inReview: number;
-	/** In-review sessions whose last turn ended within RECENT_REVIEW_WINDOW_MS. */
-	readonly recentInReview: number;
 	readonly alerts: number;
 }
 
@@ -450,6 +431,7 @@ export interface KanbanBoard {
 	/** Sessions in flight (Active or Review); a row outside this set can be closed by hand. */
 	readonly liveSessionIds: ReadonlySet<SessionId>;
 	readonly workspaceGroups: readonly WorkspaceGroup[];
+	readonly activeSubagentParentIds: ReadonlySet<SessionId>;
 	readonly getLane: (sessionId: SessionId) => KanbanLane;
 	readonly getAlert: (sessionId: SessionId) => SessionAlert | undefined;
 	readonly partition: (
@@ -562,7 +544,6 @@ export function deriveKanbanBoard(
 
 	let totalRunning = 0;
 	let totalInReview = 0;
-	let totalRecentInReview = 0;
 	let totalAlerts = 0;
 
 	for (const session of visibleSummaries) {
@@ -576,9 +557,6 @@ export function deriveKanbanBoard(
 			totalRunning += 1;
 		} else if (lane === "review" && alert === undefined) {
 			totalInReview += 1;
-			if (now - getSessionTurnEnd(session) <= RECENT_REVIEW_WINDOW_MS) {
-				totalRecentInReview += 1;
-			}
 		}
 
 		if (lane === "active" || lane === "review") {
@@ -699,12 +677,12 @@ export function deriveKanbanBoard(
 		totalCounts: {
 			running: totalRunning,
 			inReview: totalInReview,
-			recentInReview: totalRecentInReview,
 			alerts: totalAlerts,
 		},
 		sidebarSessions,
 		liveSessionIds: inFlightIds,
 		workspaceGroups,
+		activeSubagentParentIds: activeSubagentParents,
 		getLane,
 		getAlert: (sessionId: SessionId) =>
 			sessionAlertOf(sessionStatus.get(sessionId)),

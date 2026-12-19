@@ -38,10 +38,11 @@ async function dispatchWorkflowCommand(
 	ctx: WorkflowClientContext,
 	sessionId: SessionId,
 	command: string,
-	expected: (run: { runId: string; owner: string }) => RunEvent,
+	expected?: (run: { runId: string; owner: string }) => RunEvent,
 ): Promise<void> {
-	const current = getWorkflowState(sessionId);
-	if (current)
+	const current =
+		expected === undefined ? undefined : getWorkflowState(sessionId);
+	if (current && expected)
 		applyOptimisticEvent(current.invocation.runId, expected(current.state));
 
 	try {
@@ -101,4 +102,15 @@ export async function sendDiscardCommand(
 		runId: run.runId,
 		owner: run.owner,
 	}));
+}
+
+/**
+ * Purpose: Dispatches an abort slash command that discards a queued `/wf` before it starts.
+ * Contract: No optimistic run event; the queue card flips to cancelled once the host logs it. Throws like sendDiscardCommand.
+ */
+export async function sendDiscardQueuedCommand(
+	ctx: WorkflowClientContext,
+	sessionId: SessionId,
+): Promise<void> {
+	await dispatchWorkflowCommand(ctx, sessionId, "/wf-abort");
 }

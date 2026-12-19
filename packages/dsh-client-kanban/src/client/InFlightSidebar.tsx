@@ -1,6 +1,7 @@
 import type { WorkspaceId } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type { ObservableSnapshot } from "@deepseek-ai/dsh-client-store";
 import { IconRefreshOutlineRegular } from "@deepseek-ai/dsh-client-ui-primitives";
+import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session-status/client";
 import type { SidebarSectionOwnerProps } from "@deepseek-ai/dsh-client-ui-sidebar/client";
 import type { InjectFace } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
@@ -60,7 +61,8 @@ function IconPause({ size = 14 }: { size?: number }) {
 }
 
 export interface InFlightSidebarInjected
-	extends Omit<KanbanPaneInjected, "openSessionLink"> {
+	extends Omit<KanbanPaneInjected, "openSessionLink" | "boardStore"> {
+	readonly sessionStatus: ObservableSnapshot<SessionStatusSnapshot>;
 	readonly navigation: Pick<
 		ReturnType<typeof createNavigation>,
 		"subscribe" | "getSnapshot" | "select" | "close"

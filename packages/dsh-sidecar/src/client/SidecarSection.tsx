@@ -24,6 +24,7 @@ import type {} from "@lukstei/dsh-client-session-tabs/client-contract";
 import { quoteToComposer } from "@lukstei/dsh-util/client/quote.ts";
 import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
 import {
+	type SessionActivity,
 	type SessionAlert,
 	sessionActivityOf,
 	sessionAlertLabel,
@@ -426,6 +427,27 @@ function isResolvedProblem(entry: TimelineRow): boolean {
 	return entry.kind === "problem" && entry.resolvedTurn !== undefined;
 }
 
+function sameActivity(left: SessionActivity, right: SessionActivity): boolean {
+	return (
+		left.lane === right.lane &&
+		left.alert === right.alert &&
+		left.state === right.state &&
+		left.label === right.label
+	);
+}
+
+interface ActivityView {
+	readonly activity: SessionActivity;
+	readonly running: boolean;
+}
+
+function sameActivityView(left: ActivityView, right: ActivityView): boolean {
+	return (
+		left.running === right.running &&
+		sameActivity(left.activity, right.activity)
+	);
+}
+
 export function SidecarSection({
 	useProjection,
 	useSessions,
@@ -439,8 +461,27 @@ export function SidecarSection({
 	openReview,
 }: SidecarSectionProps) {
 	const card = useProjection("sidecar");
-	const sessionsById = useSessions((state) => state.byId);
 	const statuses = useSessionStatus((state) => state);
+	// Derive the dot inputs inside the selector and compare the result: the list
+	// store publishes rebuilt summary objects for every session on every update.
+	const { activity, running } = useSessions((state): ActivityView => {
+		const summary = state.byId[sessionId];
+		const status = statuses.get(sessionId);
+		return {
+			running: summary?.running === true || status?.running === true,
+			activity: sessionActivityOf({
+				session: summary,
+				status,
+				marks: summary?.projectionValues?.kanban,
+				hasActiveSubagent: activeSubagentParentIds(state.byId).has(sessionId),
+				subagentInteraction: subagentPendingInteraction(
+					state.byId,
+					statuses,
+					sessionId,
+				),
+			}),
+		};
+	}, sameActivityView);
 	const [historyOpen, setHistoryOpen] = useState(false);
 	const now = useMinuteClock();
 	const visible = useRowVisibility();
@@ -492,20 +533,6 @@ export function SidecarSection({
 	) {
 		return null;
 	}
-	// Read only when something renders: the fold walks the status map for inherited requests.
-	const summary = sessionsById[sessionId];
-	const status = statuses.get(sessionId);
-	const activity = sessionActivityOf({
-		session: summary,
-		status,
-		marks: summary?.projectionValues?.kanban,
-		hasActiveSubagent: activeSubagentParentIds(sessionsById).has(sessionId),
-		subagentInteraction: subagentPendingInteraction(
-			sessionsById,
-			statuses,
-			sessionId,
-		),
-	});
 	const jumpOf = (entry: {
 		readonly session?: string | undefined;
 		readonly turn?: number | undefined;
@@ -601,7 +628,6 @@ export function SidecarSection({
 					: []),
 				...listed.map(row),
 			];
-	const running = summary?.running === true || status?.running === true;
 	// A completed turn keeps writing its outcome after it stopped running; the host's marker
 	// is the only signal that the row still waits for that summary.
 	const awaitingOutcome =

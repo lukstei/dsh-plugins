@@ -14,7 +14,7 @@ import {
 } from "../src/client/KanbanPane.tsx";
 import { KanbanSection } from "../src/client/KanbanSection.tsx";
 import { KanbanSearchViewStore } from "../src/client/search-state.ts";
-import { useKanban } from "../src/client/use-kanban.ts";
+import { createKanbanBoardStore, useKanban } from "../src/client/use-kanban.ts";
 import { DONE_LANE_VISIBLE_LIMIT } from "../src/types.ts";
 
 const ui = vi.hoisted(() => ({
@@ -44,10 +44,18 @@ vi.mock("react/jsx-dev-runtime", () => ({
 vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	Menu: "Menu",
 }));
-vi.mock("../src/client/use-kanban.ts", () => ({
-	useKanban: vi.fn(),
-	useStore: (store: KanbanPaneInjected["sessionsList"]) => store.getSnapshot(),
-}));
+vi.mock("../src/client/use-kanban.ts", () => {
+	const useKanban = vi.fn();
+	return {
+		useKanban,
+		createKanbanBoardStore: () => ({
+			getSnapshot: () => useKanban(),
+			subscribe: () => () => {},
+		}),
+		useStore: (store: KanbanPaneInjected["sessionsList"]) =>
+			store.getSnapshot(),
+	};
+});
 
 function doneSession(index: number): SessionSummary {
 	const id = `done-${index}` as SessionId;
@@ -159,13 +167,23 @@ function renderPane(
 		phase: "ready",
 		error: null,
 	};
+	const sessionsList = { getSnapshot: () => list, subscribe: () => () => {} };
+	const workspacesList = {
+		getSnapshot: () => workspaces,
+		subscribe: () => () => {},
+	};
+	const sessionStatus = {
+		getSnapshot: () => new Map(),
+		subscribe: () => () => {},
+	};
 	const props: KanbanPaneInjected = {
-		sessionsList: { getSnapshot: () => list, subscribe: () => () => {} },
-		workspacesList: {
-			getSnapshot: () => workspaces,
-			subscribe: () => () => {},
-		},
-		sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} },
+		sessionsList,
+		workspacesList,
+		boardStore: createKanbanBoardStore(
+			sessionsList,
+			workspacesList,
+			sessionStatus,
+		),
 		searchResultLimit: 20,
 		searchViewStore: new KanbanSearchViewStore(),
 		selectPanel: () => {},
@@ -187,10 +205,11 @@ function renderPane(
 		activeSessionId: undefined,
 		workspaces: workspaceItems,
 		workspaceCounts: new Map(),
-		totalCounts: { running: 0, inReview: 0, recentInReview: 0, alerts: 0 },
+		totalCounts: { running: 0, inReview: 0, alerts: 0 },
 		sidebarSessions: [],
 		liveSessionIds: new Set(),
 		workspaceGroups: [],
+		activeSubagentParentIds: new Set(),
 		getLane: () => "done",
 		getAlert: () => undefined,
 		partition: () => ({

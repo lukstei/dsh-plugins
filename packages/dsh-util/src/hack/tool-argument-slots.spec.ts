@@ -45,6 +45,26 @@ describe("alias slots", () => {
 		expect(resolveFilePathSlot({ TargetFile: "/f" })).toMatchObject({
 			value: "/f",
 		});
+		// Antigravity native file tools carry the path under a capitalised key.
+		expect(
+			resolveFilePathSlot({ Path: "src/a.ts", Target: "old text" }),
+		).toEqual({
+			kind: "resolved",
+			value: "src/a.ts",
+			presentKeys: ["Path"],
+		});
+		expect(
+			resolveFilePathSlot({ path: "src/a.ts", Path: "src/a.ts" }),
+		).toMatchObject({
+			kind: "resolved",
+			value: "src/a.ts",
+			presentKeys: ["path", "Path"],
+		});
+		expect(
+			resolveFilePathSlot({ path: "src/a.ts", Path: "src/b.ts" }),
+		).toMatchObject({
+			kind: "conflict",
+		});
 	});
 });
 

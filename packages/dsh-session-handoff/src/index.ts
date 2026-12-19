@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent, ModelSelection } from "@deepseek-ai/dsh-agent";
@@ -15,7 +15,10 @@ import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import type {} from "@deepseek-ai/dsh-session";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type {} from "@deepseek-ai/dsh-session-projection";
-import type { SessionLogSnapshot } from "@deepseek-ai/dsh-session-query";
+import {
+	type SessionLogSnapshot,
+	SessionQueryError,
+} from "@deepseek-ai/dsh-session-query";
 import { truncateTitleUtf8 } from "@deepseek-ai/dsh-session-title";
 import type {} from "@deepseek-ai/dsh-working-directory";
 import type { Workspace } from "@deepseek-ai/dsh-workspace";
@@ -39,6 +42,7 @@ import { buildHandoffArgs } from "@lukstei/dsh-util/sidecar/seed.ts";
 import { SIDECAR_HANDOFF_COMMAND } from "@lukstei/dsh-util/sidecar/types.ts";
 import { z } from "zod";
 import {
+	earlierHasWork,
 	foldParent,
 	gitReviewRuns,
 	handoffInstruction,
@@ -46,9 +50,12 @@ import {
 	lastAssistantMessageText,
 	NO_PARENT,
 	type ParentState,
+	type PreviousBrief,
 	parentSessionId,
+	parsePreviousBrief,
+	renderCompactSession,
 	renderHandoff,
-	type ScratchListing,
+	sessionGoal,
 } from "./handoff.ts";
 import { formatLaunchResult } from "./launch.ts";
 import {
@@ -217,13 +224,21 @@ async function handoff(
 
 	try {
 		const snapshot = await ctx.sessionQuery.readSession(targetId);
-		const chain = await readChain(ctx, snapshot, invocation.signal);
-		const scratchFiles = await readScratchFiles(
-			chain,
-			ctx.workingDirectory.get(agent.session),
+		const currentCwd = ctx.workingDirectory.get(agent.session);
+		const history = await readChain(
+			ctx,
+			snapshot,
+			currentCwd,
+			invocation.signal,
 		);
-		const rendered = renderHandoff(chain, scratchFiles);
-		if (rendered.turns === 0) {
+		const rendered = renderHandoff({
+			current: snapshot,
+			currentCwd,
+			earlier: history.earlier,
+			goal: history.goal,
+			sessionCount: history.sessionCount,
+		});
+		if (rendered.turns === 0 && !earlierHasWork(history.earlier)) {
 			return {
 				kind: "error",
 				text: "This session has no turns to hand off.",
@@ -251,83 +266,127 @@ async function handoff(
 	}
 }
 
-/**
- * The handed-off session preceded by every ancestor it was itself handed off from,
- * oldest first, so the brief keeps what earlier briefs summarized.
- */
-async function readChain(
-	ctx: Context,
-	snapshot: SessionLogSnapshot,
-	signal: AbortSignal,
-): Promise<SessionLogSnapshot[]> {
-	const chain = [snapshot];
-	const seen = new Set([String(snapshot.session.id)]);
-	let parent = parentSessionId(snapshot);
-	if (parent === undefined) return chain;
-	// `readSession` has no typed not-found error, so deleted parents are found by id.
-	const known = new Set(
-		(await ctx.sessionQuery.listSessions(signal)).map((session) =>
-			String(session.header.id),
-		),
-	);
-	while (parent !== undefined && !seen.has(parent) && known.has(parent)) {
-		seen.add(parent);
-		// Safe: the id was just matched against the listed session ids.
-		const ancestor = await ctx.sessionQuery.readSession(parent as SessionId);
-		chain.unshift(ancestor);
-		parent = parentSessionId(ancestor);
-	}
-	return chain;
+interface EarlierHistory {
+	/** Rendered compact blocks for every ancestor, oldest first; empty when none. */
+	readonly earlier: string;
+	readonly goal: string;
+	readonly sessionCount: number;
 }
 
-function isMissingDir(error: unknown): boolean {
+function isSessionNotFound(error: unknown): boolean {
 	return (
-		error instanceof Error &&
-		"code" in error &&
-		(error.code === "ENOENT" || error.code === "ENOTDIR")
+		error instanceof SessionQueryError &&
+		error.code === "SESSION_QUERY_SESSION_NOT_FOUND"
 	);
 }
 
-async function listTopLevelScratchFiles(dir: string): Promise<string[]> {
+async function readPresentSession(
+	ctx: Context,
+	id: SessionId,
+): Promise<SessionLogSnapshot | undefined> {
 	try {
-		const entries = await readdir(dir, { withFileTypes: true });
-		return entries
-			.filter(
-				(entry) =>
-					entry.isFile() &&
-					!entry.name.startsWith(".") &&
-					entry.name !== HANDOFF_FILE,
-			)
-			.map((entry) => entry.name)
-			.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+		return await ctx.sessionQuery.readSession(id);
 	} catch (error: unknown) {
-		if (isMissingDir(error)) return [];
+		if (isSessionNotFound(error)) return undefined;
 		throw error;
 	}
 }
 
-/**
- * List top-level regular files in each session's scratch directory, skipping hidden
- * files and `HANDOFF.md` so deliverables linked only in chat still carry forward.
- */
-async function readScratchFiles(
-	chain: readonly SessionLogSnapshot[],
-	currentCwd: string,
-): Promise<Map<string, ScratchListing>> {
-	const bySession = new Map<string, ScratchListing>();
-	for (let i = 0; i < chain.length; i++) {
-		const snap = chain[i];
-		const sessionId = String(snap.session.id);
-		const cwd =
-			i === chain.length - 1 || snap.session.cwd === undefined
-				? currentCwd
-				: snap.session.cwd;
-		const dir = scratchDirectory(cwd, sessionId);
-		if (dir === undefined) continue;
-		const names = await listTopLevelScratchFiles(dir);
-		if (names.length > 0) bySession.set(sessionId, { dir, names });
+/** Fallback: walk every parent by log read, oldest ancestor first. */
+async function readAncestors(
+	ctx: Context,
+	snapshot: SessionLogSnapshot,
+	parent: string,
+	signal: AbortSignal,
+): Promise<SessionLogSnapshot[]> {
+	const ancestors: SessionLogSnapshot[] = [];
+	const seen = new Set([String(snapshot.session.id)]);
+	let next: string | undefined = parent;
+	while (next !== undefined && !seen.has(next)) {
+		signal.throwIfAborted();
+		seen.add(next);
+		// type-safe: the parent id comes from the session's typed handoff source
+		const id = next as SessionId;
+		const ancestor = await readPresentSession(ctx, id);
+		if (ancestor === undefined) break;
+		ancestors.unshift(ancestor);
+		next = parentSessionId(ancestor);
 	}
-	return bySession;
+	return ancestors;
+}
+
+function countSessionBlocks(earlier: string): number {
+	return earlier.match(/^### Session `/gm)?.length ?? 0;
+}
+
+async function readPreviousBrief(file: string): Promise<string | undefined> {
+	try {
+		return await readFile(file, "utf8");
+	} catch {
+		// edge case: the cached brief is optional; any read failure falls back to the ancestor walk
+		return undefined;
+	}
+}
+
+/**
+ * The earlier sessions of the brief: copied from the handed-off session's own
+ * previous brief when usable (only the parent is read), otherwise rebuilt by
+ * reading the ancestors.
+ */
+async function readChain(
+	ctx: Context,
+	snapshot: SessionLogSnapshot,
+	currentCwd: string,
+	signal: AbortSignal,
+): Promise<EarlierHistory> {
+	const parent = parentSessionId(snapshot);
+	if (parent === undefined) {
+		return {
+			earlier: "",
+			goal: sessionGoal(snapshot),
+			sessionCount: 1,
+		};
+	}
+	const sessionId = String(snapshot.session.id);
+	const briefCwds = [snapshot.session.cwd, currentCwd].filter(
+		(cwd): cwd is string => cwd !== undefined,
+	);
+	const briefDirs = [...new Set(briefCwds)]
+		.map((cwd) => scratchDirectory(cwd, sessionId))
+		.filter((dir): dir is string => dir !== undefined);
+	let parsed: PreviousBrief | undefined;
+	for (const dir of briefDirs) {
+		const previous = await readPreviousBrief(path.join(dir, HANDOFF_FILE));
+		parsed = previous === undefined ? undefined : parsePreviousBrief(previous);
+		if (parsed !== undefined) break;
+	}
+	if (parsed !== undefined) {
+		signal.throwIfAborted();
+		// type-safe: the parent id comes from the session's typed handoff source
+		const parentSnapshot = await readPresentSession(ctx, parent as SessionId);
+		const earlierParts = [parsed.earlier];
+		if (parentSnapshot !== undefined) {
+			earlierParts.push(renderCompactSession(parentSnapshot, currentCwd));
+		}
+		const earlier = earlierParts.filter((part) => part !== "").join("\n\n");
+		return {
+			earlier,
+			goal: parsed.goal,
+			sessionCount: countSessionBlocks(earlier) + 1,
+		};
+	}
+	const ancestors = await readAncestors(ctx, snapshot, parent, signal);
+	const earlier = ancestors
+		.map((ancestor) => renderCompactSession(ancestor, currentCwd))
+		.join("\n\n");
+	return {
+		earlier,
+		goal:
+			ancestors.length === 0
+				? sessionGoal(snapshot)
+				: sessionGoal(ancestors[0]),
+		sessionCount: ancestors.length + 1,
+	};
 }
 
 /**

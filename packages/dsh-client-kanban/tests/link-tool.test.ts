@@ -164,7 +164,7 @@ test("registers a current-session tool and replays its canonical command events"
 	);
 	expect(state.links).toEqual([link]);
 	expect(state.initialized).toBe(false);
-	expect(projection.stateVersion).toBe(13);
+	expect(projection.stateVersion).toBe(14);
 	const checkpoint = projection.stateSchema.parse(
 		JSON.parse(JSON.stringify(state)),
 	);

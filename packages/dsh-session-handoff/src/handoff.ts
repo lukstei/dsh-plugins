@@ -1,6 +1,7 @@
 import { boundContextSummary, type ContentBlock } from "@deepseek-ai/dsh-llm";
 import type { SessionEvent, TurnEndReason } from "@deepseek-ai/dsh-session";
 import type { SessionLogSnapshot } from "@deepseek-ai/dsh-session-query";
+import { scratchDirectory } from "@lukstei/dsh-scratch-dir";
 import { commandRuns } from "@lukstei/dsh-util/folds";
 import {
 	GIT_REVIEW_RECORD,
@@ -27,12 +28,13 @@ const RECENT_TAIL = 400;
 const LAST_HEAD = 15000;
 const LAST_TAIL = 5000;
 /**
- * Bounds on how much a long handoff chain adds: replies, commits and files keep only
- * their newest entries. User messages carry the constraints, so all of them stay.
+ * Bounds on how much a long handoff chain adds: replies and commits keep only their
+ * newest entries. User messages carry the constraints, so all of them stay.
  */
 const OLDER_TURNS = 30;
 const COMMIT_MAX = 50;
-const SCRATCH_FILE_MAX = 100;
+/** Replies kept for the last work turns of each frozen ancestor session. */
+const COMPACT_REPLIES = 5;
 
 /** The first line of legacy handoff follow-ups, before sessions carried the parent in their source. */
 const LEGACY_INSTRUCTION_LINE =
@@ -66,6 +68,20 @@ export function handoffSource(parentSessionId: string): HandoffMessageSource {
 export interface RenderedHandoff {
 	readonly markdown: string;
 	readonly turns: number;
+}
+
+/** Frozen portions of the brief a handed-off session received when it was created. */
+export interface PreviousBrief {
+	readonly goal: string;
+	readonly earlier: string;
+}
+
+export interface HandoffInput {
+	readonly current: SessionLogSnapshot;
+	readonly currentCwd: string;
+	readonly earlier: string;
+	readonly goal: string;
+	readonly sessionCount: number;
 }
 
 type Tier = "last" | "recent" | "older" | "asks";
@@ -193,156 +209,228 @@ export function lastAssistantMessageText(
 	return undefined;
 }
 
+interface SessionSummary {
+	readonly id: string;
+	readonly turns: readonly TurnArc[];
+	readonly goal: string;
+	readonly commits: readonly PresentedCommit[];
+}
+
 /**
- * Renders one brief for a handoff chain.
- * @param snapshots - Session logs, oldest ancestor first, the handed-off session last.
+ * Reads the frozen sections out of the brief a session received when it was
+ * created. Returns `undefined` for older formats or a malformed file.
+ * @param markdown - previous brief contents.
  */
-export function renderHandoff(
-	snapshots: readonly SessionLogSnapshot[],
-	scratchFiles: ReadonlyMap<string, ScratchListing> = new Map(),
-): RenderedHandoff {
-	const turns: TurnArc[] = [];
-	const commits: PresentedCommit[] = [];
-	let goal = "";
-	let eventCount = 0;
+export function parsePreviousBrief(
+	markdown: string,
+): PreviousBrief | undefined {
+	const firstSection = markdown.search(/\n## /);
+	const header =
+		firstSection === -1 ? markdown : markdown.slice(0, firstSection);
+	if (!/^- sessions: \d+$/m.test(header)) return undefined;
+	const goal = markdownSection(markdown, "## Original goal");
+	const earlierSection = markdownSection(markdown, "## Earlier sessions");
+	if (goal === undefined || earlierSection === undefined) return undefined;
+	const earlier = earlierSection === "none" ? "" : earlierSection;
+	if (earlier !== "" && !/^### Session `/m.test(earlier)) return undefined;
+	return { goal: goal === "none" ? "" : goal, earlier };
+}
 
-	for (const snapshot of snapshots) {
-		const sessionId = String(snapshot.session.id);
-		const byId = new Map<number, TurnArc>();
-		let open: TurnArc | undefined;
-		let sawUserMessage = false;
-		eventCount += snapshot.events.length;
-		for (const run of gitReviewRuns(snapshot)) {
-			commits.push({ sessionId, seq: run.seq, scope: run.scope });
-		}
+/**
+ * Whether the frozen earlier-sessions text contains at least one rendered work
+ * turn. Compact blocks flatten their quotes, so a turn heading at the start of
+ * a line can only be a rendered turn.
+ * @param earlier - frozen `## Earlier sessions` section text.
+ */
+export function earlierHasWork(earlier: string): boolean {
+	return /^#### T\d+ \[/m.test(earlier);
+}
 
-		for (const event of snapshot.events) {
-			switch (event.type) {
-				case "turn/start": {
-					const opened: TurnArc = {
-						turn: event.data.turn,
-						sessionId,
-						index: 0,
-						firstSeq: event.seq,
-						lastSeq: event.seq,
-						asks: [],
-						outcome: undefined,
-						reason: undefined,
-						isHandoff: false,
-					};
-					turns.push(opened);
-					byId.set(event.data.turn, opened);
-					// edge case: `user/message` carries no turn number, so it is attributed
-					// to the most recently opened turn.
-					open = opened;
-					break;
-				}
-				case "user/message": {
-					const source = event.data.source;
-					if (source.kind === "handoff") {
-						sawUserMessage = true;
-						if (open !== undefined) open.isHandoff = true;
-						break;
-					}
-					if (source.kind !== "user") break;
-					const text = blockText(event.data.content);
-					if (text === "") break;
-					const instruction = sawUserMessage
-						? null
-						: LEGACY_INSTRUCTION_LINE.exec(text.split("\n", 1)[0]);
-					sawUserMessage = true;
-					if (instruction !== null) {
-						if (open !== undefined) open.isHandoff = true;
-						break;
-					}
-					if (goal === "") goal = elide(flatten(text), ASK_HEAD, ASK_TAIL);
-					if (open !== undefined) {
-						open.asks.push({ text, seq: event.seq });
-						open.lastSeq = event.seq;
-					}
-					break;
-				}
-				case "assistant/message": {
-					const arc = byId.get(event.data.turn);
-					if (arc === undefined) break;
-					// The last text-bearing step of a turn is the answer the user saw.
-					arc.outcome = {
-						text: blockText(event.data.message.content),
-						seq: event.seq,
-					};
-					arc.lastSeq = event.seq;
-					break;
-				}
-				case "turn/end": {
-					const arc = byId.get(event.data.turn);
-					if (arc === undefined) break;
-					arc.reason = event.data.reason;
-					arc.lastSeq = event.seq;
-					break;
-				}
-				case "tool/result": {
-					const arc = byId.get(event.data.turn);
-					if (arc !== undefined) arc.lastSeq = event.seq;
-					break;
-				}
-				default:
-					break;
-			}
-		}
-	}
+function markdownSection(
+	markdown: string,
+	heading: string,
+): string | undefined {
+	const marker = `\n${heading}\n`;
+	const start = markdown.indexOf(marker);
+	if (start === -1) return undefined;
+	const rest = markdown.slice(start + marker.length);
+	const next = rest.search(/\n## /);
+	const body = (next === -1 ? rest : rest.slice(0, next)).trim();
+	return body === "" ? undefined : body;
+}
 
-	const work = turns.filter((turn) => !turn.isHandoff);
-	work.forEach((turn, index) => {
-		turn.index = index + 1;
-	});
+/**
+ * The first user prompt of one session, clipped to the goal bounds.
+ * @param snapshot - session log to fold.
+ */
+export function sessionGoal(snapshot: SessionLogSnapshot): string {
+	return foldSession(snapshot).goal;
+}
 
-	// edge case: a handed-off session carries its parent's cards, so the chain repeats them
-	const uniqueCommits = commits.filter(
+/**
+ * Renders one frozen ancestor block: every ask flattened and the replies of its
+ * last COMPACT_REPLIES work turns.
+ * @param snapshot - ancestor session log.
+ * @param fallbackCwd - working directory to use when the header carries none.
+ */
+export function renderCompactSession(
+	snapshot: SessionLogSnapshot,
+	fallbackCwd: string,
+): string {
+	const summary = foldSession(snapshot);
+	return renderSessionBlock(
+		summary,
+		ancestorScratchDirectory(snapshot, fallbackCwd),
+		compactTurnList(summary.turns),
+	);
+}
+
+/**
+ * Renders one brief for the handed-off session, with frozen earlier sessions and
+ * the current session in today's detail tiers.
+ * @param input - current snapshot, frozen sections and session count.
+ */
+export function renderHandoff(input: HandoffInput): RenderedHandoff {
+	const summary = foldSession(input.current);
+	const uniqueCommits = summary.commits.filter(
 		(commit, index) =>
-			commits.findIndex(
+			summary.commits.findIndex(
 				(other) =>
 					other.scope.repository === commit.scope.repository &&
 					reviewCommit(other.scope).sha === reviewCommit(commit.scope).sha,
 			) === index,
 	);
-	const current = snapshots[snapshots.length - 1];
-	const id = String(current.session.id);
+	const current = input.current;
+	const id = summary.id;
 	const cwd = current.session.cwd;
+	const detail = renderSessionBlock(
+		summary,
+		scratchDirectory(input.currentCwd, id),
+		detailTurnList(summary.turns),
+	);
 	const lines = [
 		`# Handoff — ${id}`,
 		"",
 		`- session: \`${id}\``,
-		...(snapshots.length > 1
-			? [
-					`- chain: ${snapshots.map((snapshot) => `\`${String(snapshot.session.id)}\``).join(" → ")}`,
-				]
-			: []),
+		`- sessions: ${input.sessionCount}`,
 		`- cwd: \`${cwd === undefined ? "unknown" : cwd}\``,
 		`- created: ${new Date(current.session.createdAt).toISOString()}`,
-		`- events: ${eventCount}`,
-		`- turns: ${work.length}`,
 		`- commits: ${uniqueCommits.length}`,
 		"",
 		"Cut text (`[N chars omitted]`) and omitted turns or messages are still in the session logs. When the brief lacks context you need, look it up with the session tools if they are available: `session_event_read` (`session_id`, `seq`) reads one event in full, `session_event_search` (`session_id`, `query`, `seq_from`, `seq_to`) searches a seq range. Seqs count per session: always pass the `session_id` from the `### Session` heading above a seq; without it the tools read your own session.",
 		"",
 		"## Original goal",
 		"",
-		goal === "" ? "none" : goal,
+		input.goal === "" ? "none" : input.goal,
 		"",
-		"## Turns",
+		"## Earlier sessions",
 		"",
-		work.length === 0 ? "none" : turnList(work),
+		input.earlier === "" ? "none" : input.earlier,
+		"",
+		"## Handed-off session",
+		"",
+		detail,
 		"",
 		"## Commits",
 		"",
 		commitList(uniqueCommits),
-		"",
-		"## Scratch files",
-		"",
-		scratchSection(snapshots, scratchFiles),
 	];
 
-	return { markdown: `${lines.join("\n")}\n`, turns: work.length };
+	return {
+		markdown: `${lines.join("\n")}\n`,
+		turns: summary.turns.length,
+	};
+}
+
+function foldSession(snapshot: SessionLogSnapshot): SessionSummary {
+	const turns: TurnArc[] = [];
+	const commits: PresentedCommit[] = [];
+	let goal = "";
+	const sessionId = String(snapshot.session.id);
+	const byId = new Map<number, TurnArc>();
+	let open: TurnArc | undefined;
+	let sawUserMessage = false;
+	for (const run of gitReviewRuns(snapshot)) {
+		commits.push({ sessionId, seq: run.seq, scope: run.scope });
+	}
+	for (const event of snapshot.events) {
+		switch (event.type) {
+			case "turn/start": {
+				const opened: TurnArc = {
+					turn: event.data.turn,
+					sessionId,
+					index: 0,
+					firstSeq: event.seq,
+					lastSeq: event.seq,
+					asks: [],
+					outcome: undefined,
+					reason: undefined,
+					isHandoff: false,
+				};
+				turns.push(opened);
+				byId.set(event.data.turn, opened);
+				// edge case: `user/message` carries no turn number, so it is attributed
+				// to the most recently opened turn.
+				open = opened;
+				break;
+			}
+			case "user/message": {
+				const source = event.data.source;
+				if (source.kind === "handoff") {
+					sawUserMessage = true;
+					if (open !== undefined) open.isHandoff = true;
+					break;
+				}
+				if (source.kind !== "user") break;
+				const text = blockText(event.data.content);
+				if (text === "") break;
+				const instruction = sawUserMessage
+					? null
+					: LEGACY_INSTRUCTION_LINE.exec(text.split("\n", 1)[0]);
+				sawUserMessage = true;
+				if (instruction !== null) {
+					if (open !== undefined) open.isHandoff = true;
+					break;
+				}
+				if (goal === "") goal = elide(flatten(text), ASK_HEAD, ASK_TAIL);
+				if (open !== undefined) {
+					open.asks.push({ text, seq: event.seq });
+					open.lastSeq = event.seq;
+				}
+				break;
+			}
+			case "assistant/message": {
+				const arc = byId.get(event.data.turn);
+				if (arc === undefined) break;
+				// The last text-bearing step of a turn is the answer the user saw.
+				arc.outcome = {
+					text: blockText(event.data.message.content),
+					seq: event.seq,
+				};
+				arc.lastSeq = event.seq;
+				break;
+			}
+			case "turn/end": {
+				const arc = byId.get(event.data.turn);
+				if (arc === undefined) break;
+				arc.reason = event.data.reason;
+				arc.lastSeq = event.seq;
+				break;
+			}
+			case "tool/result": {
+				const arc = byId.get(event.data.turn);
+				if (arc !== undefined) arc.lastSeq = event.seq;
+				break;
+			}
+			default:
+				break;
+		}
+	}
+	const work = turns.filter((turn) => !turn.isHandoff);
+	work.forEach((turn, index) => {
+		turn.index = index + 1;
+	});
+	return { id: sessionId, turns: work, goal, commits };
 }
 
 function markdownLinkDestination(file: string): string {
@@ -386,12 +474,9 @@ function sessionHeading(sessionId: string, blocks: readonly string[]): string {
 	return [`### Session \`${sessionId}\``, ...blocks].join("\n\n");
 }
 
-/**
- * The last turn in full, RECENT_TURNS before it at length, OLDER_TURNS before those
- * flattened. Turns before those keep their user messages only; the ones without any are
- * counted per session with their seq range.
- */
-function turnList(work: readonly TurnArc[]): string {
+/** Today's detail tiers, computed within one session. */
+function detailTurnList(work: readonly TurnArc[]): string {
+	if (work.length === 0) return "none";
 	const firstReplied = work.length - (RECENT_TURNS + OLDER_TURNS);
 	const tier = (position: number): Tier =>
 		position === work.length - 1
@@ -401,23 +486,59 @@ function turnList(work: readonly TurnArc[]): string {
 				: position >= firstReplied
 					? "older"
 					: "asks";
-	return sessionRuns(work, (turn) => turn.sessionId)
-		.map(({ sessionId, items }) => {
-			// `index` is the 1-based position in `work`.
-			const isDropped = (turn: TurnArc): boolean =>
-				turn.index - 1 < firstReplied && turn.asks.length === 0;
-			const dropped = items.filter(isDropped);
-			const blocks = items
-				.filter((turn) => !isDropped(turn))
-				.map((turn) => turnBlock(turn, tier(turn.index - 1)));
-			if (dropped.length > 0) {
-				blocks.unshift(
-					`… ${dropped.length} earlier turns omitted (seq ${dropped[0].firstSeq}–${dropped[dropped.length - 1].lastSeq})`,
-				);
-			}
-			return sessionHeading(sessionId, blocks);
-		})
-		.join("\n\n");
+	const isDropped = (turn: TurnArc): boolean =>
+		turn.index - 1 < firstReplied && turn.asks.length === 0;
+	const dropped = work.filter(isDropped);
+	const blocks = work
+		.filter((turn) => !isDropped(turn))
+		.map((turn) => turnBlock(turn, tier(turn.index - 1)));
+	if (dropped.length > 0) {
+		blocks.unshift(
+			`… ${dropped.length} earlier turns omitted (seq ${dropped[0].firstSeq}–${dropped[dropped.length - 1].lastSeq})`,
+		);
+	}
+	return blocks.join("\n\n");
+}
+
+/** One frozen ancestor: every ask flattened, replies only for its newest turns. */
+function compactTurnList(work: readonly TurnArc[]): string {
+	if (work.length === 0) return "none";
+	const repliedFrom = work.length - COMPACT_REPLIES;
+	const isDropped = (turn: TurnArc): boolean =>
+		turn.index - 1 < repliedFrom && turn.asks.length === 0;
+	const dropped = work.filter(isDropped);
+	const blocks: string[] = [];
+	if (dropped.length > 0) {
+		blocks.push(
+			`… ${dropped.length} earlier turns omitted (seq ${dropped[0].firstSeq}–${dropped[dropped.length - 1].lastSeq})`,
+		);
+	}
+	for (const turn of work) {
+		if (isDropped(turn)) continue;
+		const position = turn.index - 1;
+		blocks.push(turnBlock(turn, position >= repliedFrom ? "older" : "asks"));
+	}
+	return blocks.join("\n\n");
+}
+
+function renderSessionBlock(
+	summary: SessionSummary,
+	directory: string | undefined,
+	body: string,
+): string {
+	const parts = [`### Session \`${summary.id}\``];
+	if (directory !== undefined) parts.push(`Directory: \`${directory}/\``);
+	parts.push(body);
+	return parts.join("\n\n");
+}
+
+function ancestorScratchDirectory(
+	snapshot: SessionLogSnapshot,
+	fallbackCwd: string,
+): string | undefined {
+	const cwd =
+		snapshot.session.cwd === undefined ? fallbackCwd : snapshot.session.cwd;
+	return scratchDirectory(cwd, String(snapshot.session.id));
 }
 
 /** The newest COMMIT_MAX commits grouped by session, the rest counted. */
@@ -498,45 +619,4 @@ function elide(value: string, head: number, tail: number): string {
 	if (trimmed.length <= head + tail) return trimmed;
 	const omitted = trimmed.length - head - tail;
 	return `${trimmed.slice(0, head)} … [${omitted} chars omitted] … ${trimmed.slice(-tail)}`;
-}
-
-/** One session's scratch directory and the names of its top-level files. */
-export interface ScratchListing {
-	readonly dir: string;
-	readonly names: readonly string[];
-}
-
-/** One group per session with files: its id, its directory once, then the file names. */
-function scratchSection(
-	snapshots: readonly SessionLogSnapshot[],
-	scratchFiles: ReadonlyMap<string, ScratchListing>,
-): string {
-	const groups: { sessionId: string; dir: string; names: string[] }[] = [];
-	for (const snapshot of snapshots) {
-		const sessionId = String(snapshot.session.id);
-		const listing = scratchFiles.get(sessionId);
-		if (listing === undefined || listing.names.length === 0) continue;
-		groups.push({ sessionId, dir: listing.dir, names: [...listing.names] });
-	}
-	if (groups.length === 0) return "none";
-	// Keep the newest SCRATCH_FILE_MAX names, dropping from the oldest group first.
-	let dropped =
-		groups.reduce((sum, group) => sum + group.names.length, 0) -
-		SCRATCH_FILE_MAX;
-	const omitted = Math.max(dropped, 0);
-	while (dropped > 0) {
-		const first = groups[0];
-		const cut = Math.min(dropped, first.names.length);
-		first.names.splice(0, cut);
-		dropped -= cut;
-		if (first.names.length === 0) groups.shift();
-	}
-	const blocks = groups.map(
-		({ sessionId, dir, names }) =>
-			`### Session \`${sessionId}\`\n\nDirectory: \`${dir}/\`\n\n${names
-				.map((name) => `- \`${name}\``)
-				.join("\n")}`,
-	);
-	if (omitted > 0) blocks.unshift(`- … ${omitted} files omitted`);
-	return blocks.join("\n\n");
 }

@@ -9,7 +9,8 @@ import type { ChatNode } from "@deepseek-ai/dsh-client-ui-chat/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it } from "vitest";
 import type { QueueRecord } from "../runner/records.ts";
-import { WorkflowQueueCard } from "./WorkflowQueueCard.tsx";
+import { WorkflowClientContext } from "./context.ts";
+import { WorkflowQueueCard as Card } from "./WorkflowQueueCard.tsx";
 
 function createQueueNode(queue: QueueRecord): ChatNode<"wf-queue"> {
 	return {
@@ -33,6 +34,15 @@ const baseQueue: QueueRecord = {
 	rawInput: " deploy.yaml env=staging ",
 };
 
+const stubCtx = {} as unknown as WorkflowClientContext;
+function WorkflowQueueCard(props: Parameters<typeof Card>[0]) {
+	return (
+		<WorkflowClientContext.Provider value={stubCtx}>
+			<Card {...props} />
+		</WorkflowClientContext.Provider>
+	);
+}
+
 describe("WorkflowQueueCard", () => {
 	it("renders the queued command and wait message", () => {
 		const html = renderToStaticMarkup(
@@ -44,6 +54,7 @@ describe("WorkflowQueueCard", () => {
 		assert.ok(html.includes("deploy.yaml env=staging"));
 		assert.ok(html.includes("Queued"));
 		assert.ok(html.includes("starts when the current turn finishes"));
+		assert.ok(html.includes("Discard queued workflow"));
 	});
 
 	it("renders the failed error text", () => {
@@ -58,6 +69,7 @@ describe("WorkflowQueueCard", () => {
 		);
 		assert.ok(html.includes('data-state="failed"'));
 		assert.ok(html.includes("Failed"));
+		assert.ok(!html.includes("Discard"));
 		assert.ok(html.includes("Workflow execution failed: agent dropped"));
 	});
 

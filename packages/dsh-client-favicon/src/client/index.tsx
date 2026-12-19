@@ -72,6 +72,7 @@ export function apply(ctx: Context): void {
 	};
 	ctx.provide("faviconBadge", {
 		setBadge: (badge) => {
+			if (badge.reviewCount === reviewCount) return;
 			reviewCount = badge.reviewCount;
 			update();
 		},

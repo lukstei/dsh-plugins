@@ -27,7 +27,7 @@ dsh plugin --profile <web|desktop> add @lukstei/dsh-client-notify
 
 1. Install and restart the harness.
 2. Open DSH, click anywhere and allow notifications.
-3. Start an agent and switch tabs; click the banner to return.
+3. Start an agent and switch tabs; use Allow/Reject on an approval banner, or click the banner to return.
 
 -----
 
@@ -64,35 +64,37 @@ Server-side and client-side entries.
 | `remote`, `remote.session` | Required | @deepseek-ai/dsh-api-remotes / @deepseek-ai/dsh-api-session-controller | Plugin stays pending; never applies. No notifications. |
 | `sessions`, `uiSession`, `uiSession.sessionStatus` | Required | @deepseek-ai/dsh-api-session-controller, @deepseek-ai/dsh-client-ui-session, @deepseek-ai/dsh-client-ui-session-status | Plugin stays pending; never applies. |
 
-Provides the client service `appBadge`.
-
-Used by: [`dsh-client-kanban`](../dsh-client-kanban/README.md) (optional `appBadge` consumer).
-
 ### Triggers
 
 | Event | Notification text | Sound |
 |---|---|---|
-| Session stops running | `Agent stopped` | pop chime |
-| Pending approval (`approval` kind, `acp-permission:` key, or an approval question) | `Tool approval requested: <tool name or first question>` | alert chime |
-| Pending question | `Question: <first question>` | alert chime |
-| Any other pending interaction kind except `plan-review` | `Action required: <kind>` | alert chime |
+| Session stops running | Title: session `displayTitle`; body: `Agent stopped` | `sessionDone`, or `allDone` when no other session is running |
+| Pending typed approval (`kind: "approval"`) | Title: session `displayTitle`; body: `Tool approval requested: <tool name>`; **Allow** / **Reject** actions | `attention` |
+| Pending ACP permission question or approval-intent question | Title: session `displayTitle`; body: `Tool approval requested: <tool name or first question>`; no actions | `attention` |
+| Pending question | `Question: <first question>` | `attention` |
+| Any other pending interaction kind except `plan-review` | `Action required: <kind>` | `attention` |
 
 Rules:
 
 - Stop notifications are debounced by 3 s. A session that starts running again inside that window stays silent, so workflow steps and chained turns do not alert.
+- A stop plays `allDone` instead of `sessionDone` when no other session has `running === true`. A session waiting for input does not count as running. The reporting session itself is excluded.
 - A stop notifies only if the session appended a `user/message` or `assistant/message` within the last 60 s. Runs that append no chat message (command-driven work) stay silent. A failed events read fails open and notifies.
 - A session with running subagents does not notify. When the last subagent stops, the parent is checked with the same debounce.
 - Approvals and questions notify from any session, subagents included. Each interaction key notifies once.
 - On desktop, nothing is shown while the tab has focus and is visible (`document.hasFocus() && !document.hidden`). The chime still plays. On touch devices (`pointer: coarse` or `maxTouchPoints > 0`) this check is skipped.
 - A notification needs `Notification.permission === 'granted'`. The chime plays regardless.
+- Only typed `PendingApproval` interactions get action buttons: ordinary tool approvals and binary ACP permissions re-routed through `approval/request`. **Allow** answers `allowed-once`; **Reject** answers `rejected`. An action click answers without focusing DSH and is ignored if that interaction is no longer current. If no DSH window is open, it opens `/` instead of replaying the stale approval.
+- Question-style approval intents, generic questions, plan reviews, ACP fallback permission questions, and errors get no action buttons. Existing plain alerts stay as they are.
+- Stop alerts use `tag: "stop:<sessionId>"` with `renotify: true`; approval alerts use `tag: "approval:<sessionId>"` with `renotify: true` and `requireInteraction: true`. The notification title is the session's `displayTitle`, falling back to `DeepSeek Harness`.
+- Action buttons and rich options require the Service Worker path and Chromium/Edge on macOS (shown in the notification's actions/options area). Safari receives a plain notification; the `new Notification()` fallback is always plain.
 
 ### Permission and Service Worker
 
-On start the client registers `/sw.js` (scope `/`, falling back to `sw.js`). If notification permission is `default`, it requests permission on the first `click`, `touchend` or `keydown`. Notifications go through the Service Worker registration (`showNotification`) when one is ready within 300 ms, else `new Notification()`. Clicking a notification focuses an existing DSH window or opens `/`.
+On start the client registers `/sw.js` (scope `/`, falling back to `sw.js`). If notification permission is `default`, it requests permission on the first `click`, `touchend` or `keydown`. Notifications go through the Service Worker registration (`showNotification`) when one is ready within 300 ms, else `new Notification()`. Clicking a notification focuses an existing DSH window or opens `/`. Approval actions post a validated decision message from the Service Worker to open window clients.
 
 ### App icon badge
 
-The badge (`navigator.setAppBadge`) shows sessions with a pending interaction plus recent review sessions. It is cleared at 0 (including at startup, so a number from the previous run does not stick) and on unload. [`@lukstei/dsh-client-kanban`](../dsh-client-kanban/README.md) supplies the review part through `appBadge.setRecentReviewCount(n)` (`IAppBadge`, from `@lukstei/dsh-client-notify/client-contract`). Without Kanban the badge counts pending interactions only. The browser rejects the call when the app is not installed or permission is missing; the error is ignored. iOS shows the badge only after notification permission is granted.
+The badge (`navigator.setAppBadge`) shows top-level sessions that are working and not waiting on the user. A session with a pending interaction is excluded, child sessions are not counted directly, and a parent counts once while any of its subagents is active. It is independent of Kanban. It is cleared at 0 (including at startup, so a number from the previous run does not stick) and on unload. The browser rejects the call when the app is not installed or permission is missing; the error is ignored. iOS shows the badge only after notification permission is granted.
 
 -----
 
@@ -105,19 +107,19 @@ The badge (`navigator.setAppBadge`) shows sessions with a pending interaction pl
 | File | Role |
 |---|---|
 | [src/index.ts](src/index.ts) | Host: `SERVICE_WORKER_SCRIPT` and the two exact routes |
-| [src/client/index.ts](src/client/index.ts) | Client: stop debounce, interaction watcher, `appBadge` provider |
-| [src/client/notify.ts](src/client/notify.ts) | Service Worker registration, permission lifecycle, notification display |
+| [src/client/index.ts](src/client/index.ts) | Client: stop debounce, interaction watcher, in-progress app-icon badge |
+| [src/client/notify.ts](src/client/notify.ts) | Service Worker registration, permission lifecycle, notification display and plain fallback |
+| [src/client/approval-actions.ts](src/client/approval-actions.ts) | Typed approval detection and action-message/decision mapping |
 | [src/client/sound.ts](src/client/sound.ts) | Web Audio chimes |
-| [src/client/badge.ts](src/client/badge.ts) | `syncAppBadge` |
-| [src/client/contract.ts](src/client/contract.ts) | `IAppBadge` and the `Context.appBadge` augmentation |
+| [src/client/badge.ts](src/client/badge.ts) | In-progress session count and `syncAppBadge` |
 
-Chimes are sine oscillators, no audio files. The pop chime is 791 Hz with a fast pitch drop and about 70 ms decay. The alert chime is 587.33 Hz then 880 Hz, 120 ms apart. One `AudioContext` is created lazily, reused, and resumed when suspended. Audio errors are swallowed.
+Chimes are oscillators, no audio files. `attention` plays two descending triangle notes (880 Hz then 523.25 Hz). `sessionDone` plays two ascending sine notes (329.63 Hz then 493.88 Hz) with a gentler 35 ms attack; the other notes attack over 15 ms. `allDone` plays three rising sine notes (523.25, 659.25 and 783.99 Hz). Each note sweeps up 1% into its pitch and decays to silence at its end. Note volumes are scaled by a 30% master volume (`DEFAULT_VOLUME = 0.3`). One `AudioContext` is created lazily, reused, and resumed when suspended. Audio errors are swallowed.
 
-Stop detection listens to `api-session/status` on `remote`. Pending interactions come from `uiSession.sessionStatus`. Notification icon is `/favicon.svg`.
+Stop detection listens to `api-session/status` on `remote`. Pending interactions come from `uiSession.sessionStatus`. Notification icon is `/favicon.svg`. The client listens on `navigator.serviceWorker` for `dsh-notify:action` messages, validates the current interaction key, and calls the approval's `answer` once.
 
 The stop debounce and its subagent fan-in live in the shared `turn-idle-debounce` hack; the `acp-permission` predicate and the subagent hierarchy facts come from [`@lukstei/dsh-util`](../dsh-util/README.md) as code imports (no mount).
 
-The Service Worker script handles `install` (`skipWaiting`), `activate` (`clients.claim`) and `notificationclick`. Persisted state: none.
+The Service Worker script handles `install` (`skipWaiting`), `activate` (`clients.claim`) and `notificationclick`. Default clicks focus an existing window or open `/`. An `approve` or `reject` click with valid `data.interactionKey` and `data.sessionId` posts a `dsh-notify:action` message to every window client without focusing; with no clients it opens `/`. Malformed data and unknown actions are ignored. Persisted state: none.
 
 </details>
 
@@ -141,6 +143,9 @@ No model-visible surface. This package adds no tools, prompt text, or context to
 - The Service Worker routes are fixed to `/sw.js` and `/tsctl/sw.js`. Other reverse-proxy prefixes are not served.
 - Notification permission needs a user gesture, so no notification is shown before the first click, tap or key press.
 - `plan-review` interactions do not notify.
+- Action buttons only appear on typed `PendingApproval` interactions and only on the Service Worker path in Chromium/Edge; Safari and the constructor fallback show plain notifications. Question-style approvals and ACP fallback permission questions stay plain by design.
+- A closed PWA cannot answer a pending approval; an action click opens DSH instead of replaying it. Stale or withdrawn approval actions are ignored.
+- macOS presents Chromium notification actions through the notification's actions/options area; exact presentation follows macOS notification settings.
 
 <a id="dev-note"></a>
 ### Dev Note

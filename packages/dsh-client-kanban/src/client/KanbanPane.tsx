@@ -4,7 +4,6 @@ import type {
 	WorkspaceSnapshot,
 } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type { ObservableSnapshot } from "@deepseek-ai/dsh-client-store";
-import type { SessionStatusSnapshot } from "@deepseek-ai/dsh-client-ui-session-status/client";
 import type { InjectFace } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { TypertRemoteNamespaceMap } from "@deepseek-ai/dsh-typert-protocol";
@@ -31,10 +30,11 @@ import {
 	groupHandoffChains,
 	isKanbanTransitionAllowed,
 	isSessionInWorkspace,
+	type KanbanBoard,
 	setStoredKanbanWorkspace,
 	sortKanbanSearchHits,
 } from "./store.ts";
-import { useKanban, useStore } from "./use-kanban.ts";
+import { useStore } from "./use-kanban.ts";
 
 export interface KanbanSearchApi {
 	readonly searchSessions: TypertRemoteNamespaceMap["kanban"]["search"];
@@ -67,7 +67,7 @@ const SEARCH_MODE_OPTIONS: readonly {
 export interface KanbanPaneInjected {
 	readonly sessionsList: ObservableSnapshot<SessionListState>;
 	readonly workspacesList: ObservableSnapshot<WorkspaceSnapshot>;
-	readonly sessionStatus: ObservableSnapshot<SessionStatusSnapshot>;
+	readonly boardStore: ObservableSnapshot<KanbanBoard>;
 	readonly searchSessions?: TypertRemoteNamespaceMap["kanban"]["search"];
 	readonly searchSessionEvents?: TypertRemoteNamespaceMap["kanban"]["searchEvents"];
 	readonly searchStore?: ObservableSnapshot<KanbanSearchApi | undefined>;
@@ -110,7 +110,7 @@ export type KanbanPaneProps = InjectFace<KanbanPaneInjected> & {
 export function KanbanPane({
 	sessionsList,
 	workspacesList,
-	sessionStatus,
+	boardStore,
 	searchSessions: injectedSearchSessions,
 	searchSessionEvents: injectedSearchSessionEvents,
 	searchStore,
@@ -209,7 +209,7 @@ export function KanbanPane({
 	// edge case: stays empty in title mode, which keeps every content search effect idle
 	const query = isContentMode ? text : "";
 	const titleFilter = isContentMode ? "" : text;
-	const board = useKanban(sessionsList, workspacesList, sessionStatus);
+	const board = useStore(boardStore);
 	const listSnapshot = useStore(sessionsList);
 
 	const handleSelectWorkspace = (id: string) => {

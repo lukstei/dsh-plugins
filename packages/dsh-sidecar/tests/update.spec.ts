@@ -250,6 +250,7 @@ describe("instruction call", () => {
 			language: "en",
 			current: CARD.current,
 			problems: [CARD.problems[0]],
+			resolvedProblems: [CARD.problems[1]],
 			exchanges: EXCHANGES,
 		});
 	});

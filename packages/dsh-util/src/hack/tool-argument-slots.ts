@@ -4,7 +4,7 @@
  * @env shared
  * @layer acp-adapter
  * @detect runtime-guard
- * @gap tool calls reach approval and sandbox code with different argument keys for the same fact (`CommandLine` / `command` / `cmd`, `TargetFile` / `path`) and no normalization
+ * @gap tool calls reach approval and sandbox code with different argument keys for the same fact (`CommandLine` / `command` / `cmd`, `TargetFile` / `path` / AGY `Path`) and no normalization
  * @breaks if a native tool or an ACP agent adds or renames an alias key, so a slot resolves to "none" and a command or path goes unchecked
  * @removal-trigger upstream normalizes tool parameters on `ToolExecution` before forwarding to approval handlers
  *
@@ -80,7 +80,7 @@ export function resolveSemanticSlot(
 export const COMMAND_LINE_KEYS = ["CommandLine", "command", "cmd"] as const;
 /** Alias keys that carry a working directory. */
 export const CWD_KEYS = ["Cwd", "cwd", "workdir"] as const;
-/** Alias keys that carry a target file path. */
+/** Alias keys that carry a target file path; Antigravity native file tools use `Path`. */
 export const FILE_PATH_KEYS = [
 	"TargetFile",
 	"target_file",
@@ -88,6 +88,7 @@ export const FILE_PATH_KEYS = [
 	"file_path",
 	"path",
 	"file",
+	"Path",
 ] as const;
 
 /** Resolves the command-line slot of a tool argument map. */

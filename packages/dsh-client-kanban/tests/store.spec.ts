@@ -10,7 +10,6 @@ import {
 	compareKanbanSessionPriority,
 	deriveKanbanBoard,
 	getKanbanSessionTitle,
-	getSessionTurnEnd,
 	getSessionTurnStart,
 	getStoredKanbanWorkspace,
 	groupSessionsByWorkspace,
@@ -18,7 +17,6 @@ import {
 	isSessionInWorkspace,
 	isSessionRelevantToSidebar,
 	isSessionVisibleInKanban,
-	RECENT_REVIEW_WINDOW_MS,
 	resolveKanbanStartSession,
 	setStoredKanbanWorkspace,
 	shouldSeedKanbanDraft,
@@ -355,7 +353,6 @@ describe("deriveKanbanBoard", () => {
 				  "totals": {
 				    "alerts": 0,
 				    "inReview": 0,
-				    "recentInReview": 0,
 				    "running": 0,
 				  },
 				  "workspaceCounts": Map {},
@@ -730,45 +727,6 @@ describe("deriveKanbanBoard", () => {
 		expect(derive(9000, 8000)).toEqual(["s-b", "s-a"]);
 	});
 
-	it("counts a long turn on the recent-review badge while its end is inside the window", () => {
-		const ws = {
-			workspaceId: "ws-1" as WorkspaceId,
-			path: "/repo",
-			title: "Repo",
-			sessionIds: ["s-long" as SessionId],
-			createdAt: "2026-01-01",
-			updatedAt: "2026-01-01",
-		};
-		const sLong: SessionSummary = {
-			...mockSession("s-long", false, false),
-			updatedAt: now - 41 * 60_000,
-			projectionValues: {
-				kanban: {
-					links: [],
-					sessionId: "s-long" as SessionId,
-					createdAt: now - 41 * 60_000,
-					lastTurnStartedAt: now - 41 * 60_000,
-					lastTurnEndedAt: now - 60_000,
-				},
-			},
-		};
-
-		const board = deriveKanbanBoard(
-			{
-				ids: ["s-long" as SessionId],
-				byId: { "s-long": sLong } as Record<SessionId, SessionSummary>,
-			},
-			[ws],
-			undefined,
-			now,
-		);
-
-		expect(getSessionTurnStart(sLong)).toBe(now - 41 * 60_000);
-		expect(getSessionTurnEnd(sLong)).toBe(now - 60_000);
-		expect(board.totalCounts.inReview).toBe(1);
-		expect(board.totalCounts.recentInReview).toBe(1);
-	});
-
 	it("places pinned sessions in done lane at top regardless of age and recency", () => {
 		const sDoneOldPinned = {
 			...mockSession("s-done-pinned", false, false),
@@ -1002,21 +960,8 @@ describe("deriveKanbanBoard", () => {
 		expect(board.totalCounts).toEqual({
 			running: 2,
 			inReview: 1,
-			recentInReview: 1,
 			alerts: 0,
 		});
-
-		const later = deriveKanbanBoard(
-			{
-				ids: ["s-review-1" as SessionId],
-				byId: { "s-review-1": sReview1 } as Record<SessionId, SessionSummary>,
-			},
-			[ws1],
-			undefined,
-			now + RECENT_REVIEW_WINDOW_MS + 60_000,
-		);
-		expect(later.totalCounts.inReview).toBe(1);
-		expect(later.totalCounts.recentInReview).toBe(0);
 	});
 
 	it("does not double-count alert sessions as inReview in workspaceCounts and totalCounts", () => {
@@ -1070,7 +1015,6 @@ describe("deriveKanbanBoard", () => {
 		expect(board.totalCounts).toEqual({
 			running: 0,
 			inReview: 0,
-			recentInReview: 0,
 			alerts: 1,
 		});
 	});

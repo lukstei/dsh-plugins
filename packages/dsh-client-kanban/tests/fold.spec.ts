@@ -1,15 +1,23 @@
 import assert from "node:assert/strict";
 import type { SessionHeader, SessionId } from "@deepseek-ai/dsh-session/types";
 import { classifySessionLane } from "@lukstei/dsh-util/client/session-activity.ts";
+import { assertLosslessJson } from "@lukstei/dsh-util/json";
 import { describe, expect, it } from "vitest";
 import { isSessionVisibleInKanban } from "../src/client/store.ts";
 import {
-	foldKanbanEvent,
 	foldKanbanState,
 	initialKanbanState,
+	foldKanbanEvent as rawFoldKanbanEvent,
 	toKanbanRecord,
 } from "../src/fold.ts";
 import { type KanbanPayload, ONE_WEEK_MS } from "../src/types.ts";
+
+const foldKanbanEvent: typeof rawFoldKanbanEvent = (state, event) => {
+	assertLosslessJson(state);
+	const next = rawFoldKanbanEvent(state, event);
+	assertLosslessJson(next);
+	return next;
+};
 
 function mockHeader(id: string, createdAt = 1000): SessionHeader {
 	return {

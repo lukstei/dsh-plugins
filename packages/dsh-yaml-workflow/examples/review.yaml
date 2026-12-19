@@ -6,6 +6,10 @@
 #   With fix=false, draft PR comments without changing source, version control, or the remote PR.
 # - The brief records scope and evidence. Edit authority comes from workflow
 #   arguments, explicit user instructions, and governing rules.
+#
+# Fixed issues
+# - Brief creation explicitly guards against invented edit restrictions, such as
+#   "no edits allowed", carrying over from review into Fix & Verify.
 
 name: Review {{args.instructions}}
 description: Review a confirmed scope for correctness and technical antipatterns, report consolidated triage, then apply and
@@ -22,7 +26,7 @@ args:
     description: Reviewer model. inherit uses the runner's inherited model without an override
   instructions:
     type: string
-    default: None
+    default: "Scope: all current+parent sessions commits. If a review was already conducted in this or any parent session, only take the commits which happened after the most recent review."
     required: false
     description: Optional folder/package, commit, inclusive range, branch or PR scope and focus. A bare scope is accepted.
   review:
@@ -42,19 +46,23 @@ steps:
 - name: Define Scope & Brief
   prompt: |
     Prepare a brief that another reviewer can use without the conversation history. Do not add to the brief to read AGENT.md files.
-    Keep the brief focused on the user's goal, requirements, relevant evidence, and confirmed review scope.
+    Keep the brief focused on the user's goal, requirements, aligned decisions, relevant evidence, confirmed review scope, and linked relevant documents.
     When recording an explicit user restriction, identify its source.
     Do not invent permissions, prohibitions, or approval requirements, carry reviewer-only rules into later steps, or add unrelated instructions.
+    Link relevant documents that could help the reviewer, such as plans, specifications, tickets, prior reviews, or session artifacts, with their paths or URLs.
 
     The brief should follow this template:
 
     # Review brief for <short human readable scope description>
     
     ## Original user goal and requirements (if known)
-    <summary of the user goal, requirements, acceptance criteria, all semantics preserved>
+    <where the original requirements came from (link/path or original request), summary of the user goal, requirements, acceptance criteria, and every requirement, constraint, or decision that was aligned, all semantics preserved>
 
     ## Context
-    <relevant context to understanding the implementation and it's constraints, e.g. found evidence, related files, known constraints, etc.>
+    <relevant context to understanding the implementation and its constraints, e.g. found evidence, related files, known constraints, etc.>
+
+    ## Relevant documents
+    <linked plans, specifications, tickets, prior reviews, session artifacts, or other documents that could help the reviewer, with path or URL and why each matters>
 
     ## Review Scope
     <resolved review scope + read-only inspection commands>
@@ -285,10 +293,10 @@ steps:
     Use one numbered entry per accepted finding. If commits were reviewed separately, group entries by reviewed commit in the order recorded in the brief. Include the reviewed commit hash and file and line when available. Use this format:
     1. Short problem title
        - Finding: R[N] and original reviewer IDs
-       - Location: linked file and line at the reviewed revision when available
+       - Location: linked file and line at the reviewed revision when available or deep-link to the exact line in the PR/MR diff (never the raw blob/file view)
        - Severity: Critical, Major, or Minor for a confirmed defect
        - Problem and context: verified behavior, evidence, and concrete consequence
-       - Proposed comment: concise text ready to paste
+       - Proposed comment: concise text ready to paste, e.g., "Could you ...", "Should we ...", "Does ...", "Why ..."
 
     Lead with the problem in plain language. State what the code does and why it matters. For maintainability findings, describe the concrete maintenance impact. Keep comments concise and grounded in evidence. Present any already reported out-of-scope findings as context without drafting comments for them:
     {{outputs.out_of_scope}}

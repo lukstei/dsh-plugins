@@ -12,6 +12,7 @@ import type { Story } from "@ladle/react";
 import { useState } from "react";
 import { KanbanPane } from "../KanbanPane.tsx";
 import { KanbanSearchViewStore } from "../search-state.ts";
+import { createKanbanBoardStore } from "../use-kanban.ts";
 import {
 	createMockObservable,
 	createMockSession,
@@ -112,6 +113,14 @@ export const FullBoard: Story = () => {
 		SessionStatus
 	>([["session-2" as SessionId, statusEntry]]);
 
+	const sessionsList = createMockObservable(sessionsListState);
+	const workspacesList = createMockObservable(workspacesSnapshot);
+	const sessionStatus = createMockObservable(sessionStatusSnapshot);
+	const boardStore = createKanbanBoardStore(
+		sessionsList,
+		workspacesList,
+		sessionStatus,
+	);
 	return (
 		<div
 			style={{
@@ -122,9 +131,9 @@ export const FullBoard: Story = () => {
 			}}
 		>
 			<KanbanPane
-				sessionsList={createMockObservable(sessionsListState)}
-				workspacesList={createMockObservable(workspacesSnapshot)}
-				sessionStatus={createMockObservable(sessionStatusSnapshot)}
+				sessionsList={sessionsList}
+				workspacesList={workspacesList}
+				boardStore={boardStore}
 				searchSessions={async () => ({
 					ok: true,
 					value: { items: [], hasMore: false },

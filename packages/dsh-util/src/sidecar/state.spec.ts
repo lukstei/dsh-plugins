@@ -13,8 +13,9 @@ import {
 } from "@deepseek-ai/dsh-session/types";
 import { describe, expect, it } from "vitest";
 import { gitReviewArgs } from "../hack/git-review-record.ts";
+import { assertLosslessJson } from "../json.ts";
 import type { PresentedReviewScope } from "../types.ts";
-import { capText, foldSidecarEvent, initialSidecarState } from "./state.ts";
+import { foldSidecarEvent, initialSidecarState } from "./state.ts";
 import type { SidecarState } from "./types.ts";
 
 const header: SessionHeader = {
@@ -185,7 +186,12 @@ function fold(
 	events: readonly SessionEvent[],
 	start: SidecarState = initialSidecarState(header),
 ): SidecarState {
-	return events.reduce(foldSidecarEvent, start);
+	assertLosslessJson(start);
+	return events.reduce((state, next) => {
+		const updated = foldSidecarEvent(state, next);
+		assertLosslessJson(updated);
+		return updated;
+	}, start);
 }
 
 /** One goal plus a question and a problem, the shape most patch tests start from. */
@@ -281,11 +287,6 @@ describe("exchanges", () => {
 		const stored = state.exchanges[0].user[0];
 		expect(stored).toHaveLength(2_000);
 		expect(stored).toBe(`${"a".repeat(500)}${"b".repeat(1_500)}`);
-	});
-
-	it("caps text exactly, without a marker", () => {
-		expect(capText("short")).toBe("short");
-		expect(capText("x".repeat(2_001))).toHaveLength(2_000);
 	});
 });
 
@@ -709,6 +710,7 @@ describe("command records", () => {
 			sidecarCommand({ ...identity, mode: "instruction", noUpdate: "no-call" }),
 		]);
 		expect(state.pendingRequest).toBeUndefined();
+		expect(Object.hasOwn(state, "pendingRequest")).toBe(false);
 		expect(state.pendingOutcome).toEqual(identity);
 		expect(state.card).toBeNull();
 		const settled = fold([
@@ -716,6 +718,7 @@ describe("command records", () => {
 			sidecarCommand({ ...identity, mode: "turn-end", noUpdate: "rejected" }),
 		]);
 		expect(settled.pendingOutcome).toBeUndefined();
+		expect(Object.hasOwn(settled, "pendingOutcome")).toBe(false);
 	});
 
 	it("applies a patch and stamps the event time", () => {

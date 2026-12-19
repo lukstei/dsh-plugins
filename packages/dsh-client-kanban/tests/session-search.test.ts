@@ -26,7 +26,7 @@ import { KanbanSearchResults } from "../src/client/KanbanSearchResults.tsx";
 import { KanbanSection } from "../src/client/KanbanSection.tsx";
 import { KanbanSearchViewStore } from "../src/client/search-state.ts";
 import { deriveKanbanBoard } from "../src/client/store.ts";
-import { useKanban } from "../src/client/use-kanban.ts";
+import { createKanbanBoardStore, useKanban } from "../src/client/use-kanban.ts";
 import { SEARCH_RESULT_LIMIT, searchRequestSchema } from "../src/search.ts";
 
 const hooks = vi.hoisted(() => {
@@ -91,10 +91,17 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	Menu: "Menu",
 	StateDot: "StateDot",
 }));
-vi.mock("../src/client/use-kanban.ts", () => ({
-	useKanban: vi.fn(),
-	useStore: (store: ISessions["list"]) => store.getSnapshot(),
-}));
+vi.mock("../src/client/use-kanban.ts", () => {
+	const useKanban = vi.fn();
+	return {
+		useKanban,
+		createKanbanBoardStore: () => ({
+			getSnapshot: () => useKanban(),
+			subscribe: () => () => {},
+		}),
+		useStore: (store: ISessions["list"]) => store.getSnapshot(),
+	};
+});
 
 // edge case: fixture IDs use DSH's branded string type
 const id = "content-match" as SessionId;
@@ -123,10 +130,23 @@ const workspaces: WorkspaceSnapshot = {
 };
 const search = vi.fn<KanbanSearchApi["searchSessions"]>();
 const searchEventsMock = vi.fn<KanbanSearchApi["searchSessionEvents"]>();
+const baseSessionsList = { getSnapshot: () => list, subscribe: () => () => {} };
+const baseWorkspacesList = {
+	getSnapshot: () => workspaces,
+	subscribe: () => () => {},
+};
+const baseSessionStatus = {
+	getSnapshot: () => new Map(),
+	subscribe: () => () => {},
+};
 const baseProps: Omit<KanbanPaneInjected, "searchViewStore"> = {
-	sessionsList: { getSnapshot: () => list, subscribe: () => () => {} },
-	workspacesList: { getSnapshot: () => workspaces, subscribe: () => () => {} },
-	sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} },
+	sessionsList: baseSessionsList,
+	workspacesList: baseWorkspacesList,
+	boardStore: createKanbanBoardStore(
+		baseSessionsList,
+		baseWorkspacesList,
+		baseSessionStatus,
+	),
 	searchSessions: search,
 	searchSessionEvents: searchEventsMock,
 	searchResultLimit: SEARCH_RESULT_LIMIT,

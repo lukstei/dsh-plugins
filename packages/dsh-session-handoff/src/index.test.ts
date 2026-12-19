@@ -13,22 +13,34 @@ import type {
 import type { MessageSource } from "@deepseek-ai/dsh-llm";
 import type { SessionEvent } from "@deepseek-ai/dsh-session";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
-import type {
-	SessionLogSnapshot,
-	SessionRecord,
+import {
+	type SessionLogSnapshot,
+	SessionQueryError,
+	type SessionRecord,
 } from "@deepseek-ai/dsh-session-query";
 import { normalizeSessionTitle } from "@deepseek-ai/dsh-session-title";
 import type { WorkspaceId } from "@deepseek-ai/dsh-workspace";
+import { assertLosslessJson } from "@lukstei/dsh-util/json";
 import {
-	foldParent,
 	handoffInstruction,
 	handoffSource,
 	lastAssistantMessageText,
 	NO_PARENT,
 	parentSessionId,
+	parsePreviousBrief,
+	foldParent as rawFoldParent,
+	renderCompactSession,
 	renderHandoff,
-	type ScratchListing,
+	sessionGoal,
 } from "./handoff.ts";
+
+const foldParent: typeof rawFoldParent = (state, event) => {
+	assertLosslessJson(state);
+	const next = rawFoldParent(state, event);
+	assertLosslessJson(next);
+	return next;
+};
+
 import * as plugin from "./index.ts";
 import { formatLaunchResult, launchedSessionId } from "./launch.ts";
 import {
@@ -210,6 +222,7 @@ interface Harness {
 	/** Calls into the `llm` service, in order. */
 	readonly llmCalls: string[];
 	readonly read: string[];
+	readonly listed: string[];
 	readonly kanban: string[];
 	readonly appended: { type: string; data: unknown }[];
 	/** Appended record and follow-up order: `run:<name>`, `command/done`, or `followup`. */
@@ -228,6 +241,7 @@ async function setup(
 		readonly unassigned?: boolean;
 		readonly sourceTitle?: string;
 		readonly logs?: Readonly<Record<string, SessionLogSnapshot | Error>>;
+		readonly cwdBySession?: Readonly<Record<string, string>>;
 		readonly listProvidersError?: string;
 		readonly archiveError?: string;
 	} = {},
@@ -238,6 +252,7 @@ async function setup(
 	const selections: ModelSelection[] = [];
 	const llmCalls: string[] = [];
 	const read: string[] = [];
+	const listed: string[] = [];
 	const kanban: string[] = [];
 	const appended: { type: string; data: unknown }[] = [];
 	const order: string[] = [];
@@ -303,7 +318,9 @@ async function setup(
 			if (route.model === "bogus") throw new Error("Model 'bogus' not found");
 		},
 	});
-	ctx.provide("workingDirectory", { get: () => cwd });
+	ctx.provide("workingDirectory", {
+		get: (session: { id: string }) => options.cwdBySession?.[session.id] ?? cwd,
+	});
 	ctx.provide("sessionProjections", {
 		register: async (definition: ProjectionUnit) => {
 			projections.push(definition);
@@ -311,13 +328,22 @@ async function setup(
 		},
 	});
 	ctx.provide("sessionQuery", {
-		listSessions: async () => sessions,
+		listSessions: async () => {
+			listed.push("list");
+			return sessions;
+		},
 		readSession: async (sessionId: string) => {
 			read.push(sessionId);
-			const log =
-				options.logs === undefined ? undefined : options.logs[sessionId];
+			if (options.logs === undefined) return snapshot;
+			const log = options.logs[sessionId];
 			if (log instanceof Error) throw log;
-			return log === undefined ? snapshot : log;
+			if (log === undefined) {
+				throw new SessionQueryError(
+					`session "${sessionId}" not found`,
+					"SESSION_QUERY_SESSION_NOT_FOUND",
+				);
+			}
+			return log;
 		},
 	});
 	ctx.provide("workspaceRegistry", {
@@ -355,6 +381,7 @@ async function setup(
 		selections,
 		llmCalls,
 		read,
+		listed,
 		kanban,
 		appended,
 		order,
@@ -387,6 +414,78 @@ function invocation(
 }
 
 const records = [{ header: { id: TARGET_ID } }] as unknown as SessionRecord[];
+
+function renderOne(
+	log: SessionLogSnapshot,
+	currentCwd = "/repo/app",
+): ReturnType<typeof renderHandoff> {
+	return renderHandoff({
+		current: log,
+		currentCwd,
+		earlier: "",
+		goal: sessionGoal(log),
+		sessionCount: 1,
+	});
+}
+
+function sessionWithReplies(
+	id: string,
+	turns: readonly { ask: string; reply: string }[],
+): SessionLogSnapshot {
+	const events: SessionEvent[] = [];
+	const push = (event: Record<string, unknown>) => {
+		events.push({ ...event, seq: events.length } as unknown as SessionEvent);
+	};
+	turns.forEach(({ ask, reply }, index) => {
+		const turn = index + 1;
+		push({ type: "turn/start", time: CREATED, data: { turn } });
+		push({
+			type: "user/message",
+			time: CREATED,
+			data: {
+				id: `u${turn}`,
+				role: "user",
+				content: [{ type: "text", text: ask }],
+				source: { kind: "user" },
+			},
+		});
+		push({
+			type: "assistant/message",
+			time: CREATED,
+			data: {
+				turn,
+				step: 1,
+				message: {
+					id: `a${turn}`,
+					role: "assistant",
+					content: [{ type: "text", text: reply }],
+					source: { kind: "model" },
+				},
+				stream: [],
+			},
+		});
+		push({
+			type: "turn/end",
+			time: CREATED,
+			data: { turn, reason: { kind: "completed" } },
+		});
+	});
+	return {
+		session: { version: 4, id, createdAt: CREATED, isSeeded: false },
+		inheritedEventCount: 0,
+		events,
+	} as unknown as SessionLogSnapshot;
+}
+
+async function writePreviousBrief(
+	cwd: string,
+	sessionId: string,
+	markdown: string,
+): Promise<void> {
+	const dir = path.join(cwd, ".agents", "scratch", sessionId);
+	await mkdir(dir, { recursive: true });
+	await writeFile(path.join(dir, "HANDOFF.md"), markdown, "utf8");
+}
 
 function approvalPair(
 	toolName: string,
@@ -433,16 +532,8 @@ function sourceLog(
 	} as unknown as SessionLogSnapshot;
 }
 
-test("renderHandoff summarizes goal, turns, commits and scratch files", () => {
-	const rendered = renderHandoff(
-		[snapshot],
-		new Map([
-			[
-				TARGET_ID,
-				{ dir: `/repo/app/.agents/scratch/${TARGET_ID}`, names: ["demo.html"] },
-			],
-		]),
-	);
+test("renderHandoff summarizes the frozen earlier sessions and detailed current session", () => {
+	const rendered = renderOne(snapshot);
 
 	assert.equal(rendered.turns, 2);
 	assert.equal(
@@ -450,10 +541,9 @@ test("renderHandoff summarizes goal, turns, commits and scratch files", () => {
 		`# Handoff — ${TARGET_ID}
 
 - session: \`${TARGET_ID}\`
+- sessions: 1
 - cwd: \`/repo/app\`
 - created: 2023-11-14T22:13:20.000Z
-- events: 12
-- turns: 2
 - commits: 0
 
 Cut text (\`[N chars omitted]\`) and omitted turns or messages are still in the session logs. When the brief lacks context you need, look it up with the session tools if they are available: \`session_event_read\` (\`session_id\`, \`seq\`) reads one event in full, \`session_event_search\` (\`session_id\`, \`query\`, \`seq_from\`, \`seq_to\`) searches a seq range. Seqs count per session: always pass the \`session_id\` from the \`### Session\` heading above a seq; without it the tools read your own session.
@@ -462,9 +552,15 @@ Cut text (\`[N chars omitted]\`) and omitted turns or messages are still in the 
 
 Build the handoff command plugin
 
-## Turns
+## Earlier sessions
+
+none
+
+## Handed-off session
 
 ### Session \`${TARGET_ID}\`
+
+Directory: \`/repo/app/.agents/scratch/${TARGET_ID}/\`
 
 #### T1 [completed] (seq 1–6)
 
@@ -489,37 +585,128 @@ Tests are in.
 ## Commits
 
 none
-
-## Scratch files
-
-### Session \`${TARGET_ID}\`
-
-Directory: \`/repo/app/.agents/scratch/${TARGET_ID}/\`
-
-- \`demo.html\`
 `,
 	);
 });
 
 test("renderHandoff degrades every empty section to none", () => {
-	const rendered = renderHandoff([
-		{
-			session: {
-				version: 4,
-				id: TARGET_ID,
-				createdAt: CREATED,
-				isSeeded: false,
-			},
-			inheritedEventCount: 0,
-			events: [],
-		} as unknown as SessionLogSnapshot,
-	]);
+	const rendered = renderOne({
+		session: {
+			version: 4,
+			id: TARGET_ID,
+			createdAt: CREATED,
+			isSeeded: false,
+		},
+		inheritedEventCount: 0,
+		events: [],
+	} as unknown as SessionLogSnapshot);
 
 	assert.equal(rendered.turns, 0);
 	assert.match(rendered.markdown, /^- cwd: `unknown`$/m);
 	assert.match(rendered.markdown, /## Original goal\n\nnone\n/);
-	assert.match(rendered.markdown, /## Turns\n\nnone\n/);
-	assert.match(rendered.markdown, /## Scratch files\n\nnone\n/);
+	assert.match(rendered.markdown, /## Earlier sessions\n\nnone\n/);
+	assert.match(
+		rendered.markdown,
+		/## Handed-off session\n\n### Session `[^`]+`\n\nDirectory: `\/repo\/app\/\.agents\/scratch\/[^/]+\/`\n\nnone\n/,
+	);
+	assert.match(rendered.markdown, /## Commits\n\nnone\n$/);
+});
+
+test("parsePreviousBrief reads the frozen sections and rejects old or malformed briefs", () => {
+	const current = sessionLog("bbbbbbbb-0000", [{ ask: "goal text" }]);
+	const valid = renderHandoff({
+		current,
+		currentCwd: "/repo",
+		earlier: "",
+		goal: "goal text",
+		sessionCount: 1,
+	}).markdown;
+	assert.deepEqual(parsePreviousBrief(valid), {
+		goal: "goal text",
+		earlier: "",
+	});
+
+	const earlier = renderCompactSession(
+		sessionWithReplies("aaaaaaaa-0000", [
+			{ ask: "earlier ask", reply: "earlier reply" },
+		]),
+		"/repo",
+	);
+	const withEarlier = renderHandoff({
+		current,
+		currentCwd: "/repo",
+		earlier,
+		goal: "goal text",
+		sessionCount: 2,
+	}).markdown;
+	assert.deepEqual(parsePreviousBrief(withEarlier), {
+		goal: "goal text",
+		earlier,
+	});
+
+	const oldFormat = `# Handoff — bbbbbbbb-0000
+
+- session: \`bbbbbbbb-0000\`
+- cwd: \`/repo\`
+- created: 2023-11-14T22:13:20.000Z
+- events: 1
+- turns: 1
+- commits: 0
+
+## Original goal
+
+goal text
+
+## Turns
+
+none
+`;
+	assert.equal(parsePreviousBrief(oldFormat), undefined);
+	assert.equal(
+		parsePreviousBrief(valid.replace("## Earlier sessions", "## Earlier")),
+		undefined,
+	);
+	assert.equal(
+		parsePreviousBrief(valid.replace("## Original goal\n\ngoal text\n\n", "")),
+		undefined,
+	);
+	assert.equal(parsePreviousBrief(""), undefined);
+});
+
+test("compact ancestor blocks keep every ask and the last five replies clipped", () => {
+	const log = sessionWithReplies("aaaaaaaa-0000", [
+		{ ask: "ask 1", reply: "reply 1" },
+		{ ask: "line one\nline two", reply: "reply 2" },
+		{ ask: "ask 3", reply: "reply 3" },
+		{ ask: "ask 4", reply: "reply 4" },
+		{ ask: "ask 5", reply: "reply 5" },
+		{ ask: "ask 6", reply: "reply 6" },
+		{ ask: "ask 7", reply: "z".repeat(300) },
+	]);
+	const md = renderCompactSession(log, "/repo");
+
+	assert.ok(
+		md.startsWith(
+			"### Session `aaaaaaaa-0000`\n\nDirectory: `/repo/.agents/scratch/aaaaaaaa-0000/`\n\n",
+		),
+	);
+	assert.match(
+		md,
+		/#### T1 \[completed\] \(seq 0–3\)\n\n\*\*User \(seq 1\):\*\* ask 1\n\n#### T2 \[completed\] \(seq 4–7\)\n\n\*\*User \(seq 5\):\*\* line one line two\n\n#### T3/,
+	);
+	assert.doesNotMatch(md, /reply 1|reply 2/);
+	assert.match(
+		md,
+		/#### T3 \[completed\] \(seq 8–11\)\n\n\*\*User \(seq 9\):\*\* ask 3\n\n\*\*Assistant \(seq 10\):\*\* reply 3/,
+	);
+	assert.match(
+		md,
+		new RegExp(
+			`\\*\\*Assistant \\(seq 26\\):\\*\\* ${"z".repeat(240)} … \\[60 chars omitted\\]`,
+		),
+	);
+	assert.doesNotMatch(md, /z{241}/);
+	assert.match(md, /#### T7 \[completed\] \(seq 24–27\)/);
 });
 
 test("the last five turns are quoted longer than older ones", () => {
@@ -566,18 +753,16 @@ test("the last five turns are quoted longer than older ones", () => {
 		);
 	}
 
-	const rendered = renderHandoff([
-		{
-			session: {
-				version: 4,
-				id: TARGET_ID,
-				createdAt: CREATED,
-				isSeeded: false,
-			},
-			inheritedEventCount: 0,
-			events: events as SessionEvent[],
-		} as unknown as SessionLogSnapshot,
-	]);
+	const rendered = renderOne({
+		session: {
+			version: 4,
+			id: TARGET_ID,
+			createdAt: CREATED,
+			isSeeded: false,
+		},
+		inheritedEventCount: 0,
+		events: events as SessionEvent[],
+	} as unknown as SessionLogSnapshot);
 	const md = rendered.markdown;
 
 	assert.equal(rendered.turns, 7);
@@ -632,18 +817,16 @@ test("the last turn keeps every user message and a long reply in full", () => {
 		},
 	] as SessionEvent[];
 
-	const md = renderHandoff([
-		{
-			session: {
-				version: 4,
-				id: TARGET_ID,
-				createdAt: CREATED,
-				isSeeded: false,
-			},
-			inheritedEventCount: 0,
-			events,
-		} as unknown as SessionLogSnapshot,
-	]).markdown;
+	const md = renderOne({
+		session: {
+			version: 4,
+			id: TARGET_ID,
+			createdAt: CREATED,
+			isSeeded: false,
+		},
+		inheritedEventCount: 0,
+		events,
+	} as unknown as SessionLogSnapshot).markdown;
 
 	assert.match(
 		md,
@@ -690,18 +873,16 @@ test("a very long ask keeps its head and tail within the last-turn cap", () => {
 		},
 	] as SessionEvent[];
 
-	const rendered = renderHandoff([
-		{
-			session: {
-				version: 4,
-				id: TARGET_ID,
-				createdAt: CREATED,
-				isSeeded: false,
-			},
-			inheritedEventCount: 0,
-			events,
-		} as unknown as SessionLogSnapshot,
-	]);
+	const rendered = renderOne({
+		session: {
+			version: 4,
+			id: TARGET_ID,
+			createdAt: CREATED,
+			isSeeded: false,
+		},
+		inheritedEventCount: 0,
+		events,
+	} as unknown as SessionLogSnapshot);
 
 	assert.ok(
 		rendered.markdown.includes(
@@ -1697,7 +1878,7 @@ function legacyInstruction(sessionId: string, file: string): string {
 	return `The handoff brief for session ${sessionId} is at ${file}.`;
 }
 
-test("a chained handoff keeps goal, turns, commits and scratch files grouped by source session", () => {
+test("a chained handoff freezes earlier sessions and restarts turn numbering per session", () => {
 	const a = sessionLog("aaaaaaaa-0000", [
 		{
 			ask: "original goal",
@@ -1714,42 +1895,31 @@ test("a chained handoff keeps goal, turns, commits and scratch files grouped by 
 	assert.equal(parentSessionId(c), "bbbbbbbb-0000");
 	assert.equal(parentSessionId(a), undefined);
 
-	const scratch = new Map([
-		[
-			"aaaaaaaa-0000",
-			{ dir: "/repo/.agents/scratch/aaaaaaaa-0000", names: ["demo.html"] },
-		],
-		[
-			"bbbbbbbb-0000",
-			{
-				dir: "/repo/.agents/scratch/bbbbbbbb-0000",
-				names: ["demo.html", "sheet.png"],
-			},
-		],
-	]);
-	const rendered = renderHandoff([a, b, c], scratch);
-	assert.equal(rendered.turns, 2);
-	assert.match(
-		rendered.markdown,
-		/- chain: `aaaaaaaa-0000` → `bbbbbbbb-0000` → `cccccccc-0000`/,
-	);
+	const earlier = [
+		renderCompactSession(a, "/repo"),
+		renderCompactSession(b, "/repo"),
+	].join("\n\n");
+	const rendered = renderHandoff({
+		current: c,
+		currentCwd: "/repo",
+		earlier,
+		goal: sessionGoal(a),
+		sessionCount: 3,
+	});
+	assert.equal(rendered.turns, 0);
+	assert.match(rendered.markdown, /- sessions: 3$/m);
 	assert.match(rendered.markdown, /## Original goal\n\noriginal goal\n/);
 	assert.match(
 		rendered.markdown,
-		/### Session `aaaaaaaa-0000`\n\n#### T1 \[completed\] \(seq 0–4\)\n\n\*\*User \(seq 1\):\*\*\n\noriginal goal\n\n\*\*Assistant:\*\* \(no reply\)/,
+		/### Session `aaaaaaaa-0000`\n\nDirectory: `\/repo\/\.agents\/scratch\/aaaaaaaa-0000\/`\n\n#### T1 \[completed\] \(seq 0–4\)\n\n\*\*User \(seq 1\):\*\* original goal\n\n\*\*Assistant:\*\* \(no reply\)/,
 	);
 	assert.match(
 		rendered.markdown,
-		/### Session `bbbbbbbb-0000`\n\n#### T2 \[completed\] \(seq 4–7\)\n\n\*\*User \(seq 5\):\*\*\n\nsecond ask/,
+		/### Session `bbbbbbbb-0000`\n\nDirectory: `\/repo\/\.agents\/scratch\/bbbbbbbb-0000\/`\n\n#### T1 \[completed\] \(seq 4–7\)\n\n\*\*User \(seq 5\):\*\* second ask\n\n\*\*Assistant:\*\* \(no reply\)/,
 	);
 	assert.match(
 		rendered.markdown,
-		/## Commits\n\n### Session `aaaaaaaa-0000`\n\n- `abcdef1` Add thing \(seq 3, `\/repo`\)\n/,
-	);
-	assert.ok(
-		rendered.markdown.endsWith(
-			"## Scratch files\n\n### Session `aaaaaaaa-0000`\n\nDirectory: `/repo/.agents/scratch/aaaaaaaa-0000/`\n\n- `demo.html`\n\n### Session `bbbbbbbb-0000`\n\nDirectory: `/repo/.agents/scratch/bbbbbbbb-0000/`\n\n- `demo.html`\n- `sheet.png`\n",
-		),
+		/## Handed-off session\n\n### Session `cccccccc-0000`\n\nDirectory: `\/repo\/\.agents\/scratch\/cccccccc-0000\/`\n\nnone\n\n## Commits\n\nnone\n$/,
 	);
 	assert.doesNotMatch(rendered.markdown, /HANDOFF\.md/);
 });
@@ -1760,7 +1930,7 @@ test("legacy handoff logs still resolve the parent and skip the handoff turn", (
 		{ ask: "second ask" },
 	]);
 	assert.equal(parentSessionId(log), "aaaaaaaa-0000");
-	const rendered = renderHandoff([log]);
+	const rendered = renderOne(log);
 	assert.equal(rendered.turns, 1);
 	assert.match(
 		rendered.markdown,
@@ -1771,12 +1941,10 @@ test("legacy handoff logs still resolve the parent and skip the handoff turn", (
 
 test("a ten-link chain stays within the section bounds", () => {
 	const chain: SessionLogSnapshot[] = [];
-	const scratch = new Map<string, ScratchListing>();
 	let previous: string | undefined;
 	for (let link = 0; link < 10; link++) {
 		const id = `${String(link).padStart(8, "0")}-0000`;
 		const specs: TurnSpec[] = [];
-		const files: string[] = [];
 		if (previous !== undefined) specs.push(handoffSpec(previous));
 		for (let n = 0; n < 20; n++) {
 			specs.push({
@@ -1787,23 +1955,29 @@ test("a ten-link chain stays within the section bounds", () => {
 					subject: `commit ${link}.${n}`,
 				},
 			});
-			files.push(`f${link}-${n}.txt`);
 		}
 		chain.push(sessionLog(id, specs));
-		scratch.set(id, { dir: `/repo/.agents/scratch/${id}`, names: files });
 		previous = id;
 	}
 
-	const md = renderHandoff(chain, scratch).markdown;
+	const current = chain[chain.length - 1];
+	const earlier = chain
+		.slice(0, -1)
+		.map((link) => renderCompactSession(link, "/repo"))
+		.join("\n\n");
+	const md = renderHandoff({
+		current,
+		currentCwd: "/repo",
+		earlier,
+		goal: sessionGoal(chain[0]),
+		sessionCount: chain.length,
+	}).markdown;
 	assert.match(
 		md,
-		/### Session `00000000-0000`\n\n#### T1 \[completed\] \(seq 0–4\)\n\n\*\*User \(seq 1\):\*\* ask 0\.0\n\n#### T2 /,
+		/### Session `00000000-0000`\n\nDirectory: `\/repo\/\.agents\/scratch\/00000000-0000\/`\n\n#### T1 \[completed\] \(seq 0–4\)\n\n\*\*User \(seq 1\):\*\* ask 0\.0\n\n#### T2 /,
 	);
-	assert.match(md, /- … 150 older commits omitted/);
-	assert.match(md, /- … 100 files omitted/);
-	assert.match(md, /f9-19\.txt/);
-	assert.doesNotMatch(md, /scratch\/00000000-0000/);
 	assert.match(md, /ask 9\.19/);
+	assert.match(md, /Directory: `\/repo\/\.agents\/scratch\/00000009-0000\/`/);
 	assert.ok(md.length < 50_000, `brief is ${md.length} chars`);
 });
 
@@ -1828,15 +2002,20 @@ test("every user message of an old turn survives a long handoff chain", () => {
 			...Array.from({ length: 30 }, (_, n) => ({ ask: `${id} ${n}` })),
 		]);
 
-	const md = renderHandoff([
-		a,
-		later("bbbbbbbb-0000", "aaaaaaaa-0000"),
-		later("cccccccc-0000", "bbbbbbbb-0000"),
-	]).markdown;
+	const md = renderHandoff({
+		current: later("cccccccc-0000", "bbbbbbbb-0000"),
+		currentCwd: "/repo",
+		earlier: [
+			renderCompactSession(a, "/repo"),
+			renderCompactSession(later("bbbbbbbb-0000", "aaaaaaaa-0000"), "/repo"),
+		].join("\n\n"),
+		goal: sessionGoal(a),
+		sessionCount: 3,
+	}).markdown;
 
 	assert.ok(
 		md.includes(
-			`#### T1 [completed] (seq 0–4)\n\n**User (seq 1):** start\n\n**User (seq 2):** never touch the disk\n\n**User (seq 3):** ${"H".repeat(600)} … [100 chars omitted] … ${"E".repeat(200)}\n\n### Session \`bbbbbbbb-0000\``,
+			`#### T1 [completed] (seq 0–4)\n\n**User (seq 1):** start\n\n**User (seq 2):** never touch the disk\n\n**User (seq 3):** ${"H".repeat(600)} … [100 chars omitted] … ${"E".repeat(200)}\n\n**Assistant:** (no reply)\n\n### Session \`bbbbbbbb-0000\``,
 		),
 	);
 });
@@ -1846,11 +2025,11 @@ test("old turns without a user message are only counted", () => {
 	specs[0] = { ask: "" };
 	specs[1] = { ask: "" };
 
-	const md = renderHandoff([sessionLog("aaaaaaaa-0000", specs)]).markdown;
+	const md = renderOne(sessionLog("aaaaaaaa-0000", specs)).markdown;
 
 	assert.match(
 		md,
-		/### Session `aaaaaaaa-0000`\n\n… 2 earlier turns omitted \(seq 0–5\)\n\n#### T3 /,
+		/### Session `aaaaaaaa-0000`\n\nDirectory: `\/repo\/app\/\.agents\/scratch\/aaaaaaaa-0000\/`\n\n… 2 earlier turns omitted \(seq 0–5\)\n\n#### T3 /,
 	);
 });
 
@@ -1899,18 +2078,450 @@ test("a deleted parent ends the chain without an error", async (t) => {
 		[A]: sessionLog(A, [handoffSpec("deleted-0000"), { ask: "a" }]),
 	});
 	assert.equal(result.kind, "success");
-	assert.deepEqual(harness.read, [A]);
+	assert.deepEqual(harness.read, [A, "deleted-0000"]);
+	assert.deepEqual(harness.listed, []);
 });
 
-test("a failing read of a listed parent surfaces as an error", async (t) => {
+test("a freshly handed-off session with ancestor work can be handed off again", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+	const PARENT = "aaaaaaaa-0000";
+	const CURRENT = "bbbbbbbb-0000";
+	const parent = sessionLog(PARENT, [{ ask: "parent work" }]);
+	const current = sessionLog(CURRENT, [handoffSpec(PARENT)]);
+	const previous = renderHandoff({
+		current: parent,
+		currentCwd: cwd,
+		earlier: "",
+		goal: sessionGoal(parent),
+		sessionCount: 1,
+	}).markdown;
+	await writePreviousBrief(cwd, CURRENT, previous);
+
+	const harness = await setup(cwd, recordsOf(PARENT, CURRENT), {
+		logs: { [PARENT]: parent, [CURRENT]: current },
+	});
+	const result = await harness.definition.handler(
+		invocation(harness, "", CURRENT),
+	);
+
+	assert.equal(result.kind, "success");
+	assert.deepEqual(harness.read, [CURRENT, PARENT]);
+	const brief = await readFile(
+		path.join(cwd, ".agents", "scratch", LAUNCHED_ID, "HANDOFF.md"),
+		"utf8",
+	);
+	assert.match(brief, /^- sessions: 2$/m);
+	assert.ok(brief.includes(`### Session \`${PARENT}\``));
+});
+
+test("a chain with no work turns still refuses to hand off", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+	const PARENT = "aaaaaaaa-0000";
+	const CURRENT = "bbbbbbbb-0000";
+	const harness = await setup(cwd, recordsOf(PARENT, CURRENT), {
+		logs: {
+			[PARENT]: sessionLog(PARENT, []),
+			[CURRENT]: sessionLog(CURRENT, [handoffSpec(PARENT)]),
+		},
+	});
+
+	const result = await harness.definition.handler(
+		invocation(harness, "", CURRENT),
+	);
+
+	assert.equal(result.kind, "error");
+	assert.match(JSON.stringify(result), /no turns to hand off/);
+});
+
+test("a failing read of a parent surfaces as an error", async (t) => {
 	const A = "aaaaaaaa-0000";
 	const B = "bbbbbbbb-0000";
-	const { result } = await handoffOf(t, A, [A, B], {
+	const { harness, result } = await handoffOf(t, A, [A, B], {
 		[A]: sessionLog(A, [handoffSpec(B), { ask: "a" }]),
 		[B]: new Error("corrupt log"),
 	});
 	assert.equal(result.kind, "error");
 	assert.match(JSON.stringify(result), /Handoff failed: corrupt log/);
+	assert.deepEqual(harness.listed, []);
+});
+
+test("fast path reads only the parent and copies the previous brief", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+	const ROOT = "aaaaaaaa-0000";
+	const PARENT = "bbbbbbbb-0000";
+	const root = sessionLog(ROOT, [{ ask: "root goal" }]);
+	const parent = sessionLog(PARENT, [handoffSpec(ROOT), { ask: "parent ask" }]);
+	const current = sessionLog(CURRENT_ID, [
+		handoffSpec(PARENT),
+		{ ask: "current ask" },
+	]);
+	const previous = renderHandoff({
+		current: parent,
+		currentCwd: cwd,
+		earlier: renderCompactSession(root, cwd),
+		goal: sessionGoal(root),
+		sessionCount: 2,
+	}).markdown;
+	await writePreviousBrief(cwd, CURRENT_ID, previous);
+
+	const harness = await setup(cwd, recordsOf(ROOT, PARENT, CURRENT_ID), {
+		logs: { [ROOT]: root, [PARENT]: parent, [CURRENT_ID]: current },
+	});
+	const result = await harness.definition.handler(invocation(harness, ""));
+
+	assert.equal(result.kind, "success");
+	assert.deepEqual(harness.read, [CURRENT_ID, PARENT]);
+	assert.deepEqual(harness.listed, []);
+	const brief = await readFile(
+		path.join(cwd, ".agents", "scratch", LAUNCHED_ID, "HANDOFF.md"),
+		"utf8",
+	);
+	assert.match(brief, /^- sessions: 3$/m);
+	assert.match(brief, /## Original goal\n\nroot goal\n/);
+	assert.ok(
+		brief.includes(
+			`### Session \`${ROOT}\`\n\nDirectory: \`${path.join(cwd, ".agents", "scratch", ROOT)}/\``,
+		),
+	);
+	assert.ok(
+		brief.includes(
+			`### Session \`${PARENT}\`\n\nDirectory: \`${path.join(cwd, ".agents", "scratch", PARENT)}/\``,
+		),
+	);
+	assert.ok(brief.includes("**User (seq 1):** root goal"));
+	assert.ok(brief.includes("**User (seq 5):** parent ask"));
+	assert.ok(
+		brief.includes(`## Handed-off session\n\n### Session \`${CURRENT_ID}\``),
+	);
+	assert.ok(brief.includes("**User (seq 5):**\n\ncurrent ask"));
+});
+
+test("a missing previous brief falls back to reading the chain and produces the same brief", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+	const ROOT = "aaaaaaaa-0000";
+	const PARENT = "bbbbbbbb-0000";
+	const root = sessionLog(ROOT, [{ ask: "root goal" }]);
+	const parent = sessionLog(PARENT, [handoffSpec(ROOT), { ask: "parent ask" }]);
+	const current = sessionLog(CURRENT_ID, [
+		handoffSpec(PARENT),
+		{ ask: "current ask" },
+	]);
+	const logs = { [ROOT]: root, [PARENT]: parent, [CURRENT_ID]: current };
+	const previous = renderHandoff({
+		current: parent,
+		currentCwd: cwd,
+		earlier: renderCompactSession(root, cwd),
+		goal: sessionGoal(root),
+		sessionCount: 2,
+	}).markdown;
+	await writePreviousBrief(cwd, CURRENT_ID, previous);
+
+	const fastHarness = await setup(cwd, recordsOf(ROOT, PARENT, CURRENT_ID), {
+		logs,
+	});
+	await fastHarness.definition.handler(invocation(fastHarness, ""));
+	assert.deepEqual(fastHarness.read, [CURRENT_ID, PARENT]);
+	const fastBrief = await readFile(
+		path.join(cwd, ".agents", "scratch", LAUNCHED_ID, "HANDOFF.md"),
+		"utf8",
+	);
+
+	await rm(path.join(cwd, ".agents", "scratch", CURRENT_ID, "HANDOFF.md"));
+	const fallbackHarness = await setup(
+		cwd,
+		recordsOf(ROOT, PARENT, CURRENT_ID),
+		{ logs },
+	);
+	const fallbackResult = await fallbackHarness.definition.handler(
+		invocation(fallbackHarness, ""),
+	);
+	assert.equal(fallbackResult.kind, "success");
+	assert.deepEqual(fallbackHarness.read, [CURRENT_ID, PARENT, ROOT]);
+	assert.deepEqual(fallbackHarness.listed, []);
+	const fallbackBrief = await readFile(
+		path.join(cwd, ".agents", "scratch", LAUNCHED_ID, "HANDOFF.md"),
+		"utf8",
+	);
+	assert.equal(fallbackBrief, fastBrief);
+});
+
+test("an unreadable previous brief falls back to reading the chain", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+	const ROOT = "aaaaaaaa-0000";
+	const PARENT = "bbbbbbbb-0000";
+	const root = sessionLog(ROOT, [{ ask: "root goal" }]);
+	const parent = sessionLog(PARENT, [handoffSpec(ROOT), { ask: "parent ask" }]);
+	const current = sessionLog(CURRENT_ID, [
+		handoffSpec(PARENT),
+		{ ask: "current ask" },
+	]);
+	const unreadable = path.join(
+		cwd,
+		".agents",
+		"scratch",
+		CURRENT_ID,
+		"HANDOFF.md",
+	);
+	await mkdir(unreadable, { recursive: true });
+
+	const harness = await setup(cwd, recordsOf(ROOT, PARENT, CURRENT_ID), {
+		logs: { [ROOT]: root, [PARENT]: parent, [CURRENT_ID]: current },
+	});
+	const result = await harness.definition.handler(invocation(harness, ""));
+
+	assert.equal(result.kind, "success");
+	assert.deepEqual(harness.read, [CURRENT_ID, PARENT, ROOT]);
+	const brief = await readFile(
+		path.join(cwd, ".agents", "scratch", LAUNCHED_ID, "HANDOFF.md"),
+		"utf8",
+	);
+	assert.match(brief, /^- sessions: 3$/m);
+	assert.ok(brief.includes("root goal"));
+});
+
+test("the previous brief is found by creation cwd after the working directory changed", async (t) => {
+	const creationCwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	const movedCwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-moved-"));
+	t.after(async () => {
+		await rm(creationCwd, { recursive: true, force: true });
+		await rm(movedCwd, { recursive: true, force: true });
+	});
+	const ROOT = "aaaaaaaa-0000";
+	const PARENT = "bbbbbbbb-0000";
+	const root = sessionLog(ROOT, [{ ask: "root goal" }]);
+	const parent = sessionLog(PARENT, [handoffSpec(ROOT), { ask: "parent ask" }]);
+	const current = {
+		...sessionLog(CURRENT_ID, [handoffSpec(PARENT), { ask: "current ask" }]),
+		session: {
+			version: 4,
+			id: CURRENT_ID,
+			createdAt: CREATED,
+			cwd: creationCwd,
+			isSeeded: false,
+		},
+	} as unknown as SessionLogSnapshot;
+	const previous = renderHandoff({
+		current: parent,
+		currentCwd: creationCwd,
+		earlier: renderCompactSession(root, creationCwd),
+		goal: sessionGoal(root),
+		sessionCount: 2,
+	}).markdown;
+	await writePreviousBrief(creationCwd, CURRENT_ID, previous);
+
+	const harness = await setup(
+		creationCwd,
+		recordsOf(ROOT, PARENT, CURRENT_ID),
+		{
+			logs: { [ROOT]: root, [PARENT]: parent, [CURRENT_ID]: current },
+			cwdBySession: { [CURRENT_ID]: movedCwd, [LAUNCHED_ID]: movedCwd },
+		},
+	);
+	const result = await harness.definition.handler(invocation(harness, ""));
+
+	assert.equal(result.kind, "success");
+	assert.deepEqual(harness.read, [CURRENT_ID, PARENT]);
+	const brief = await readFile(
+		path.join(movedCwd, ".agents", "scratch", LAUNCHED_ID, "HANDOFF.md"),
+		"utf8",
+	);
+	assert.match(brief, /^- sessions: 3$/m);
+	assert.match(brief, /## Original goal\n\nroot goal\n/);
+	assert.ok(brief.includes(`### Session \`${ROOT}\``));
+});
+
+test("fast path skips a deleted parent and keeps its frozen ancestors", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+	const ROOT = "aaaaaaaa-0000";
+	const MISSING = "dddddddd-0000";
+	const root = sessionLog(ROOT, [{ ask: "root goal" }]);
+	const current = sessionLog(CURRENT_ID, [
+		handoffSpec(MISSING),
+		{ ask: "current ask" },
+	]);
+	const previous = `# Handoff — ${MISSING}
+
+- session: \`${MISSING}\`
+- sessions: 2
+- cwd: \`${cwd}\`
+- created: 2023-11-14T22:13:20.000Z
+- commits: 0
+
+## Original goal
+
+root goal
+
+## Earlier sessions
+
+${renderCompactSession(root, cwd)}
+
+## Handed-off session
+
+none
+`;
+	await writePreviousBrief(cwd, CURRENT_ID, previous);
+
+	const harness = await setup(cwd, recordsOf(ROOT, MISSING, CURRENT_ID), {
+		logs: { [ROOT]: root, [CURRENT_ID]: current },
+	});
+	const result = await harness.definition.handler(invocation(harness, ""));
+
+	assert.equal(result.kind, "success");
+	assert.deepEqual(harness.read, [CURRENT_ID, MISSING]);
+	assert.deepEqual(harness.listed, []);
+	const brief = await readFile(
+		path.join(cwd, ".agents", "scratch", LAUNCHED_ID, "HANDOFF.md"),
+		"utf8",
+	);
+	assert.match(brief, /^- sessions: 2$/m);
+	assert.ok(brief.includes(`### Session \`${ROOT}\``));
+	assert.doesNotMatch(brief, /dddddddd-0000/);
+});
+
+test("a handoff demotes its parent from detailed to a compact ancestor", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+	const A = "aaaaaaaa-0000";
+	const B = "bbbbbbbb-0000";
+	const a = sessionWithReplies(A, [
+		{ ask: "ask 1", reply: "reply 1" },
+		{ ask: "ask 2", reply: "reply 2" },
+		{ ask: "ask 3", reply: "reply 3" },
+		{ ask: "ask 4", reply: "reply 4" },
+		{ ask: "ask 5", reply: "reply 5" },
+		{ ask: "ask 6", reply: "reply 6" },
+		{ ask: "ask 7", reply: "z".repeat(300) },
+	]);
+	const b = sessionLog(B, [handoffSpec(A), { ask: "b ask" }]);
+	const previous = renderHandoff({
+		current: a,
+		currentCwd: cwd,
+		earlier: "",
+		goal: sessionGoal(a),
+		sessionCount: 1,
+	}).markdown;
+	assert.match(previous, /z{300}/);
+	await writePreviousBrief(cwd, B, previous);
+
+	const harness = await setup(cwd, recordsOf(A, B), {
+		logs: { [A]: a, [B]: b },
+	});
+	const result = await harness.definition.handler(invocation(harness, "", B));
+
+	assert.equal(result.kind, "success");
+	assert.deepEqual(harness.read, [B, A]);
+	assert.deepEqual(harness.listed, []);
+	const brief = await readFile(
+		path.join(cwd, ".agents", "scratch", LAUNCHED_ID, "HANDOFF.md"),
+		"utf8",
+	);
+	assert.match(brief, /^- sessions: 2$/m);
+	assert.match(brief, /## Original goal\n\nask 1\n/);
+	assert.match(
+		brief,
+		/#### T1 \[completed\] \(seq 0–3\)\n\n\*\*User \(seq 1\):\*\* ask 1\n\n#### T2/,
+	);
+	assert.doesNotMatch(brief, /reply 1|reply 2/);
+	assert.match(
+		brief,
+		new RegExp(
+			`\\*\\*Assistant \\(seq 26\\):\\*\\* ${"z".repeat(240)} … \\[60 chars omitted\\]`,
+		),
+	);
+	assert.doesNotMatch(brief, /z{300}/);
+	assert.ok(brief.includes("**User (seq 5):**\n\nb ask"));
+});
+
+test("commits list a handed-off session's inherited cards from its own log", () => {
+	const A = "aaaaaaaa-0000";
+	const B = "bbbbbbbb-0000";
+	const scope = {
+		kind: "commit",
+		repository: "/repo",
+		commit: {
+			sha: `abcdef1${"0".repeat(33)}`,
+			subject: "Add thing",
+			author: "A",
+			date: "2023-11-14T22:13:20.000Z",
+		},
+	};
+	const base = sessionLog(B, [handoffSpec(A), { ask: "b work" }]);
+	const replayed = {
+		type: "command/run",
+		seq: 50,
+		time: CREATED,
+		data: {
+			commandId: "git-review-g1",
+			name: "git-review",
+			args: JSON.stringify({
+				turn: 1,
+				callId: "g1",
+				scope,
+				origin: { session: A, turn: 3 },
+			}),
+			source: { kind: "user" },
+		},
+	} as unknown as SessionEvent;
+	const logB = {
+		...base,
+		events: [...base.events, replayed],
+	} as unknown as SessionLogSnapshot;
+	const md = renderOne(logB, "/repo").markdown;
+
+	assert.match(md, /^- commits: 1$/m);
+	assert.match(
+		md,
+		/## Commits\n\n### Session `bbbbbbbb-0000`\n\n- `abcdef1` Add thing \(seq 50, `\/repo`\)\n$/,
+	);
+});
+
+test("commits keep the newest fifty and count the rest", () => {
+	const events = Array.from({ length: 60 }, (_, index) => ({
+		type: "command/run",
+		seq: index,
+		time: CREATED,
+		data: {
+			commandId: `git-review-g${index}`,
+			name: "git-review",
+			args: JSON.stringify({
+				turn: index + 1,
+				callId: `g${index}`,
+				scope: {
+					kind: "commit",
+					repository: "/repo",
+					commit: {
+						sha: index.toString(16).padStart(40, "0"),
+						subject: `commit ${index}`,
+						author: "A",
+						date: "2023-11-14T22:13:20.000Z",
+					},
+				},
+			}),
+			source: { kind: "user" },
+		},
+	})) as unknown as SessionEvent[];
+	const log = {
+		session: {
+			version: 4,
+			id: "aaaaaaaa-0000",
+			createdAt: CREATED,
+			isSeeded: false,
+		},
+		inheritedEventCount: 0,
+		events,
+	} as unknown as SessionLogSnapshot;
+	const md = renderOne(log, "/repo").markdown;
+
+	assert.match(md, /^- commits: 60$/m);
+	assert.match(md, /- … 10 older commits omitted/);
+	assert.match(md, / commit 59 \(seq 59, `\/repo`\)/);
+	assert.doesNotMatch(md, / commit 9 \(seq 9, `\/repo`\)/);
 });
 
 test("the handoffParent projection names the parent from the first ask only", async () => {
@@ -1946,7 +2557,7 @@ test("an instruction pasted later in a session is an ordinary ask", () => {
 		{ ask: legacyInstruction("bbbbbbbb-0000", BRIEF) },
 	]);
 	assert.equal(parentSessionId(log), undefined);
-	const rendered = renderHandoff([log]);
+	const rendered = renderOne(log);
 	assert.equal(rendered.turns, 2);
 	assert.match(
 		rendered.markdown,
@@ -1954,15 +2565,17 @@ test("an instruction pasted later in a session is an ordinary ask", () => {
 	);
 });
 
-test("scratch directories and file names are kept whole", () => {
+test("scratch directory paths are kept whole", () => {
 	const longDir = `/repo/${"d".repeat(1000)}`;
-	const longName = `${"p".repeat(1000)}.ts`;
-	const md = renderHandoff(
-		[sessionLog("aaaaaaaa-0000", [{ ask: "go", path: "/repo/x.ts" }])],
-		new Map([["aaaaaaaa-0000", { dir: longDir, names: [longName] }]]),
-	).markdown;
-	assert.ok(md.includes(`Directory: \`${longDir}/\``));
-	assert.ok(md.includes(`- \`${longName}\``));
+	const log = sessionLog("aaaaaaaa-0000", [{ ask: "go", path: "/repo/x.ts" }]);
+	const withCwd = {
+		...log,
+		session: { ...log.session, cwd: longDir },
+	} as unknown as SessionLogSnapshot;
+	const md = renderOne(withCwd, longDir).markdown;
+	assert.ok(
+		md.includes(`Directory: \`${longDir}/.agents/scratch/aaaaaaaa-0000/\``),
+	);
 });
 
 test("older turns quote follow-up user messages", () => {
@@ -1975,7 +2588,7 @@ test("older turns quote follow-up user messages", () => {
 	log.events = log.events.map(
 		(event, seq) => ({ ...event, seq }) as unknown as SessionEvent,
 	);
-	const md = renderHandoff([log]).markdown;
+	const md = renderOne(log).markdown;
 	assert.match(
 		md,
 		/#### T1 \[completed\] \(seq 0–3\)\n\n\*\*User \(seq 1\):\*\* ask 1\n\n\*\*User \(seq 2\):\*\* ask 1\n\n\*\*Assistant:\*\* \(no reply\)/,
@@ -2134,7 +2747,7 @@ test("host plugin activates without webServer and injects config on webserver/in
 	await fiber.dispose();
 });
 
-test("handoff lists top-level regular scratch files and skips hidden files, subdirs, and HANDOFF.md", async (t) => {
+test("handoff links each session's scratch directory without listing its files", async (t) => {
 	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
 	t.after(() => rm(cwd, { recursive: true, force: true }));
 
@@ -2156,17 +2769,12 @@ test("handoff lists top-level regular scratch files and skips hidden files, subd
 		path.join(cwd, ".agents", "scratch", LAUNCHED_ID, "HANDOFF.md"),
 		"utf8",
 	);
-	assert.ok(
-		brief.endsWith(
-			`## Scratch files\n\n### Session \`${TARGET_ID}\`\n\nDirectory: \`${sourceScratch}/\`\n\n- \`demo.html\`\n- \`report.png\`\n`,
-		),
-	);
-	assert.doesNotMatch(brief, /\.hidden/);
-	assert.doesNotMatch(brief, /nested\.txt/);
-	assert.doesNotMatch(brief, /HANDOFF\.md/);
+	assert.ok(brief.includes(`Directory: \`${sourceScratch}/\``));
+	assert.doesNotMatch(brief, /demo\.html|report\.png|\.hidden|nested\.txt/);
+	assert.doesNotMatch(brief, /## Scratch files/);
 });
 
-test("handoff groups scratch files by ancestor session and skips missing scratch dirs", async (t) => {
+test("handoff shows each ancestor's scratch directory using its own cwd", async (t) => {
 	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
 	const ancestorCwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-anc-"));
 	t.after(async () => {
@@ -2193,6 +2801,7 @@ test("handoff groups scratch files by ancestor session and skips missing scratch
 	]);
 
 	const ancScratch = path.join(ancestorCwd, ".agents", "scratch", ANCESTOR);
+	const missingScratch = path.join(cwd, ".agents", "scratch", MISSING);
 	const curScratch = path.join(cwd, ".agents", "scratch", CURRENT_ID);
 	await mkdir(ancScratch, { recursive: true });
 	await mkdir(curScratch, { recursive: true });
@@ -2215,9 +2824,22 @@ test("handoff groups scratch files by ancestor session and skips missing scratch
 		"utf8",
 	);
 	assert.ok(
-		brief.endsWith(
-			`## Scratch files\n\n### Session \`${ANCESTOR}\`\n\nDirectory: \`${ancScratch}/\`\n\n- \`demo.html\`\n\n### Session \`${CURRENT_ID}\`\n\nDirectory: \`${curScratch}/\`\n\n- \`demo.html\`\n- \`notes.md\`\n`,
+		brief.includes(
+			`### Session \`${MISSING}\`\n\nDirectory: \`${missingScratch}/\``,
 		),
 	);
-	assert.doesNotMatch(brief, /scratch\/00000000-0000/);
+	assert.ok(
+		brief.includes(
+			`### Session \`${ANCESTOR}\`\n\nDirectory: \`${ancScratch}/\``,
+		),
+	);
+	assert.ok(
+		brief.includes(
+			`### Session \`${CURRENT_ID}\`\n\nDirectory: \`${curScratch}/\``,
+		),
+	);
+	assert.ok(brief.includes("**User (seq 1):** step 0"));
+	assert.doesNotMatch(brief, /demo\.html|notes\.md/);
+	assert.doesNotMatch(brief, /## Scratch files/);
+	assert.deepEqual(harness.listed, []);
 });

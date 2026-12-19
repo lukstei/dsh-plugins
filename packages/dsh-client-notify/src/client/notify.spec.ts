@@ -5,6 +5,7 @@ import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apply, getSessionAlert, hasRecentMessage, inject } from "./index.ts";
 import * as notifyModule from "./notify.ts";
+import type { SoundEvent } from "./sound.ts";
 import * as soundModule from "./sound.ts";
 
 describe("dsh-client-notify status debouncing", () => {
@@ -54,10 +55,12 @@ describe("dsh-client-notify status debouncing", () => {
 		ctx.provide("sessions", {
 			list: {
 				getSnapshot: () => ({
+					ids: [sid],
 					byId: {
-						[sid]: { updatedAt: Date.now() },
+						[sid]: { displayTitle: "Fix search", updatedAt: Date.now() },
 					},
 				}),
+				subscribe: () => () => {},
 			},
 			subagentAddress: () => undefined,
 		});
@@ -105,9 +108,10 @@ describe("dsh-client-notify status debouncing", () => {
 		await vi.advanceTimersByTimeAsync(2500);
 		expect(showSpy).toHaveBeenCalledTimes(1);
 		expect(showSpy).toHaveBeenCalledWith(
-			"DeepSeek Harness",
+			"Fix search",
 			"Agent stopped",
-			"stop",
+			"allDone",
+			{ tag: `stop:${sid}`, renotify: true },
 		);
 	});
 
@@ -136,10 +140,12 @@ describe("dsh-client-notify status debouncing", () => {
 		ctx.provide("sessions", {
 			list: {
 				getSnapshot: () => ({
+					ids: ["subagent-1" as SessionId],
 					byId: {
 						"subagent-1": { origin: "subagent" },
 					},
 				}),
+				subscribe: () => () => {},
 			},
 			subagentAddress: () => undefined,
 		});
@@ -196,8 +202,13 @@ describe("dsh-client-notify status debouncing", () => {
 		});
 
 		const sessionsSnapshot = {
+			ids: ["parent-1" as SessionId, "subagent-1" as SessionId],
 			byId: {
-				"parent-1": { running: false, updatedAt: Date.now() },
+				"parent-1": {
+					displayTitle: "Parent task",
+					running: false,
+					updatedAt: Date.now(),
+				},
 				"subagent-1": {
 					origin: "subagent",
 					parentId: "parent-1" as SessionId,
@@ -209,6 +220,7 @@ describe("dsh-client-notify status debouncing", () => {
 		ctx.provide("sessions", {
 			list: {
 				getSnapshot: () => sessionsSnapshot,
+				subscribe: () => () => {},
 			},
 			subagentAddress: () => undefined,
 		});
@@ -245,9 +257,10 @@ describe("dsh-client-notify status debouncing", () => {
 		await vi.advanceTimersByTimeAsync(1000);
 		expect(showSpy).toHaveBeenCalledTimes(1);
 		expect(showSpy).toHaveBeenCalledWith(
-			"DeepSeek Harness",
+			"Parent task",
 			"Agent stopped",
-			"stop",
+			"allDone",
+			{ tag: "stop:parent-1", renotify: true },
 		);
 	});
 
@@ -274,6 +287,11 @@ describe("dsh-client-notify status debouncing", () => {
 		});
 
 		const sessionsSnapshot = {
+			ids: [
+				"parent-1" as SessionId,
+				"subagent-1" as SessionId,
+				"subagent-2" as SessionId,
+			],
 			byId: {
 				"parent-1": { running: false },
 				"subagent-1": {
@@ -292,6 +310,7 @@ describe("dsh-client-notify status debouncing", () => {
 		ctx.provide("sessions", {
 			list: {
 				getSnapshot: () => sessionsSnapshot,
+				subscribe: () => () => {},
 			},
 			subagentAddress: () => undefined,
 		});
@@ -376,7 +395,7 @@ describe("showBrowserNotification", () => {
 		notifyModule.showBrowserNotification(
 			"DeepSeek Harness",
 			"Test message",
-			"stop",
+			"attention",
 		);
 
 		await Promise.resolve();
@@ -387,6 +406,102 @@ describe("showBrowserNotification", () => {
 			icon: "/favicon.svg",
 		});
 		expect(mockNotification).not.toHaveBeenCalled();
+	});
+
+	it("passes rich presentation fields to Service Worker showNotification", async () => {
+		const showNotificationMock = vi.fn().mockResolvedValue(undefined);
+		(globalThis as unknown as { document: unknown }).document = {
+			hasFocus: () => false,
+			hidden: true,
+		};
+		Object.defineProperty(globalThis, "navigator", {
+			value: {
+				serviceWorker: {
+					getRegistration: vi.fn().mockResolvedValue({
+						showNotification: showNotificationMock,
+					}),
+				},
+			},
+			configurable: true,
+			writable: true,
+		});
+		const mockNotification = vi.fn();
+		(mockNotification as unknown as { permission: string }).permission =
+			"granted";
+		(globalThis as unknown as { window: unknown }).window = {
+			Notification: mockNotification,
+			focus: vi.fn(),
+		};
+
+		notifyModule.showBrowserNotification(
+			"Fix search",
+			"Tool approval requested: bash",
+			"attention",
+			{
+				actions: [
+					{ action: "approve", title: "Allow" },
+					{ action: "reject", title: "Reject" },
+				],
+				data: { interactionKey: "approval:1", sessionId: "session-1" },
+				tag: "approval:session-1",
+				renotify: true,
+				requireInteraction: true,
+			},
+		);
+
+		await vi.waitFor(() => {
+			expect(showNotificationMock).toHaveBeenCalledWith("Fix search", {
+				body: "Tool approval requested: bash",
+				icon: "/favicon.svg",
+				actions: [
+					{ action: "approve", title: "Allow" },
+					{ action: "reject", title: "Reject" },
+				],
+				data: { interactionKey: "approval:1", sessionId: "session-1" },
+				tag: "approval:session-1",
+				renotify: true,
+				requireInteraction: true,
+			});
+		});
+		expect(mockNotification).not.toHaveBeenCalled();
+	});
+
+	it("keeps the Notification constructor fallback plain", () => {
+		(globalThis as unknown as { document: unknown }).document = {
+			hasFocus: () => false,
+			hidden: true,
+		};
+		Object.defineProperty(globalThis, "navigator", {
+			value: {},
+			configurable: true,
+			writable: true,
+		});
+		const mockNotification = vi.fn().mockReturnValue({
+			onclick: null,
+			close: vi.fn(),
+		});
+		(mockNotification as unknown as { permission: string }).permission =
+			"granted";
+		(globalThis as unknown as { window: unknown }).window = {
+			Notification: mockNotification,
+			focus: vi.fn(),
+		};
+
+		notifyModule.showBrowserNotification(
+			"Fix search",
+			"Tool approval requested: bash",
+			"attention",
+			{
+				actions: [{ action: "approve", title: "Allow" }],
+				data: { interactionKey: "approval:1", sessionId: "session-1" },
+				tag: "approval:session-1",
+			},
+		);
+
+		expect(mockNotification).toHaveBeenCalledWith("Fix search", {
+			body: "Tool approval requested: bash",
+			icon: "/favicon.svg",
+		});
 	});
 
 	it("falls back to Notification constructor when ServiceWorker is unavailable", async () => {
@@ -416,7 +531,7 @@ describe("showBrowserNotification", () => {
 		notifyModule.showBrowserNotification(
 			"DeepSeek Harness",
 			"Direct message",
-			"stop",
+			"attention",
 		);
 
 		expect(mockNotification).toHaveBeenCalledWith("DeepSeek Harness", {
@@ -452,7 +567,7 @@ describe("showBrowserNotification", () => {
 			notifyModule.showBrowserNotification(
 				"DeepSeek Harness",
 				"Error test",
-				"stop",
+				"attention",
 			);
 		}).not.toThrow();
 	});
@@ -491,7 +606,7 @@ describe("showBrowserNotification", () => {
 		notifyModule.showBrowserNotification(
 			"DeepSeek Harness",
 			"Ready message",
-			"stop",
+			"attention",
 		);
 
 		await vi.waitFor(() => {
@@ -533,7 +648,7 @@ describe("showBrowserNotification", () => {
 		notifyModule.showBrowserNotification(
 			"DeepSeek Harness",
 			"Mobile alert",
-			"stop",
+			"attention",
 		);
 
 		expect(mockNotification).toHaveBeenCalledWith("DeepSeek Harness", {
@@ -646,47 +761,26 @@ describe("showBrowserNotification sound routing", () => {
 		delete (globalThis as unknown as { document?: unknown }).document;
 	});
 
-	it("plays pop chime when sound is stop", () => {
-		const popSpy = vi
-			.spyOn(soundModule, "playPopChime")
-			.mockImplementation(() => {});
-		const alertSpy = vi
-			.spyOn(soundModule, "playAlertChime")
-			.mockImplementation(() => {});
+	it.each<SoundEvent>(["attention", "sessionDone", "allDone"])(
+		"plays the requested %s sound",
+		(sound) => {
+			const playSpy = vi
+				.spyOn(soundModule, "playSound")
+				.mockImplementation(() => {});
 
-		(globalThis as unknown as { document: unknown }).document = {
-			hasFocus: () => false,
-			hidden: true,
-		};
-		(globalThis as unknown as { window: unknown }).window = {
-			Notification: { permission: "denied" },
-		};
+			(globalThis as unknown as { document: unknown }).document = {
+				hasFocus: () => false,
+				hidden: true,
+			};
+			(globalThis as unknown as { window: unknown }).window = {
+				Notification: { permission: "denied" },
+			};
 
-		notifyModule.showBrowserNotification("Title", "Message", "stop");
-		expect(popSpy).toHaveBeenCalledTimes(1);
-		expect(alertSpy).not.toHaveBeenCalled();
-	});
-
-	it("plays alert chime when sound is alert", () => {
-		const popSpy = vi
-			.spyOn(soundModule, "playPopChime")
-			.mockImplementation(() => {});
-		const alertSpy = vi
-			.spyOn(soundModule, "playAlertChime")
-			.mockImplementation(() => {});
-
-		(globalThis as unknown as { document: unknown }).document = {
-			hasFocus: () => false,
-			hidden: true,
-		};
-		(globalThis as unknown as { window: unknown }).window = {
-			Notification: { permission: "denied" },
-		};
-
-		notifyModule.showBrowserNotification("Title", "Message", "alert");
-		expect(alertSpy).toHaveBeenCalledTimes(1);
-		expect(popSpy).not.toHaveBeenCalled();
-	});
+			notifyModule.showBrowserNotification("Title", "Message", sound);
+			expect(playSpy).toHaveBeenCalledTimes(1);
+			expect(playSpy).toHaveBeenCalledWith(sound);
+		},
+	);
 });
 
 describe("dsh-client-notify pending interaction alerts", () => {
@@ -717,11 +811,17 @@ describe("dsh-client-notify pending interaction alerts", () => {
 		ctx.provide("sessions", {
 			list: {
 				getSnapshot: () => ({
+					ids: ["session-1" as SessionId, "subagent-1" as SessionId],
 					byId: {
-						"session-1": { running: true },
-						"subagent-1": { origin: "subagent", parentId: "session-1" },
+						"session-1": { displayTitle: "Fix search", running: true },
+						"subagent-1": {
+							displayTitle: "Subagent task",
+							origin: "subagent",
+							parentId: "session-1",
+						},
 					},
 				}),
+				subscribe: () => () => {},
 			},
 			subagentAddress: (id: SessionId) =>
 				id === "subagent-1" ? ("subagent-addr" as never) : undefined,
@@ -756,9 +856,9 @@ describe("dsh-client-notify pending interaction alerts", () => {
 		for (const l of statusListeners) l();
 
 		expect(showSpy).toHaveBeenCalledWith(
-			"DeepSeek Harness",
+			"Fix search",
 			"Question: Which file?",
-			"alert",
+			"attention",
 		);
 	});
 
@@ -770,15 +870,54 @@ describe("dsh-client-notify pending interaction alerts", () => {
 				kind: "approval",
 				sessionId: "session-1" as SessionId,
 				toolName: "bash",
+				answer: vi.fn().mockResolvedValue(undefined),
+				answerable: true,
 			} as unknown as SessionPendingInteraction,
 		});
 
 		for (const l of statusListeners) l();
 
 		expect(showSpy).toHaveBeenCalledWith(
-			"DeepSeek Harness",
+			"Fix search",
 			"Tool approval requested: bash",
-			"alert",
+			"attention",
+			{
+				actions: [
+					{ action: "approve", title: "Allow" },
+					{ action: "reject", title: "Reject" },
+				],
+				data: { interactionKey: "app-1", sessionId: "session-1" },
+				tag: "approval:session-1",
+				renotify: true,
+				requireInteraction: true,
+			},
+		);
+	});
+
+	it("shows question-style approvals without action buttons", () => {
+		setupPlugin();
+		snapshotMap.set("session-1" as SessionId, {
+			pendingInteraction: {
+				key: "q-approval",
+				kind: "question",
+				sessionId: "session-1" as SessionId,
+				questions: [
+					{
+						id: "scope",
+						question: "Allow access?",
+						intent: { kind: "approval", approve: "Allow", reject: "Deny" },
+					},
+				],
+				answer: vi.fn().mockResolvedValue(undefined),
+			} as unknown as SessionPendingInteraction,
+		});
+
+		for (const l of statusListeners) l();
+
+		expect(showSpy).toHaveBeenCalledWith(
+			"Fix search",
+			"Tool approval requested: Allow access?",
+			"attention",
 		);
 	});
 
@@ -796,9 +935,9 @@ describe("dsh-client-notify pending interaction alerts", () => {
 		for (const l of statusListeners) l();
 
 		expect(showSpy).toHaveBeenCalledWith(
-			"DeepSeek Harness",
+			"Fix search",
 			"Tool approval requested: Read file .env?",
-			"alert",
+			"attention",
 		);
 	});
 
@@ -815,9 +954,9 @@ describe("dsh-client-notify pending interaction alerts", () => {
 		for (const l of statusListeners) l();
 
 		expect(showSpy).toHaveBeenCalledWith(
-			"DeepSeek Harness",
+			"Fix search",
 			"Tool approval requested: tool",
-			"alert",
+			"attention",
 		);
 	});
 
@@ -834,9 +973,9 @@ describe("dsh-client-notify pending interaction alerts", () => {
 		for (const l of statusListeners) l();
 
 		expect(showSpy).toHaveBeenCalledWith(
-			"DeepSeek Harness",
+			"Fix search",
 			"Action required: execution-error",
-			"alert",
+			"attention",
 		);
 	});
 
@@ -848,15 +987,27 @@ describe("dsh-client-notify pending interaction alerts", () => {
 				kind: "approval",
 				sessionId: "subagent-1" as SessionId,
 				toolName: "bash",
+				answer: vi.fn().mockResolvedValue(undefined),
+				answerable: true,
 			} as unknown as SessionPendingInteraction,
 		});
 
 		for (const l of statusListeners) l();
 
 		expect(showSpy).toHaveBeenCalledWith(
-			"DeepSeek Harness",
+			"Subagent task",
 			"Tool approval requested: bash",
-			"alert",
+			"attention",
+			{
+				actions: [
+					{ action: "approve", title: "Allow" },
+					{ action: "reject", title: "Reject" },
+				],
+				data: { interactionKey: "app-sub", sessionId: "subagent-1" },
+				tag: "approval:subagent-1",
+				renotify: true,
+				requireInteraction: true,
+			},
 		);
 	});
 
@@ -873,6 +1024,183 @@ describe("dsh-client-notify pending interaction alerts", () => {
 		for (const l of statusListeners) l();
 
 		expect(showSpy).not.toHaveBeenCalled();
+	});
+});
+
+describe("dsh-client-notify service worker approval actions", () => {
+	const originalNavigator = globalThis.navigator;
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		Object.defineProperty(globalThis, "navigator", {
+			value: originalNavigator,
+			configurable: true,
+			writable: true,
+		});
+	});
+
+	function setupPlugin(interaction: SessionPendingInteraction | undefined) {
+		const sid = "session-1" as SessionId;
+		const snapshotMap = new Map<
+			SessionId,
+			{ pendingInteraction?: SessionPendingInteraction }
+		>();
+		if (interaction !== undefined) {
+			snapshotMap.set(sid, { pendingInteraction: interaction });
+		}
+		let onMessage: ((event: MessageEvent) => void) | undefined;
+		const removeEventListener = vi.fn();
+		const serviceWorker = {
+			register: vi.fn(() => Promise.resolve()),
+			addEventListener: vi.fn(
+				(type: string, listener: (event: MessageEvent) => void) => {
+					if (type === "message") onMessage = listener;
+				},
+			),
+			removeEventListener,
+		};
+		Object.defineProperty(globalThis, "navigator", {
+			value: { serviceWorker },
+			configurable: true,
+			writable: true,
+		});
+
+		const ctx = new Context();
+		ctx.provide("remote", { $on: () => () => {} });
+		ctx.provide("sessions", {
+			list: {
+				getSnapshot: () => ({
+					ids: [sid],
+					byId: { [sid]: { displayTitle: "Fix search", running: false } },
+				}),
+				subscribe: () => () => {},
+			},
+			subagentAddress: () => undefined,
+		});
+		ctx.provide("uiSession", {
+			sessionStatus: {
+				getSnapshot: () => snapshotMap,
+				subscribe: () => () => {},
+			},
+		});
+		apply(ctx);
+		return { onMessage, serviceWorker };
+	}
+
+	it("answers the matching pending approval", () => {
+		const answer = vi.fn().mockResolvedValue(undefined);
+		const { onMessage } = setupPlugin({
+			key: "approval:1",
+			kind: "approval",
+			sessionId: "session-1" as SessionId,
+			toolName: "bash",
+			answer,
+			answerable: true,
+		} as unknown as SessionPendingInteraction);
+
+		onMessage?.({
+			data: {
+				type: "dsh-notify:action",
+				interactionKey: "approval:1",
+				sessionId: "session-1",
+				decision: "approve",
+			},
+		} as MessageEvent);
+
+		expect(answer).toHaveBeenCalledWith("allowed-once");
+	});
+
+	it("maps reject to the rejected outcome", () => {
+		const answer = vi.fn().mockResolvedValue(undefined);
+		const { onMessage } = setupPlugin({
+			key: "approval:1",
+			kind: "approval",
+			sessionId: "session-1" as SessionId,
+			answer,
+			answerable: true,
+		} as unknown as SessionPendingInteraction);
+
+		onMessage?.({
+			data: {
+				type: "dsh-notify:action",
+				interactionKey: "approval:1",
+				sessionId: "session-1",
+				decision: "reject",
+			},
+		} as MessageEvent);
+
+		expect(answer).toHaveBeenCalledWith("rejected");
+	});
+
+	it("ignores stale, mismatched and malformed messages", () => {
+		const answer = vi.fn().mockResolvedValue(undefined);
+		const { onMessage } = setupPlugin({
+			key: "approval:1",
+			kind: "approval",
+			sessionId: "session-1" as SessionId,
+			answer,
+			answerable: true,
+		} as unknown as SessionPendingInteraction);
+
+		onMessage?.({
+			data: {
+				type: "dsh-notify:action",
+				interactionKey: "approval:2",
+				sessionId: "session-1",
+				decision: "approve",
+			},
+		} as MessageEvent);
+		onMessage?.({
+			data: {
+				type: "dsh-notify:action",
+				interactionKey: "approval:1",
+				sessionId: "session-2",
+				decision: "approve",
+			},
+		} as MessageEvent);
+		onMessage?.({
+			data: { type: "dsh-notify:action", decision: "allow" },
+		} as MessageEvent);
+
+		expect(answer).not.toHaveBeenCalled();
+	});
+
+	it("ignores non-approval and already-settled interactions", () => {
+		const questionAnswer = vi.fn().mockResolvedValue(undefined);
+		const question = setupPlugin({
+			key: "question:1",
+			kind: "question",
+			sessionId: "session-1" as SessionId,
+			questions: [],
+			answer: questionAnswer,
+		} as unknown as SessionPendingInteraction);
+		question.onMessage?.({
+			data: {
+				type: "dsh-notify:action",
+				interactionKey: "question:1",
+				sessionId: "session-1",
+				decision: "approve",
+			},
+		} as MessageEvent);
+		expect(questionAnswer).not.toHaveBeenCalled();
+
+		const settledAnswer = vi.fn().mockResolvedValue(undefined);
+		const settled = setupPlugin({
+			key: "approval:1",
+			kind: "approval",
+			sessionId: "session-1" as SessionId,
+			answer: settledAnswer,
+			answerable: false,
+		} as unknown as SessionPendingInteraction);
+		settled.onMessage?.({
+			data: {
+				type: "dsh-notify:action",
+				interactionKey: "approval:1",
+				sessionId: "session-1",
+				decision: "approve",
+			},
+		} as MessageEvent);
+		expect(settledAnswer).not.toHaveBeenCalled();
 	});
 });
 
@@ -1066,6 +1394,7 @@ describe("background script notification suppression", () => {
 		ctx.provide("sessions", {
 			list: {
 				getSnapshot: () => ({
+					ids: ["sess-bg" as SessionId],
 					byId: {
 						"sess-bg": {
 							running: false,
@@ -1073,6 +1402,7 @@ describe("background script notification suppression", () => {
 						},
 					},
 				}),
+				subscribe: () => () => {},
 			},
 			subagentAddress: () => undefined,
 		});
@@ -1141,6 +1471,7 @@ describe("background script notification suppression", () => {
 		ctx.provide("sessions", {
 			list: {
 				getSnapshot: () => ({
+					ids: ["sess-bg" as SessionId],
 					byId: {
 						"sess-bg": {
 							running: false,
@@ -1148,6 +1479,7 @@ describe("background script notification suppression", () => {
 						},
 					},
 				}),
+				subscribe: () => () => {},
 			},
 			subagentAddress: () => undefined,
 		});
@@ -1175,7 +1507,8 @@ describe("background script notification suppression", () => {
 		expect(showSpy).toHaveBeenCalledWith(
 			"DeepSeek Harness",
 			"Agent stopped",
-			"stop",
+			"allDone",
+			{ tag: `stop:${sid}`, renotify: true },
 		);
 	});
 
@@ -1219,6 +1552,7 @@ describe("background script notification suppression", () => {
 		ctx.provide("sessions", {
 			list: {
 				getSnapshot: () => ({
+					ids: ["sess-long" as SessionId],
 					byId: {
 						"sess-long": {
 							running: false,
@@ -1226,6 +1560,7 @@ describe("background script notification suppression", () => {
 						},
 					},
 				}),
+				subscribe: () => () => {},
 			},
 			subagentAddress: () => undefined,
 		});
@@ -1251,6 +1586,187 @@ describe("background script notification suppression", () => {
 		await vi.advanceTimersByTimeAsync(3500);
 
 		expect(showSpy).not.toHaveBeenCalled();
+	});
+});
+
+describe("dsh-client-notify stop sound selection", () => {
+	const sid = "session-1" as SessionId;
+	const otherId = "session-2" as SessionId;
+	let showSpy: ReturnType<typeof vi.spyOn>;
+
+	type SessionStatusMap = Map<
+		SessionId,
+		{ running?: boolean; pendingInteraction?: SessionPendingInteraction }
+	>;
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		showSpy = vi
+			.spyOn(notifyModule, "showBrowserNotification")
+			.mockImplementation(() => {});
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.useRealTimers();
+	});
+
+	function setupPlugin(statuses: SessionStatusMap) {
+		const ctx = new Context();
+		let statusListener:
+			| ((sessionId: SessionId, running: boolean) => void)
+			| undefined;
+
+		ctx.provide("remote", {
+			$on: (
+				_event: string,
+				listener: (sessionId: SessionId, running: boolean) => void,
+			) => {
+				statusListener = listener;
+				return () => {
+					statusListener = undefined;
+				};
+			},
+			session: {
+				events: vi.fn().mockResolvedValue({
+					ok: true,
+					value: {
+						records: [
+							{ event: { type: "assistant/message", time: Date.now() } },
+						],
+					},
+				}),
+			},
+		});
+		ctx.provide("sessions", {
+			list: {
+				getSnapshot: () => ({
+					ids: ["session-1" as SessionId, "session-2" as SessionId],
+					byId: {
+						"session-1": { running: false, updatedAt: Date.now() },
+						"session-2": { running: false, updatedAt: Date.now() },
+					},
+				}),
+				subscribe: () => () => {},
+			},
+			subagentAddress: () => undefined,
+		});
+		ctx.provide("uiSession", {
+			sessionStatus: {
+				getSnapshot: () => statuses,
+				subscribe: () => () => {},
+			},
+		});
+
+		apply(ctx);
+
+		assert.ok(statusListener);
+		const dispatch = statusListener;
+		return (running: boolean) => {
+			dispatch(sid, running);
+		};
+	}
+
+	it("plays allDone when no other session is running", async () => {
+		const dispatch = setupPlugin(new Map([[sid, { running: false }]]));
+
+		dispatch(true);
+		dispatch(false);
+		await vi.advanceTimersByTimeAsync(3500);
+
+		expect(showSpy).toHaveBeenCalledWith(
+			"DeepSeek Harness",
+			"Agent stopped",
+			"allDone",
+			{ tag: "stop:session-1", renotify: true },
+		);
+	});
+
+	it("plays sessionDone when another session is running", async () => {
+		const dispatch = setupPlugin(
+			new Map([
+				[sid, { running: false }],
+				[otherId, { running: true }],
+			]),
+		);
+
+		dispatch(true);
+		dispatch(false);
+		await vi.advanceTimersByTimeAsync(3500);
+
+		expect(showSpy).toHaveBeenCalledWith(
+			"DeepSeek Harness",
+			"Agent stopped",
+			"sessionDone",
+			{ tag: "stop:session-1", renotify: true },
+		);
+	});
+
+	it("does not count a session waiting for input as running", async () => {
+		const dispatch = setupPlugin(
+			new Map([
+				[sid, { running: false }],
+				[
+					otherId,
+					{
+						running: false,
+						pendingInteraction: {
+							key: "q-1",
+							kind: "question",
+							sessionId: otherId,
+						} as SessionPendingInteraction,
+					},
+				],
+			]),
+		);
+
+		dispatch(true);
+		dispatch(false);
+		await vi.advanceTimersByTimeAsync(3500);
+
+		expect(showSpy).toHaveBeenCalledWith(
+			"DeepSeek Harness",
+			"Agent stopped",
+			"allDone",
+			{ tag: "stop:session-1", renotify: true },
+		);
+	});
+
+	it("ignores the reporting session's own running flag", async () => {
+		const dispatch = setupPlugin(new Map([[sid, { running: true }]]));
+
+		dispatch(true);
+		dispatch(false);
+		await vi.advanceTimersByTimeAsync(3500);
+
+		expect(showSpy).toHaveBeenCalledWith(
+			"DeepSeek Harness",
+			"Agent stopped",
+			"allDone",
+			{ tag: "stop:session-1", renotify: true },
+		);
+	});
+
+	it("checks other running sessions when the notification fires", async () => {
+		const statuses: SessionStatusMap = new Map([
+			[sid, { running: false }],
+			[otherId, { running: false }],
+		]);
+		const dispatch = setupPlugin(statuses);
+
+		dispatch(true);
+		dispatch(false);
+		await vi.advanceTimersByTimeAsync(1000);
+
+		statuses.set(otherId, { running: true });
+		await vi.advanceTimersByTimeAsync(2500);
+
+		expect(showSpy).toHaveBeenCalledWith(
+			"DeepSeek Harness",
+			"Agent stopped",
+			"sessionDone",
+			{ tag: "stop:session-1", renotify: true },
+		);
 	});
 });
 
@@ -1289,7 +1805,10 @@ describe("dsh-client-notify remote injection", () => {
 			},
 		});
 		ctx.provide("sessions", {
-			list: { getSnapshot: () => ({ byId: {} }) },
+			list: {
+				getSnapshot: () => ({ ids: [], byId: {} }),
+				subscribe: () => () => {},
+			},
 			subagentAddress: () => undefined,
 		});
 		const sessionStatus = {

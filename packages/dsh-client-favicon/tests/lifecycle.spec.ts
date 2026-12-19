@@ -91,6 +91,20 @@ test.each([true, false])(
 		expect(links[0].href).toBe(
 			renderFaviconBadgeUri({ review: 3, running: 2 }),
 		);
+		// Repeating the same reviewCount must not trigger a redundant href write.
+		let hrefWrites = 0;
+		const originalHref = links[0].href;
+		Object.defineProperty(links[0], "href", {
+			configurable: true,
+			get: () => originalHref,
+			set: () => {
+				hrefWrites++;
+			},
+		});
+		ctx.faviconBadge.setBadge({ reviewCount: 3 });
+		expect(hrefWrites).toBe(0);
+		delete (links[0] as { href?: string }).href;
+		links[0].href = originalHref;
 		for (const kind of ["permission", "question"]) {
 			statuses.set(child, {
 				running: false,

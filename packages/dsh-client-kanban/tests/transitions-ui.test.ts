@@ -20,7 +20,7 @@ import {
 import { KanbanSection } from "../src/client/KanbanSection.tsx";
 import { KanbanSearchViewStore } from "../src/client/search-state.ts";
 import { deriveKanbanBoard } from "../src/client/store.ts";
-import { useKanban } from "../src/client/use-kanban.ts";
+import { createKanbanBoardStore, useKanban } from "../src/client/use-kanban.ts";
 import type { KanbanLane } from "../src/types.ts";
 
 const ui = vi.hoisted(() => ({
@@ -49,10 +49,18 @@ vi.mock("react/jsx-dev-runtime", () => ({
 vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
 	Menu: "Menu",
 }));
-vi.mock("../src/client/use-kanban.ts", () => ({
-	useKanban: vi.fn(),
-	useStore: (store: KanbanPaneInjected["sessionsList"]) => store.getSnapshot(),
-}));
+vi.mock("../src/client/use-kanban.ts", () => {
+	const useKanban = vi.fn();
+	return {
+		useKanban,
+		createKanbanBoardStore: () => ({
+			getSnapshot: () => useKanban(),
+			subscribe: () => () => {},
+		}),
+		useStore: (store: KanbanPaneInjected["sessionsList"]) =>
+			store.getSnapshot(),
+	};
+});
 
 beforeEach(() => ui.jsx.mockClear());
 
@@ -119,16 +127,23 @@ test.each([
 			error: null,
 		};
 		const dispatched: string[] = [];
+		const sessionsList = { getSnapshot: () => list, subscribe: () => () => {} };
+		const workspacesList = {
+			getSnapshot: () => workspaces,
+			subscribe: () => () => {},
+		};
+		const sessionStatus = {
+			getSnapshot: () => new Map(),
+			subscribe: () => () => {},
+		};
 		const props: KanbanPaneInjected = {
-			sessionsList: { getSnapshot: () => list, subscribe: () => () => {} },
-			workspacesList: {
-				getSnapshot: () => workspaces,
-				subscribe: () => () => {},
-			},
-			sessionStatus: {
-				getSnapshot: () => new Map(),
-				subscribe: () => () => {},
-			},
+			sessionsList,
+			workspacesList,
+			boardStore: createKanbanBoardStore(
+				sessionsList,
+				workspacesList,
+				sessionStatus,
+			),
 			searchSessions: async () => ({
 				ok: true,
 				value: { items: [], hasMore: false },

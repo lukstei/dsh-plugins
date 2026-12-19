@@ -100,7 +100,7 @@ export async function apply(
 		apply: (state: KanbanState, event: SessionEvent) =>
 			foldKanbanEvent(state, event),
 		wire: { viewSchema: kanbanRecordSchema.nullable(), view: toKanbanRecord },
-		stateVersion: 13,
+		stateVersion: 14,
 	});
 
 	ctx.effect(() => {

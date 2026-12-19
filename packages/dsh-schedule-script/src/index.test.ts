@@ -9,6 +9,7 @@ import type { ProjectionHandle } from "@deepseek-ai/dsh-session-projection";
 import type { ShellExecSpec } from "@deepseek-ai/dsh-shell";
 import ToolsService, { type ToolRunContext } from "@deepseek-ai/dsh-tools";
 import { NativeToolRegistry, ToolStep } from "@deepseek-ai/dsh-tools/pipeline";
+import { assertLosslessJson } from "@lukstei/dsh-util/json";
 import { test } from "vitest";
 import { z } from "zod";
 import { bashShell, provideShell } from "../test/mocks/shell.ts";
@@ -16,13 +17,24 @@ import { formatDuration, shouldRenderPill } from "./client.tsx";
 import {
 	apply,
 	executeScript,
-	foldScheduleScriptEvent,
 	formatScriptPrompt,
 	initialScheduleScriptSummary,
+	foldScheduleScriptEvent as rawFoldScheduleScriptEvent,
 	type ScheduleCreateRequest,
 	type ScheduleEditRequest,
 	toScheduleScriptRecord,
 } from "./index.ts";
+
+const foldScheduleScriptEvent: typeof rawFoldScheduleScriptEvent = (
+	state,
+	event,
+) => {
+	assertLosslessJson(state);
+	const next = rawFoldScheduleScriptEvent(state, event);
+	assertLosslessJson(next);
+	return next;
+};
+
 import {
 	SCHEDULE_SCRIPT_EVENT_NAME,
 	type ScheduleScriptSummary,
@@ -2009,7 +2021,7 @@ test("foldScheduleScriptEvent handles action: skill and shouldRenderPill renders
 
 test("foldScheduleScriptEvent satisfies the plain-JSON contract across all actions", () => {
 	let state = initialScheduleScriptSummary();
-	assert.deepEqual(JSON.parse(JSON.stringify(state)), state);
+	assertLosslessJson(state);
 
 	// start must not produce own properties with undefined values (e.g. lastError: undefined)
 	state = foldScheduleScriptEvent(state, {

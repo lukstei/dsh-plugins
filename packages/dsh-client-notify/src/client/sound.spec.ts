@@ -23,8 +23,7 @@ type MockGain = {
 };
 
 describe("sound module", () => {
-	let playPopChime: SoundModule["playPopChime"];
-	let playAlertChime: SoundModule["playAlertChime"];
+	let playSound: SoundModule["playSound"];
 	let createdOscillators: MockOscillator[];
 	let createdGains: MockGain[];
 	let contexts: Array<{
@@ -89,7 +88,7 @@ describe("sound module", () => {
 		};
 
 		vi.resetModules();
-		({ playPopChime, playAlertChime } = await import("./sound.ts"));
+		({ playSound } = await import("./sound.ts"));
 	});
 
 	afterEach(() => {
@@ -97,8 +96,47 @@ describe("sound module", () => {
 		delete (globalThis as unknown as { window?: unknown }).window;
 	});
 
+	function expectNote(
+		index: number,
+		note: {
+			freq: number;
+			start: number;
+			duration: number;
+			volume: number;
+			type: OscillatorType;
+			attack?: number;
+		},
+	) {
+		const osc = createdOscillators[index];
+		const gain = createdGains[index];
+		const attack = note.attack ?? 0.015;
+		expect(osc.type).toBe(note.type);
+		expect(osc.frequency.setValueAtTime).toHaveBeenCalledWith(
+			note.freq * 0.99,
+			note.start,
+		);
+		expect(osc.frequency.exponentialRampToValueAtTime).toHaveBeenCalledWith(
+			note.freq,
+			note.start + 0.02,
+		);
+		expect(gain.gain.setValueAtTime).toHaveBeenCalledWith(0.0001, note.start);
+		expect(gain.gain.exponentialRampToValueAtTime).toHaveBeenNthCalledWith(
+			1,
+			note.volume,
+			note.start + attack,
+		);
+		expect(gain.gain.exponentialRampToValueAtTime).toHaveBeenNthCalledWith(
+			2,
+			0.0001,
+			note.start + note.duration,
+		);
+		expect(osc.connect).toHaveBeenCalledWith(gain);
+		expect(osc.start).toHaveBeenCalledWith(note.start);
+		expect(osc.stop).toHaveBeenCalledWith(note.start + note.duration);
+	}
+
 	it("resumes a suspended context before scheduling", () => {
-		playPopChime();
+		playSound("sessionDone");
 
 		expect(contexts).toHaveLength(1);
 		expect(contexts[0].stateAtCreation).toBe("suspended");
@@ -106,56 +144,110 @@ describe("sound module", () => {
 		expect(createdOscillators[0].start).toHaveBeenCalledWith(0);
 	});
 
-	it("reuses one context across chimes", () => {
-		playPopChime();
-		playAlertChime();
+	it("reuses one context across sounds", () => {
+		playSound("attention");
+		playSound("sessionDone");
+		playSound("allDone");
 
 		expect(contexts).toHaveLength(1);
 	});
 
-	it("playPopChime plays single downward tone", () => {
-		contextState = "running";
-
-		playPopChime();
-
-		expect(createdOscillators).toHaveLength(1);
-		expect(createdGains).toHaveLength(1);
-		expect(createdOscillators[0].frequency.setValueAtTime).toHaveBeenCalledWith(
-			791,
-			0,
-		);
-		expect(
-			createdOscillators[0].frequency.exponentialRampToValueAtTime,
-		).toHaveBeenCalledWith(791 * 0.22, 0.05);
-		expect(createdOscillators[0].start).toHaveBeenCalledWith(0);
-		expect(createdOscillators[0].stop).toHaveBeenCalledWith(0.12);
-	});
-
-	it("playAlertChime plays two-tone ascending sequence", () => {
-		playAlertChime();
+	it("plays the attention chime as two descending triangle notes", () => {
+		playSound("attention");
 
 		expect(createdOscillators).toHaveLength(2);
 		expect(createdGains).toHaveLength(2);
+		expectNote(0, {
+			freq: 880,
+			start: 0,
+			duration: 0.22,
+			volume: 0.042,
+			type: "triangle",
+		});
+		expectNote(1, {
+			freq: 523.25,
+			start: 0.11,
+			duration: 0.35,
+			volume: 0.036,
+			type: "triangle",
+		});
+	});
 
-		expect(createdOscillators[0].frequency.setValueAtTime).toHaveBeenCalledWith(
-			587.33,
-			0,
-		);
-		expect(createdOscillators[0].start).toHaveBeenCalledWith(0);
-		expect(createdOscillators[0].stop).toHaveBeenCalledWith(0.12);
+	it("plays the session-done chime as two soft-attack sine notes", () => {
+		playSound("sessionDone");
 
-		expect(createdOscillators[1].frequency.setValueAtTime).toHaveBeenCalledWith(
-			880,
-			0.12,
-		);
-		expect(createdOscillators[1].start).toHaveBeenCalledWith(0.12);
-		expect(createdOscillators[1].stop).toHaveBeenCalledWith(0.24);
+		expect(createdOscillators).toHaveLength(2);
+		expect(createdGains).toHaveLength(2);
+		expectNote(0, {
+			freq: 329.63,
+			start: 0,
+			duration: 0.32,
+			volume: 0.03,
+			type: "sine",
+			attack: 0.035,
+		});
+		expectNote(1, {
+			freq: 493.88,
+			start: 0.1,
+			duration: 0.45,
+			volume: 0.027,
+			type: "sine",
+			attack: 0.035,
+		});
+	});
+
+	it("plays the all-done chime as three rising sine notes", () => {
+		playSound("allDone");
+
+		expect(createdOscillators).toHaveLength(3);
+		expect(createdGains).toHaveLength(3);
+		expectNote(0, {
+			freq: 523.25,
+			start: 0,
+			duration: 0.35,
+			volume: 0.039,
+			type: "sine",
+		});
+		expectNote(1, {
+			freq: 659.25,
+			start: 0.09,
+			duration: 0.4,
+			volume: 0.042,
+			type: "sine",
+		});
+		expectNote(2, {
+			freq: 783.99,
+			start: 0.18,
+			duration: 0.65,
+			volume: 0.045,
+			type: "sine",
+		});
+	});
+
+	it("lets the caller override the master volume", () => {
+		playSound("allDone", 0.5);
+
+		expect(
+			createdGains[0].gain.exponentialRampToValueAtTime,
+		).toHaveBeenNthCalledWith(1, 0.065, 0.015);
 	});
 
 	it("handles missing AudioContext gracefully", () => {
 		(globalThis as unknown as { window: unknown }).window = {};
 
-		expect(() => playPopChime()).not.toThrow();
-		expect(() => playAlertChime()).not.toThrow();
+		expect(() => playSound("attention")).not.toThrow();
+		expect(() => playSound("allDone")).not.toThrow();
+	});
+
+	it("handles a throwing AudioContext constructor gracefully", () => {
+		(globalThis as unknown as { window: unknown }).window = {
+			AudioContext: class {
+				constructor() {
+					throw new Error("blocked");
+				}
+			},
+		};
+
+		expect(() => playSound("attention")).not.toThrow();
 	});
 });
