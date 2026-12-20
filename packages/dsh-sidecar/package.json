@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-sidecar",
-	"version": "0.3.0-rc.2.3",
+	"version": "0.3.0-rc.4.1",
 	"description": "A live status card per session, kept up to date by a cheap model",
 	"type": "module",
 	"main": "./dist/index.js",

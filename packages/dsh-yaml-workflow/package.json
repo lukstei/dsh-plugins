@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-yaml-workflow",
-	"version": "0.3.0-rc.2.3",
+	"version": "0.3.0-rc.4.1",
 	"description": "Execute sequential prompt workflows from YAML",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -76,6 +76,7 @@
 		"@deepseek-ai/dsh-session": "catalog:",
 		"@deepseek-ai/dsh-session-projection": "catalog:",
 		"@deepseek-ai/dsh-session-title": "catalog:",
+		"@deepseek-ai/dsh-skill": "catalog:",
 		"@deepseek-ai/dsh-subagent": "catalog:",
 		"@deepseek-ai/dsh-tools": "catalog:",
 		"@deepseek-ai/dsh-working-directory": "catalog:",

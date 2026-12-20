@@ -123,3 +123,14 @@
 @removal-trigger upstream dsh-acp-adapter hides persistent permission choices, routes these requests to the binary card, or otherwise supports suppressing `allow_always` (or this fork edit lands upstream)
 @proposed adapter option or API to withhold persistent permission choices, or binary-card routing for standard `allow_always` tool gates
 @site the local adapter fork's src/domain/policy/permissions.ts (branch fix/allow-always-binary-approval)
+
+@dsh-hack H-N-13-agy-hook-overwrite-propagation
+@kind capability-gap
+@env host
+@layer external-acp
+@detect manual
+@gap Antigravity's PreToolUse hook `overwrite` replaces `CommandLine` for execution only; the ACP `session/request_permission` payload still carries the pre-hook arguments (even with `decision: "ask"` or `"force_ask"`), and user/workspace hooks fail open, so the sandbox gate cannot safely drop the `sb` prefix requirement for AGY
+@breaks if silent rewriting is enabled without a separate fail-closed proof while `overwrite` is absent from `session/request_permission`, a hook error, timeout, or disabled config lets an unwrapped command run unsandboxed
+@removal-trigger upstream Antigravity propagates PreToolUse `overwrite` into ACP `session/request_permission` (or exposes a separate post-hook field / fail-closed user hook mode)
+@proposed post-hook arguments carried on ACP `session/request_permission` (mirroring Claude Code's `updatedInput` with `permissionDecision: "ask"`)
+@site packages/sandbox/src/hooks.ts, packages/dsh-sandbox-gate/src/acp.ts

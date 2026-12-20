@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.0-rc.4.1 - 2026-12-20
+
+- **General**
+  - Breaking: the plugins now target DSH `0.3.0-rc.4`. Upgrade DSH and the plugins together.
+  - The install guide now explains DSH version compatibility and how plugin versions follow DSH releases.
+
 ## v0.3.0-rc.2.3 - 2026-12-19
 
 - **@lukstei/dsh-client-kanban**

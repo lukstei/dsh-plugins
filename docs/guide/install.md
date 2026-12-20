@@ -17,7 +17,15 @@ dsh plugin --profile <web|desktop> add \
   @lukstei/dsh-session-handoff
 ```
 
-Then start DSH (for example `dsh web`), switch the sidebar to the Kanban list, and start a task. You need DSH and Node 24.22.3 or 26.13.1 or newer. Plugin versions follow `<dsh-version>.<n>`; upgrade DSH and the plugins together. Utilities and the [Sidecar card](/guide/dsh-sidecar) (`@lukstei/dsh-sidecar`) install the same way and work on their own.
+Then start DSH (for example `dsh web`), switch the sidebar to the Kanban list, and start a task. Utilities and the [Sidecar card](/guide/dsh-sidecar) (`@lukstei/dsh-sidecar`) install the same way and work on their own.
+
+## DSH version compatibility
+
+You need DSH and Node 24.22.3 or 26.13.1 or newer.
+
+Plugin versions follow `<dsh-version>.<n>`, where `<dsh-version>` is the DSH release they target and `<n>` counts plugin releases for that target (for example, `0.2.3-alpha.4.1` targets DSH `0.2.3-alpha.4`). You can update `<n>` on the same DSH version, and you should upgrade DSH and the plugins together when moving to a new DSH release.
+
+Mixing plugin and harness versions across DSH releases is not supported, though most plugins still work across nearby `0.2.x` builds. DSH changes plugin APIs between releases, so a newer plugin can fail on an older harness and an older plugin can break on a newer one. These packages declare `*` peer ranges and omit `engines.dsh`, so `dsh plugin add` does not block a mismatch at install time. Pin a matching release with `@lukstei/<package>@<dsh-version>.<n>` if you hit a conflict or your DSH install is behind `latest`.
 
 ## The workflow in five steps
 
