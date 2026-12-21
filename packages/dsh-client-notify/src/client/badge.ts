@@ -16,7 +16,19 @@ export function countInProgressSessions(
 	isSubagent: (sessionId: SessionId) => boolean = (sessionId) =>
 		isChildSession(list.byId[sessionId]),
 ): number {
-	const activeParents = activeSubagentParentIds(list.byId);
+	// edge case: a subagent waiting on the user still reports running=true,
+	// so exclude it from keeping an idle parent counted on the badge.
+	const unblockedStatuses = new Map<
+		SessionId,
+		{ readonly running?: boolean | undefined }
+	>();
+	for (const [id, status] of statuses) {
+		unblockedStatuses.set(
+			id,
+			status.pendingInteraction !== undefined ? { running: false } : status,
+		);
+	}
+	const activeParents = activeSubagentParentIds(list.byId, unblockedStatuses);
 	const activeCandidates = new Set<SessionId>();
 	let checkedInList: Set<SessionId> | undefined;
 	const consider = (id: SessionId) => {

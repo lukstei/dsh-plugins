@@ -80,7 +80,35 @@ test("counts running top-level sessions and skips waiting and child sessions", (
 		[statusOnly, status({ running: true })],
 	]);
 
-	expect(countInProgressSessions(list, statuses)).toBe(2);
+	expect(countInProgressSessions(list, statuses)).toBe(3);
+});
+
+test("does not count an idle parent while its unretained subagent is waiting on the user", () => {
+	const parent = sid("parent");
+	const child = sid("child");
+	const list = listState(
+		[parent],
+		[
+			session(parent),
+			session(child, { origin: "subagent", parentId: parent, running: false }),
+		],
+	);
+	const statuses = new Map<SessionId, SessionStatus>([
+		[parent, status()],
+		[
+			child,
+			status({
+				running: true,
+				pendingInteraction: {
+					key: "perm-1",
+					kind: "approval",
+					sessionId: child,
+				},
+			}),
+		],
+	]);
+
+	expect(countInProgressSessions(list, statuses)).toBe(0);
 });
 
 test("counts a parent once while its subagent is active and falls back to session state", () => {

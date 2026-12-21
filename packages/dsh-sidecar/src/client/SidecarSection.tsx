@@ -473,7 +473,9 @@ export function SidecarSection({
 				session: summary,
 				status,
 				marks: summary?.projectionValues?.kanban,
-				hasActiveSubagent: activeSubagentParentIds(state.byId).has(sessionId),
+				hasActiveSubagent: activeSubagentParentIds(state.byId, statuses).has(
+					sessionId,
+				),
 				subagentInteraction: subagentPendingInteraction(
 					state.byId,
 					statuses,

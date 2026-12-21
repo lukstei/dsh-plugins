@@ -8,6 +8,7 @@ import type { PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
 import { classifySessionLane } from "@lukstei/dsh-util/client/session-activity.ts";
+import { activeSubagentParentIds } from "@lukstei/dsh-util/hack/subagent-hierarchy";
 import { useMemo, useState } from "react";
 import type { KanbanLane, KanbanRecord } from "../types.ts";
 import { KanbanIcon } from "./KanbanIcon.tsx";
@@ -118,6 +119,7 @@ export function KanbanTransitionDropdown({
 	sessionId,
 	useSession,
 	useSessions,
+	useSessionStatus,
 	holdSession,
 	unholdSession,
 	markDone,
@@ -131,6 +133,10 @@ export function KanbanTransitionDropdown({
 		(s) => s.pendingSubmissions.length > 0,
 	);
 	const summary = useSessions((s) => s.byId[sessionId]);
+	const statuses = useSessionStatus((s) => s);
+	const hasActiveSubagent = useSessions((s) =>
+		activeSubagentParentIds(s.byId, statuses).has(sessionId),
+	);
 	const record = summary?.projectionValues?.kanban;
 
 	const fallbackRecord: KanbanRecord = {
@@ -142,6 +148,7 @@ export function KanbanTransitionDropdown({
 		{ running: isRunning, blank: isBlank },
 		record ?? fallbackRecord,
 		hasPendingInteraction,
+		hasActiveSubagent,
 	);
 	const laneLabel = formatLaneLabel(lane, record);
 

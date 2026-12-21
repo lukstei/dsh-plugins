@@ -84,4 +84,44 @@ describe("activeSubagentParentIds", () => {
 		const byId = Object.create({ inherited: SUBAGENT });
 		expect([...activeSubagentParentIds(byId)]).toEqual([]);
 	});
+
+	it("prefers live status running state over catalog row fallback", () => {
+		const byId: Record<string, SessionHierarchy> = {
+			catalogOnly: { origin: "subagent", parentId: id("root"), running: false },
+			stoppedLive: { origin: "subagent", parentId: id("other"), running: true },
+			fallbackOnly: {
+				origin: "subagent",
+				parentId: id("fallback-parent"),
+				running: true,
+			},
+		};
+		const statuses = new Map<SessionId, { running?: boolean | undefined }>([
+			[id("catalogOnly"), { running: true }],
+			[id("stoppedLive"), { running: false }],
+			[id("fallbackOnly"), { running: undefined }],
+		]);
+		expect([...activeSubagentParentIds(byId, statuses)]).toEqual([
+			id("root"),
+			id("fallback-parent"),
+		]);
+	});
+
+	it("includes ancestors of a running nested grandchild subagent", () => {
+		const byId: Record<string, SessionHierarchy> = {
+			root: ROOT,
+			child: { origin: "subagent", parentId: id("root"), running: false },
+			grandchild: {
+				origin: "subagent",
+				parentId: id("child"),
+				running: false,
+			},
+		};
+		const statuses = new Map<SessionId, { running?: boolean | undefined }>([
+			[id("grandchild"), { running: true }],
+		]);
+		expect([...activeSubagentParentIds(byId, statuses)]).toEqual([
+			id("child"),
+			id("root"),
+		]);
+	});
 });

@@ -491,7 +491,10 @@ export function deriveKanbanBoard(
 		return s !== undefined && (s.retainedBy.mainView ?? 0) > 0;
 	});
 
-	const activeSubagentParents = activeSubagentParentIds(sessionList.byId);
+	const activeSubagentParents = activeSubagentParentIds(
+		sessionList.byId,
+		ownStatus,
+	);
 
 	const isPendingInteraction = (id: SessionId): boolean => {
 		const status = sessionStatus.get(id);

@@ -170,6 +170,7 @@ function render(
 		presentation,
 		dismissOverlay,
 		shownSession = session(),
+		extraSessions = [],
 		statuses = new Map<SessionId, SessionStatus>(),
 	}: {
 		revealTurn?: SidecarSectionProps["revealTurn"];
@@ -179,6 +180,7 @@ function render(
 		presentation?: SidecarSectionProps["presentation"];
 		dismissOverlay?: SidecarSectionProps["dismissOverlay"];
 		shownSession?: SessionSummary;
+		extraSessions?: readonly SessionSummary[];
 		statuses?: ReadonlyMap<SessionId, SessionStatus>;
 	} = {},
 ): void {
@@ -200,7 +202,12 @@ function render(
 		) =>
 			select({
 				ids: [shownSession.id],
-				byId: { [shownSession.id]: shownSession },
+				byId: {
+					[shownSession.id]: shownSession,
+					...Object.fromEntries(
+						extraSessions.map((entry) => [entry.id, entry]),
+					),
+				},
 			}),
 		useSessionStatus: (select: (state: typeof statuses) => unknown) =>
 			select(statuses),
@@ -399,6 +406,43 @@ describe("SidecarSection", () => {
 		).toBe("Outcome, In Progress");
 		expect(outcome?.querySelector('[role="img"]')?.getAttribute("title")).toBe(
 			"Outcome, In Progress",
+		);
+	});
+
+	it("keeps the green active dot while an unretained subagent reports running via sessionStatus", () => {
+		const childId = "subagent-1" as SessionId;
+		render(
+			card({
+				current: { turn: 5, instruction: null, outcome: null },
+				awaitingOutcome: true,
+			}),
+			{
+				shownSession: session({ running: false }),
+				extraSessions: [
+					session({
+						id: childId,
+						origin: "subagent",
+						parentId: "session-1" as SessionId,
+						running: false,
+					}),
+				],
+				statuses: new Map([
+					[
+						childId,
+						{
+							running: true,
+							pendingInteraction: undefined,
+							completionUnread: false,
+							completionFailed: false,
+						},
+					],
+				]),
+			},
+		);
+
+		const outcome = rows().at(-1);
+		expect(outcome?.querySelector(".dsh-activity-dot")?.className).toBe(
+			"dsh-activity-dot is-active",
 		);
 	});
 

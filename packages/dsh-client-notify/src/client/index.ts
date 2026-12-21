@@ -136,7 +136,10 @@ export function apply(ctx: ClientContext): void {
 		parentOf: (sessionId) =>
 			sessions.list.getSnapshot().byId[sessionId]?.parentId,
 		hasActiveSubagents: (sessionId) =>
-			activeSubagentParentIds(sessions.list.getSnapshot().byId).has(sessionId),
+			activeSubagentParentIds(
+				sessions.list.getSnapshot().byId,
+				sessionStatus.getSnapshot(),
+			).has(sessionId),
 		shouldReport: (sessionId) => hasRecentMessage(ctx, sessionId),
 		report: (sessionId) =>
 			showBrowserNotification(

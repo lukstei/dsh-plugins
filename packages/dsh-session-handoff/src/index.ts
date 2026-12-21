@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent, ModelSelection } from "@deepseek-ai/dsh-agent";
+import type {} from "@deepseek-ai/dsh-agent-preset-registry";
 import type { SessionCreateValue } from "@deepseek-ai/dsh-api-session-controller";
 import type {
 	CommandId,
@@ -507,7 +508,9 @@ async function createBeside(
 	titleMaxBytes: number,
 ): Promise<SessionCreateValue> {
 	const selection = model === undefined ? source.model.current() : model;
-	const agentPreset = source.session.header.agentPreset;
+	const agentPreset =
+		ctx.sessionProjections.getProjections(source.session, ["agentPreset"])
+			.values.agentPreset ?? source.session.header.agentPreset;
 	// edge case: a session created by cwd alone is attached to no workspace, so it
 	// would stay out of the sidebar tree until the next Host start.
 	const workspace = workspaceOf(ctx, source.session.id);

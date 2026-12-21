@@ -264,6 +264,100 @@ describe("dsh-client-notify status debouncing", () => {
 		);
 	});
 
+	it("suppresses parent notification while an unretained subagent reports running via sessionStatus", async () => {
+		const showSpy = vi
+			.spyOn(notifyModule, "showBrowserNotification")
+			.mockImplementation(() => {});
+
+		const ctx = new Context();
+		let statusListener:
+			| ((sessionId: SessionId, running: boolean) => void)
+			| undefined;
+
+		ctx.provide("remote", {
+			$on: (
+				_event: string,
+				listener: (sessionId: SessionId, running: boolean) => void,
+			) => {
+				statusListener = listener;
+				return () => {
+					statusListener = undefined;
+				};
+			},
+			session: {
+				events: vi.fn().mockResolvedValue({
+					ok: true,
+					value: {
+						records: [
+							{ event: { type: "assistant/message", time: Date.now() } },
+						],
+					},
+				}),
+			},
+		});
+
+		const sessionsSnapshot = {
+			ids: ["parent-1" as SessionId],
+			byId: {
+				"parent-1": {
+					displayTitle: "Parent task",
+					running: false,
+					updatedAt: Date.now(),
+				},
+				// Catalog-only subagent row reports running: false when unretained.
+				"subagent-1": {
+					origin: "subagent",
+					parentId: "parent-1" as SessionId,
+					running: false,
+				},
+			},
+		};
+
+		const statuses = new Map<SessionId, { running: boolean }>([
+			["subagent-1" as SessionId, { running: true }],
+		]);
+
+		ctx.provide("sessions", {
+			list: {
+				getSnapshot: () => sessionsSnapshot,
+				subscribe: () => () => {},
+			},
+			subagentAddress: () => undefined,
+		});
+
+		ctx.provide("uiSession", {
+			sessionStatus: {
+				getSnapshot: () => statuses,
+				subscribe: () => () => {},
+			},
+		});
+
+		apply(ctx);
+
+		assert.ok(statusListener);
+		const dispatchStatus = statusListener;
+
+		// Parent finishes while subagent is still running only in sessionStatus.
+		dispatchStatus("parent-1" as SessionId, true);
+		dispatchStatus("parent-1" as SessionId, false);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(showSpy).not.toHaveBeenCalled();
+
+		// Subagent finishes in live sessionStatus.
+		statuses.set("subagent-1" as SessionId, { running: false });
+		dispatchStatus("subagent-1" as SessionId, true);
+		dispatchStatus("subagent-1" as SessionId, false);
+
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(showSpy).toHaveBeenCalledTimes(1);
+		expect(showSpy).toHaveBeenCalledWith(
+			"Parent task",
+			"Agent stopped",
+			"allDone",
+			{ tag: "stop:parent-1", renotify: true },
+		);
+	});
+
 	it("cancels parent debounce if a subsequent subagent starts running", async () => {
 		const showSpy = vi
 			.spyOn(notifyModule, "showBrowserNotification")

@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-session-handoff",
-	"version": "0.3.0-rc.4.1",
+	"version": "0.3.0-rc.4.2",
 	"description": "Session handoff brief command for DSH",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -60,6 +60,7 @@
 	"peerDependencies": {
 		"@deepseek-ai/cordis": "*",
 		"@deepseek-ai/dsh-agent": "*",
+		"@deepseek-ai/dsh-agent-preset-registry": "*",
 		"@deepseek-ai/dsh-api-session-controller": "*",
 		"@deepseek-ai/dsh-client-ui-chat": "*",
 		"@deepseek-ai/dsh-client-ui-commands": "*",
@@ -87,6 +88,7 @@
 	"devDependencies": {
 		"@deepseek-ai/cordis": "catalog:",
 		"@deepseek-ai/dsh-agent": "catalog:",
+		"@deepseek-ai/dsh-agent-preset-registry": "catalog:",
 		"@deepseek-ai/dsh-api-session-controller": "catalog:",
 		"@deepseek-ai/dsh-client-ui-chat": "catalog:",
 		"@deepseek-ai/dsh-client-ui-commands": "catalog:",
@@ -110,7 +112,7 @@
 		"@lukstei/dsh-client-session-tabs": "workspace:*",
 		"@types/node": "catalog:",
 		"@types/react": "catalog:",
-		"@zaimokuza/dsh-acp-adapter": "0.3.0-rc.4.3",
+		"@zaimokuza/dsh-acp-adapter": "0.3.0-rc.4.5",
 		"react": "catalog:",
 		"tsdown": "catalog:",
 		"typescript": "catalog:",

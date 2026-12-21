@@ -579,6 +579,102 @@ describe("deriveKanbanBoard", () => {
 		expect(board.getLane("parent-1" as SessionId)).toBe("active");
 	});
 
+	it("keeps parent in active lane when an unretained subagent reports running via sessionStatus", () => {
+		const parent: SessionSummary = {
+			...mockSession("parent-1", false, false),
+			projectionValues: {
+				kanban: {
+					links: [],
+					sessionId: "parent-1" as SessionId,
+					createdAt: now,
+				},
+			},
+		};
+		// Catalog-only subagent rows report running: false when unretained on the client.
+		const subagent: SessionSummary = {
+			...mockSession("subagent-1", false, false),
+			parentId: "parent-1" as SessionId,
+			origin: "subagent",
+		};
+		const statuses = new Map<SessionId, SessionStatus>([
+			[
+				"subagent-1" as SessionId,
+				{
+					running: true,
+					pendingInteraction: undefined,
+					completionUnread: false,
+					completionFailed: false,
+				},
+			],
+		]);
+		const board = deriveKanbanBoard(
+			{
+				ids: ["parent-1" as SessionId],
+				byId: {
+					"parent-1": parent,
+					"subagent-1": subagent,
+				} as Record<SessionId, SessionSummary>,
+			},
+			[],
+			statuses,
+			now,
+		);
+		expect(board.getLane("parent-1" as SessionId)).toBe("active");
+		expect(board.liveSessionIds.has("parent-1" as SessionId)).toBe(true);
+		expect(board.totalCounts.running).toBe(1);
+		expect(board.totalCounts.inReview).toBe(0);
+	});
+
+	it("keeps root session in active lane when a nested grandchild subagent is running", () => {
+		const root: SessionSummary = {
+			...mockSession("root-1", false, false),
+			projectionValues: {
+				kanban: {
+					links: [],
+					sessionId: "root-1" as SessionId,
+					createdAt: now,
+				},
+			},
+		};
+		const child: SessionSummary = {
+			...mockSession("child-1", false, false),
+			parentId: "root-1" as SessionId,
+			origin: "subagent",
+		};
+		const grandchild: SessionSummary = {
+			...mockSession("grandchild-1", false, false),
+			parentId: "child-1" as SessionId,
+			origin: "subagent",
+		};
+		const statuses = new Map<SessionId, SessionStatus>([
+			[
+				"grandchild-1" as SessionId,
+				{
+					running: true,
+					pendingInteraction: undefined,
+					completionUnread: false,
+					completionFailed: false,
+				},
+			],
+		]);
+		const board = deriveKanbanBoard(
+			{
+				ids: ["root-1" as SessionId],
+				byId: {
+					"root-1": root,
+					"child-1": child,
+					"grandchild-1": grandchild,
+				} as Record<SessionId, SessionSummary>,
+			},
+			[],
+			statuses,
+			now,
+		);
+		expect(board.getLane("root-1" as SessionId)).toBe("active");
+		expect(board.totalCounts.running).toBe(1);
+		expect(board.totalCounts.inReview).toBe(0);
+	});
+
 	it("sorts cards in lanes descending by last activity (updatedAt)", () => {
 		const sOld = {
 			...mockSession("s-old", false, true),

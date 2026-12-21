@@ -239,6 +239,7 @@ async function setup(
 	options: {
 		readonly resolveError?: string;
 		readonly unassigned?: boolean;
+		readonly projectedAgentPreset?: string | null;
 		readonly sourceTitle?: string;
 		readonly logs?: Readonly<Record<string, SessionLogSnapshot | Error>>;
 		readonly cwdBySession?: Readonly<Record<string, string>>;
@@ -326,6 +327,12 @@ async function setup(
 			projections.push(definition);
 			return { dispose: async () => {} };
 		},
+		getProjections: (_session: unknown, keys: readonly string[]) => ({
+			asOfSeq: 0,
+			values: keys.includes("agentPreset")
+				? { agentPreset: options.projectedAgentPreset ?? null }
+				: {},
+		}),
 	});
 	ctx.provide("sessionQuery", {
 		listSessions: async () => {
@@ -1623,6 +1630,58 @@ test("handoff launch falls back to cwd when the session has no workspace", async
 	assert.deepEqual(harness.created, [{ cwd, agentPreset: "code" }]);
 });
 
+test("handoff launch inherits the projected agentPreset over header.agentPreset for workspace and cwd sessions", async (t) => {
+	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+
+	const base = sessionWithReplies(CURRENT_ID, [{ ask: "hi", reply: "hello" }]);
+	const log: SessionLogSnapshot = {
+		...base,
+		session: {
+			...base.session,
+			cwd,
+			agentPreset: "code",
+		} as unknown as SessionLogSnapshot["session"],
+		events: [
+			{
+				type: "agent-preset/selected",
+				seq: 0,
+				time: 1,
+				data: { agentPreset: "preset-other" },
+			} as unknown as SessionEvent,
+			{
+				type: "agent-preset/selected",
+				seq: 1,
+				time: 2,
+				data: { agentPreset: "preset-local" },
+			} as unknown as SessionEvent,
+			...base.events.map((event, index) => ({
+				...event,
+				seq: index + 2,
+			})),
+		] as SessionEvent[],
+	};
+
+	for (const unassigned of [false, true]) {
+		const harness = await setup(cwd, records, {
+			unassigned,
+			projectedAgentPreset: "preset-local",
+			logs: { [CURRENT_ID]: log },
+		});
+		const result = await harness.definition.handler(invocation(harness, ""));
+
+		assert.deepEqual(result, {
+			kind: "success",
+			text: `Handoff launched: ${LAUNCHED_ID}`,
+		});
+		assert.deepEqual(harness.created, [
+			unassigned
+				? { cwd, agentPreset: "preset-local" }
+				: { workspaceId: WORKSPACE_ID, agentPreset: "preset-local" },
+		]);
+	}
+});
+
 test("handoff launch fails loud when the created agent cannot be resolved", async (t) => {
 	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
 	t.after(() => rm(cwd, { recursive: true, force: true }));
@@ -2706,6 +2765,7 @@ test("host plugin activates without webServer and injects config on webserver/in
 	ctx.provide("workingDirectory", { get: () => "/repo" });
 	ctx.provide("sessionProjections", {
 		register: async () => ({ dispose: async () => {} }),
+		getProjections: () => ({ asOfSeq: 0, values: {} }),
 	});
 	ctx.provide("sessionController", {
 		create: async () => ({ sessionId: LAUNCHED_ID, agentPreset: "code" }),

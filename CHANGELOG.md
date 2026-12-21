@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.3.0-rc.4.2 - 2026-12-21
+
+- **@lukstei/dsh-client-kanban**
+  - A session whose subagent is running now stays in the Active lane and hides its transition menu, including nested subagents and subagents that are not currently open.
+- **@lukstei/dsh-client-notify**
+  - The app badge no longer counts an idle parent session while its subagent is waiting on you for an approval or an answer.
+  - Notifications and active-subagent detection now follow live subagent status, so a subagent that is not currently open still keeps its parent marked as busy and suppresses a premature finished notification.
+- **@lukstei/dsh-session-handoff**
+  - A handoff now starts the new session with the agent preset currently selected in the source session instead of the preset it originally started with.
+- **@lukstei/dsh-sidecar**
+  - The session's active dot stays green while a subagent is running, including nested subagents and subagents that are not currently open.
+- **@lukstei/dsh-util**
+  - `activeSubagentParentIds` accepts optional live session status, which takes precedence over the session row's running flag, and now includes ancestors of a running nested subagent.
+
 ## v0.3.0-rc.4.1 - 2026-12-20
 
 - **General**

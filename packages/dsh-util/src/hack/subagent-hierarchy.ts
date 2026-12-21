@@ -63,22 +63,29 @@ export function subagentChain(
 }
 
 /**
- * The parents that have a running direct subagent. A child whose row is not listed yet
- * cannot be counted, so its parent may look idle for one update.
+ * The ancestors that have a running subagent below them. When `statuses` is provided,
+ * an entry's `running` flag takes precedence over the list row's `running` fallback
+ * (upstream hardcodes unretained subagent catalog rows to `running: false`).
+ * A child whose row is not listed yet cannot be counted, so its parent may look idle
+ * for one update.
  */
 export function activeSubagentParentIds(
 	byId: Readonly<Record<string, SessionHierarchy | undefined>>,
+	statuses?: ReadonlyMap<SessionId, { readonly running?: boolean | undefined }>,
 ): Set<SessionId> {
 	const parents = new Set<SessionId>();
 	for (const id in byId) {
 		if (!Object.hasOwn(byId, id)) continue;
 		const summary = byId[id];
-		if (
-			isSubagent(summary) &&
-			summary?.parentId !== undefined &&
-			summary.running === true
-		) {
-			parents.add(summary.parentId);
+		if (!isSubagent(summary) || summary?.parentId === undefined) continue;
+		const statusRunning = statuses?.get(id as SessionId)?.running;
+		const isRunning =
+			statusRunning !== undefined ? statusRunning : summary.running === true;
+		if (!isRunning) continue;
+		// Add parentId directly even when the parent row is not listed in byId.
+		parents.add(summary.parentId);
+		for (const ancestorId of subagentChain(byId, id as SessionId).slice(1)) {
+			parents.add(ancestorId);
 		}
 	}
 	return parents;

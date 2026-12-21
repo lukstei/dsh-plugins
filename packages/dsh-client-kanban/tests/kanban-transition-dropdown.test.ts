@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/client";
 import { type Button, Menu } from "@deepseek-ai/dsh-client-ui-primitives";
+import type { SessionStatus } from "@deepseek-ai/dsh-client-ui-session-status/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
 import type { ComponentProps, MouseEvent } from "react";
@@ -22,6 +23,7 @@ const ui = vi.hoisted(() => ({
 		pendingSubmissions: [] as unknown[],
 	},
 	byId: {} as Record<string, SessionSummary>,
+	statuses: new Map<SessionId, SessionStatus>(),
 }));
 
 vi.mock("react", () => ({
@@ -63,6 +65,7 @@ describe("KanbanTransitionDropdown", () => {
 		ui.session.blank = false;
 		ui.session.pendingSubmissions = [];
 		ui.byId = {};
+		ui.statuses = new Map();
 	});
 
 	const renderDropdown = () => {
@@ -72,6 +75,8 @@ describe("KanbanTransitionDropdown", () => {
 				selector(ui.session)) as never,
 			useSessions: ((selector: (s: { byId: typeof ui.byId }) => unknown) =>
 				selector({ byId: ui.byId })) as never,
+			useSessionStatus: ((selector: (s: typeof ui.statuses) => unknown) =>
+				selector(ui.statuses)) as never,
 			holdSession,
 			unholdSession,
 			markDone,
@@ -266,5 +271,38 @@ describe("KanbanTransitionDropdown", () => {
 		expect(KANBAN_CSS).toMatch(
 			/\.dsh-activity-dot\.is-done\s*\{[^}]*background:\s*var\(--dsw-alias-label-tertiary,\s*#94a3b8\);/,
 		);
+	});
+
+	it("hides transition menu while an unretained subagent reports running via sessionStatus", () => {
+		const childId = "sub-1" as SessionId;
+		ui.byId[sessionId] = {
+			id: sessionId,
+			displayTitle: "Delegating Task",
+			running: false,
+			blank: false,
+			updatedAt: 1000,
+			retainedBy: {},
+			projectionValues: {
+				kanban: { sessionId, createdAt: 1000, links: [] },
+			},
+		};
+		ui.byId[childId] = {
+			id: childId,
+			displayTitle: "Subagent",
+			running: false,
+			blank: false,
+			updatedAt: 1000,
+			retainedBy: {},
+			origin: "subagent",
+			parentId: sessionId,
+		};
+		ui.statuses.set(childId, {
+			running: true,
+			pendingInteraction: undefined,
+			completionUnread: false,
+			completionFailed: false,
+		});
+
+		expect(renderDropdown()).toBeNull();
 	});
 });
