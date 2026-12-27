@@ -11,36 +11,31 @@ description: Open phrase references across a session and its handoff parents.
 
 ## What it does
 
-Turns `dsh://ref` Markdown links into in-app search jumps. Clicking a link searches for its phrase in the current session first and then in its handoff parent chain, jumping to the earliest match first (or the exact target when `session`/`seq` is specified). The matching passage scrolls into view with a rounded highlight; when the match lives in a parent session, it opens in a floating window over the current one. A compact icon toolbar anchors near the match (staying inside the transcript bounds) with the chronological position (`1 / N`, or `1 / N+` when more matches exist), **Previous** / **Next** chevrons, a **Back** button to return to the link you clicked, and **Dismiss**.
-
-```md
-See [the pool teardown notes](dsh://ref).
-
-See [teardown details](dsh://ref?q=pool+teardown&role=assistant).
-```
-
-A link may also include an exact hint, `dsh://ref?session=<id>&seq=<n>&q=<optional>`, which is checked first and falls back to phrase search when it cannot be shown.
+Click a `dsh://ref` Markdown link to jump to a passage and highlight it in the transcript. You can step through the matches or use **Back to original link** to return to where you were reading. With the [session workspace](/guide/dsh-client-session-tabs), you can also open a match from a handoff parent in a window.
 
 ## How to use
 
 1. Install `@lukstei/dsh-session-ref` and restart DSH.
-2. Open a session that contains a `dsh://ref` link (in a prompt or a reply).
-3. Click the link; use the floating bar to move between matches, or press `Esc` to dismiss it and clear the highlight.
+2. Ask the agent to cite an earlier message, or write a reference in a prompt. Copy a phrase from the message you want to find.
+3. Click the rendered link. Use **Previous match** and **Next match** in the floating bar to move between results.
 
-A link without `?q=` uses its label text as the phrase. A missing parent, an unauthorized session, a cycle, or the parent limit can stop the handoff-chain search; the bar mentions truncated lineage when no match was found.
+| To link by | Markdown |
+| --- | --- |
+| The exact words in the link label | `[keep the cache bounded](dsh://ref)` |
+| An exact phrase with a different label | `[cache decision](dsh://ref?q=keep+the+cache+bounded&role=assistant)` |
+| A known message sequence number | `[cache decision](dsh://ref?session=89abcdef&seq=42&q=keep+the+cache+bounded)` |
+
+Use `role=user` to search your prompts or `role=assistant` to search the agent's replies. For a sequence link, use the full session ID or a unique prefix of at least eight hex characters within the current session and its handoff parents. If DSH cannot resolve the sequence target, it searches for `q` or the link label.
 
 ## Controls & gestures
 
 | Where | Gesture | Result |
 | --- | --- | --- |
-| Transcript message, `dsh://ref` link | click | Resolve the phrase, scroll and highlight the match, and open a parent session in a window if needed. |
-| Match bar | **▲** button | Jump to the older match (higher up in the transcript). |
-| Match bar | **▼** button | Jump to the newer match (lower down in the transcript). |
-| Match bar | **↩** button | Return to the original link location (closes any parent window opened for the jump) and dismiss the bar. |
-| Match bar (focused) | `↑` or `Shift+Enter` | Jump to the older match. |
-| Match bar (focused) | `↓` or `Enter` | Jump to the newer match. |
+| Transcript message, `dsh://ref` link | click | Jump to the cited message and highlight the phrase. |
+| Match bar | click **Back to original link** | Return to the link, close any parent window the jump opened, and dismiss the bar. |
+| Match bar (focused) | `↑` or `Shift+Enter` | Jump to the previous (older) match. |
+| Match bar (focused) | `↓` or `Enter` | Jump to the next (newer) match. |
 | Match bar (focused) | `Esc` | Dismiss the bar and clear the highlight. |
-| Match bar | **×** button | Dismiss the bar and clear the highlight. |
 
 ## Works with
 
@@ -49,11 +44,9 @@ A link without `?q=` uses its label text as the phrase. A missing parent, an una
 
 ## Good to know
 
-- Only human prompts (`user`) and assistant reply text are searched; tool calls, reasoning, injected context and handoff notices are skipped.
-- `role=user` or `role=assistant` narrows a search to one side of the conversation.
-- The parent chain stops cleanly at a missing or unauthorized parent, a cycle, or the configured depth limit (`10` parents by default) and searches only what it could verify.
-- Session access rules apply to every session inspected, including each handoff parent and a direct session hint.
-- The bar sits above the session workspace and is removed as soon as the page reloads or the plugin is disabled.
+- For a phrase link, DSH collects matches from the current session first, then from its handoff parents. You start at the oldest match among the results. A **+** after the match count means there are more results than the bar can show.
+- DSH searches your prompts and assistant replies. It applies the session access rules to each session it reads. If it finds no match and could only search part of the parent chain, the notice says so.
+- The plugin makes no model calls when you open a reference.
 
 ## AGENTS.md addition
 

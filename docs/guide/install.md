@@ -17,11 +17,13 @@ dsh plugin --profile <web|desktop> add \
   @lukstei/dsh-session-handoff
 ```
 
-Then start DSH (for example `dsh web`), switch the sidebar to the Kanban list, and start a task. Utilities install the same way and work on their own. `@lukstei/dsh-session-ref` adds `dsh://ref` phrase navigation across a session and its [handoff parents](/guide/dsh-session-ref).
+Then start DSH (for example `dsh web`), switch the sidebar to the Kanban list, and start a task.
+
+Install [Session references](/guide/dsh-session-ref) to follow `dsh://ref` links to earlier messages. With the session workspace installed, those links can open matches in handoff parents too. You can install the standalone utilities with the same `dsh plugin add` command.
 
 ## DSH version compatibility
 
-You need DSH and Node 24.22.3 or 26.13.1 or newer.
+You need DSH and Node.js 24.22.3 or newer in the 24.x line, or Node.js 26.13.1 or newer.
 
 Plugin versions follow `<dsh-version>.<n>`, where `<dsh-version>` is the DSH release they target and `<n>` counts plugin releases for that target (for example, `0.2.3-alpha.4.1` targets DSH `0.2.3-alpha.4`). You can update `<n>` on the same DSH version, and you should upgrade DSH and the plugins together when moving to a new DSH release.
 

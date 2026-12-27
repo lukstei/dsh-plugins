@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-session-handoff",
-	"version": "0.4.0-rc.1.1",
+	"version": "0.4.0-rc.1.2",
 	"description": "Session handoff brief command for DSH",
 	"type": "module",
 	"main": "./dist/index.js",

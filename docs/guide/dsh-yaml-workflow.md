@@ -136,7 +136,7 @@ steps:
       with: [agents-md, skills]
 ```
 
-`with` replaces the default, so `with: [skills]` keeps skills and drops `AGENTS.md`. To keep them everywhere, set `subagentWith: [agents-md, skills]` in the plugin config. The base is the preset the `model` names (`@lukas/…`), otherwise the session's current preset; the preset itself is not edited. A retry after a failed step continues the same subagent on the preset it started with: the failure records that preset's base and dropped capabilities, so the retry restores the same composition, and starts a new subagent on a fresh derivation of those capabilities when the base can no longer be read. `fork` subagents are unaffected because they inherit the parent session, and agent-specific loaders outside DSH (some ACP subagents) are not controlled by this.
+`with` replaces the default, so `with: [skills]` keeps skills and drops `AGENTS.md`. To keep both for all steps, set `subagentWith: [agents-md, skills]` in the plugin config. DSH derives a preset from the one named in `model` or from the session's preset. Forked subagents inherit the parent session. Some ACP agents load their own instructions outside DSH.
 
 ## Good to know
 
@@ -146,7 +146,7 @@ steps:
   - A prompt turn that ends in an error, at the output-token limit, or blocked before it ran fails the step; a turn you stopped is a pause, not a failure.
   - A subagent that ends with `error`, `max-tokens` or `refusal` fails the step, even when the step declares no outputs.
   - Missing declared outputs fail the step after the built-in retries.
-- **Retry keeps progress.** The failed step runs again; earlier steps and their outputs are reused. In a parallel subagent wave, every item that finished keeps its result, so only failed items are dispatched again. A failed subagent continues in its own session when its provider allows it, so it does not start from scratch.
+- **Retry keeps progress.** DSH keeps earlier steps and their outputs. In a parallel subagent step, DSH keeps finished items and starts a fresh subagent with the step prompt for each failed item.
 - **Restart recovery** pauses a run the Host process left mid-step and resumes it at that step, never past it. A subagent wave interrupted by the restart is dispatched again on resume; its earlier subagent sessions are not reused. A session you only read keeps showing Running... until you resume, stop, or send a message.
 - **Discard is terminal.** `/wf-abort` or **Discard** drops the failure and the stored progress, so the **Retry** button disappears. An aborted run cannot be resumed.
 - Arguments are validated before a run is accepted. An unresolved `{{args.*}}` fails validation before any step runs.

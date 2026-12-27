@@ -33,7 +33,7 @@ Each plugin is its own npm package. Install the full starter set below, or add s
 
 ## Starter setup
 
-You need DSH and Node 24.22.3 or 26.13.1 or newer.
+You need DSH and Node.js 24.22.3 or newer in the 24.x line, or Node.js 26.13.1 or newer.
 
 Plugin versions follow `<dsh-version>.<n>`, where `<dsh-version>` is the DSH release they target and `<n>` counts plugin releases for that target (for example, `0.2.3-alpha.4.1` targets DSH `0.2.3-alpha.4`). You can update `<n>` on the same DSH version, and you should upgrade DSH and the plugins together when moving to a new DSH release.
 
@@ -95,7 +95,7 @@ These packages work without the Kanban workspace suite. Install any of them with
 | [`@lukstei/dsh-client-favicon`](packages/dsh-client-favicon/README.md)<br>Read agent status from a pinned tab | • **Optional:** `dsh-client-kanban` (orange review ticks) |
 | [`@lukstei/dsh-client-hint-quote`](packages/dsh-client-hint-quote/README.md)<br>Quote a visible sentence into the composer with keyboard hints | |
 | [`@lukstei/dsh-session-handoff`](packages/dsh-session-handoff/README.md)<br>Continue a long session in a fresh one | • **Optional:** `dsh-client-session-tabs` (handoff ring, model picker UI, the new session opens in place; `/handoff` works on host without it) |
-| [`@lukstei/dsh-session-ref`](packages/dsh-session-ref/README.md)<br>Open phrase references across a session and its handoff parents | • **Optional:** `dsh-client-session-tabs` (opens a parent-session match in a window; matches in the current session still jump) |
+| [`@lukstei/dsh-session-ref`](packages/dsh-session-ref/README.md)<br>Open phrase references across a session and its handoff parents. | • **Optional:** `dsh-client-session-tabs` (opens a parent-session match in a window) |
 | [`@lukstei/dsh-yaml-workflow`](packages/dsh-yaml-workflow/README.md)<br>Rerun a multi-step routine from a YAML file | |
 | [`@lukstei/dsh-schedule-script`](packages/dsh-schedule-script/README.md)<br>Poll something in the background without spending tokens | |
 | [`@lukstei/dsh-scratch-dir`](packages/dsh-scratch-dir/README.md)<br>Give each session a git-ignored folder for notes and scripts | |

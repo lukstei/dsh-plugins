@@ -84,6 +84,7 @@ None needed; defaults work. See the [package README](https://github.com/lukstei/
 - [**dsh-client-review-git**](/guide/dsh-client-review-git) (optional): opens review cards as a window.
 - [**dsh-session-handoff**](/guide/dsh-session-handoff) (required there): needs this plugin on the client side; a handoff lands on the new session by itself.
 - Plugins with a status card: any plugin that registers a `sessionTabs.panel.section` section draws it in the side panel.
+- [Session references](/guide/dsh-session-ref) uses the workspace to open a cited passage from a handoff parent in a session window.
 - The web app's job controller (built in): supplies the background-jobs pill.
 - Needs the web client and the workspace file service for file windows.
 

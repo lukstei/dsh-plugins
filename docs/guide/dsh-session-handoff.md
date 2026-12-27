@@ -135,6 +135,7 @@ See the [README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-s
 
 - Requires the session workspace ([`@lukstei/dsh-client-session-tabs`](/guide/dsh-client-session-tabs)) to open the new session in place of the old one; without the client part the session is created but not opened.
 - Kanban ([`@lukstei/dsh-client-kanban`](/guide/dsh-client-kanban)) shows the new session on the board; the old one is marked Done.
+- [Session references](/guide/dsh-session-ref) lets you follow `dsh://ref` links to messages in the earlier sessions.
 - ACP adapter ([`@zaimokuza/dsh-acp-adapter`](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter)), optional: lets the gauge read context size for ACP agent sessions.
 
 ## Good to know

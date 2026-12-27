@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.4.0-rc.1.2 - 2026-12-27
+
+- **General**
+  - The README and user guide now link to Session references from the install, handoff, session workspace and cheat-sheet pages.
+  - The install guide and README clarify the supported Node.js versions: 24.22.3 or newer in the 24.x line, or 26.13.1 or newer.
+- **@lukstei/dsh-session-ref**
+  - The guide page and package description are rewritten in plain language, with examples of phrase and sequence links, how to move between matches, and how matches in handoff parents open in a window.
+- **@lukstei/dsh-yaml-workflow**
+  - The README and guide clarify retry and subagent behavior: retrying a failed step or a failed parallel subagent item starts a fresh subagent from the step prompt, file outputs are checked on disk again, and a step preset is derived from the preset named in `model` or the session's preset.
+
 ## v0.4.0-rc.1.1 - 2026-12-27
 
 - **General**
