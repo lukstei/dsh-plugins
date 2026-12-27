@@ -4,6 +4,7 @@
  * FORBIDDEN: Direct workflow parsing or state transitions (delegate to pure core).
  */
 
+import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -15,10 +16,7 @@ import { createUserMessage, ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import type { SessionEventMap } from "@deepseek-ai/dsh-session";
 import { SessionId } from "@deepseek-ai/dsh-session/types";
 import type {} from "@deepseek-ai/dsh-session-title";
-import {
-	parentAgentOptionsForDelegation,
-	type SubagentErrorCode,
-} from "@deepseek-ai/dsh-subagent";
+import type { SubagentErrorCode } from "@deepseek-ai/dsh-subagent";
 import type {} from "@deepseek-ai/dsh-working-directory";
 import { appendPluginRecord } from "@lukstei/dsh-util/hack/plugin-record";
 import { readSessionLog } from "@lukstei/dsh-util/hack/session-log-refold";
@@ -26,7 +24,13 @@ import { isPathWithin } from "@lukstei/dsh-util/paths";
 import { SCRATCH_ROOT, scratchDirectory } from "@lukstei/dsh-util/scratch";
 import { DerivedPresets, type PresetResolution } from "./derive-preset.ts";
 import {
+	declaredStringOutputNames,
+	readSubagentOutputs,
+	writeSubagentOutputRecord,
+} from "./subagent-output.ts";
+import {
 	type FileOutputBase,
+	type FileSnapshot,
 	type ModelShortcutMap,
 	SUBAGENT_CAPABILITY_NAMES,
 	type SubagentCapability,
@@ -48,7 +52,6 @@ export const RESUME_UNAVAILABLE_CODES: ReadonlySet<SubagentErrorCode> = new Set(
 		"NOT_RESUMABLE",
 		"CONTINUATION_UNAVAILABLE",
 		"PERSISTENCE_UNAVAILABLE",
-		"INPUT_CLOSED",
 	],
 );
 
@@ -183,6 +186,46 @@ function lastTurnOutcome(
 	return { kind: "completed" };
 }
 
+function extractTextBlocks(blocks: readonly unknown[]): string {
+	return blocks
+		.filter(
+			(block): block is { type: "text"; text: string } =>
+				typeof block === "object" &&
+				block !== null &&
+				(block as { type?: unknown }).type === "text" &&
+				typeof (block as { text?: unknown }).text === "string" &&
+				(block as { text: string }).text.length > 0,
+		)
+		.map((block) => block.text)
+		.join("\n")
+		.trim();
+}
+
+/**
+ * Purpose: Stop waiting for an operation that cannot observe AbortSignal; the shared operation may finish in the background.
+ * Contract: Inputs: a promise and optional signal. Outputs: the promise result, or rejects with the abort reason.
+ */
+function raceAbort<T>(
+	promise: Promise<T>,
+	signal: AbortSignal | undefined,
+): Promise<T> {
+	if (signal === undefined) return promise;
+	return new Promise<T>((resolve, reject) => {
+		const onAbort = (): void => reject(signal.reason);
+		signal.addEventListener("abort", onAbort, { once: true });
+		promise.then(
+			(value) => {
+				signal.removeEventListener("abort", onAbort);
+				resolve(value);
+			},
+			(error: unknown) => {
+				signal.removeEventListener("abort", onAbort);
+				reject(error);
+			},
+		);
+	});
+}
+
 /**
  * PURPOSE: Abstract execution effect boundary for workflows.
  * CONTRACT:
@@ -236,6 +279,7 @@ export abstract class WorkflowEffectContext {
 	abstract validateSubagentRoute(
 		config: SubagentConfig,
 		signal?: AbortSignal,
+		options?: { readonly hasStringOutputs?: boolean },
 	): Promise<
 		| { readonly valid: true }
 		| { readonly valid: false; readonly message: string }
@@ -274,8 +318,16 @@ export abstract class WorkflowEffectContext {
 	 */
 	abstract watchAbort(controller: AbortController): () => void;
 
-	/** Checks for a non-empty file; propagates filesystem errors other than absence. */
-	abstract checkFileWritten(resolvedPath: string): Promise<boolean>;
+	/** Captures freshness metadata for a file output before dispatch; propagates errors other than absence. */
+	async snapshotFile(_resolvedPath: string): Promise<FileSnapshot | undefined> {
+		return undefined;
+	}
+
+	/** Checks for a non-empty file (updated since `since` when provided); propagates filesystem errors other than absence. */
+	abstract checkFileWritten(
+		resolvedPath: string,
+		since?: FileSnapshot,
+	): Promise<boolean>;
 
 	/** Ensures the scratch directory exists, writing .gitignore if base scratch directory is created */
 	abstract ensureScratchDirectory(): Promise<string>;
@@ -577,9 +629,12 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 		const provider = effect.config.provider ?? "spawn";
 
 		const subagentSignal = signal ?? new AbortController().signal;
+		const stringOutputNames = declaredStringOutputNames(effect.outputs);
+		const hasStringOutputs = stringOutputNames.length > 0;
+		const canContinue =
+			hasStringOutputs && this.canContinueSubagent(effect.config);
 		const drop = this.capabilityDrop(effect.config);
 		let agentPreset = effect.config.preset;
-		let resumeChildId = effect.resumeChildId;
 		let derivedPresetId: string | undefined;
 		let derivedPresetBase: string | undefined;
 		let derivedPresetDropped: readonly SubagentCapability[] | undefined;
@@ -605,8 +660,6 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 					this.logWarn(
 						`${effect.stepLabel}: could not restore derived preset '${effect.resumePresetId}' (${message}); starting a new subagent on the recorded capabilities instead`,
 					);
-					// a fresh child cannot mount the recorded preset, so it must not reuse the child id.
-					resumeChildId = undefined;
 					try {
 						const fallback = await presets.resolve(base, recordedDropped);
 						agentPreset = fallback.agentPreset;
@@ -642,68 +695,109 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 				`${effect.stepLabel}: 'agentPresets' is unavailable, so the subagent keeps ${capabilityList(drop.dropped)}`,
 			);
 		}
-		const activation = await this.ctx.subagents.startActivation({
-			...(resumeChildId !== undefined
-				? { childId: SessionId(resumeChildId) }
-				: {}),
-			provider,
-			label: effect.stepLabel,
-			delivery: "caller",
-			signal: subagentSignal,
-			parent: this.agent,
-			prompt: [{ type: "text", text: effect.promptText }],
-			...(agentPreset ? { agentPreset } : {}),
-			...(effect.config.llmProvider ||
-			effect.config.model ||
-			effect.config.thinking
+		const failureContext = {
+			presetId: derivedPresetId,
+			presetBase: derivedPresetBase,
+			presetDropped: derivedPresetDropped,
+		};
+		// R2b: never cold-resume a persisted child via sendMessage (upstream restoreTarget
+		// defaults to delivery: "parent"); always allocate a fresh child id when needed.
+		const preallocatedChildId =
+			hasStringOutputs && canContinue ? randomUUID() : undefined;
+		const contractScope =
+			hasStringOutputs && preallocatedChildId !== undefined
 				? {
-						agentOptions: {
-							...(effect.config.llmProvider
-								? { provider: effect.config.llmProvider }
-								: {}),
-							...(effect.config.model ? { model: effect.config.model } : {}),
-							...(effect.config.thinking
-								? {
-										reasoningEffort: ReasoningEffortId(effect.config.thinking),
-									}
-								: {}),
-						},
+						childId: preallocatedChildId,
+						runId: effect.outputContract?.runId ?? "direct",
+						stepKey: effect.outputContract?.stepKey ?? effect.stepLabel,
 					}
-				: {}),
-			...(effect.outputSchema ? { outputSchema: effect.outputSchema } : {}),
-		});
-
-		const result = await activation.result;
-		if (result.stopReason === "aborted") {
-			this.activeAbortController?.abort({ kind: "pause" });
-		}
-		if (
-			result.stopReason === "error" ||
-			result.stopReason === "max-tokens" ||
-			result.stopReason === "refusal"
-		) {
-			throw new SubagentStepError({
-				stopReason: result.stopReason,
-				diagnostic: result.diagnostic,
-				childId: String(activation.childId),
-				presetId: derivedPresetId,
-				presetBase: derivedPresetBase,
-				presetDropped: derivedPresetDropped,
+				: undefined;
+		if (contractScope !== undefined) {
+			writeSubagentOutputRecord(this.agent.session, {
+				kind: "contract",
+				childId: contractScope.childId,
+				runId: contractScope.runId,
+				stepKey: contractScope.stepKey,
+				allowedNames: stringOutputNames,
+				active: true,
 			});
 		}
-		const outputText = result.output
-			.filter(
-				(block): block is { type: "text"; text: string } =>
-					block.type === "text" && Boolean(block.text),
-			)
-			.map((block) => block.text)
-			.join("\n")
-			.trim();
+		try {
+			const activation = await this.ctx.subagents.startActivation({
+				...(preallocatedChildId !== undefined
+					? { childId: SessionId(preallocatedChildId) }
+					: {}),
+				provider,
+				label: effect.stepLabel,
+				delivery: "caller",
+				signal: subagentSignal,
+				parent: this.agent,
+				prompt: [{ type: "text", text: effect.promptText }],
+				...(agentPreset ? { agentPreset } : {}),
+				...(effect.config.llmProvider ||
+				effect.config.model ||
+				effect.config.thinking
+					? {
+							agentOptions: {
+								...(effect.config.llmProvider
+									? { provider: effect.config.llmProvider }
+									: {}),
+								...(effect.config.model ? { model: effect.config.model } : {}),
+								...(effect.config.thinking
+									? {
+											reasoningEffort: ReasoningEffortId(
+												effect.config.thinking,
+											),
+										}
+									: {}),
+							},
+						}
+					: {}),
+			});
 
-		return {
-			outputText,
-			structured: result.structured,
-		};
+			const result = await activation.result;
+			if (result.stopReason === "aborted") {
+				this.activeAbortController?.abort({ kind: "pause" });
+			}
+			if (
+				result.stopReason === "error" ||
+				result.stopReason === "max-tokens" ||
+				result.stopReason === "refusal"
+			) {
+				throw new SubagentStepError({
+					stopReason: result.stopReason,
+					diagnostic: result.diagnostic,
+					childId: String(activation.childId),
+					...failureContext,
+				});
+			}
+			const outputText = extractTextBlocks(result.output);
+
+			if (contractScope === undefined) {
+				return { outputText };
+			}
+
+			const collected = readSubagentOutputs(
+				this.snapshotEvents(),
+				contractScope.childId,
+				contractScope.stepKey,
+			);
+			return {
+				outputText,
+				structured: collected,
+			};
+		} finally {
+			if (contractScope !== undefined) {
+				writeSubagentOutputRecord(this.agent.session, {
+					kind: "contract",
+					childId: contractScope.childId,
+					runId: contractScope.runId,
+					stepKey: contractScope.stepKey,
+					allowedNames: [],
+					active: false,
+				});
+			}
+		}
 	}
 
 	canContinueSubagent(config: SubagentConfig): boolean {
@@ -715,6 +809,7 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 	async validateSubagentRoute(
 		config: SubagentConfig,
 		signal?: AbortSignal,
+		options?: { readonly hasStringOutputs?: boolean },
 	): Promise<
 		| { readonly valid: true }
 		| { readonly valid: false; readonly message: string }
@@ -725,6 +820,12 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 			return {
 				valid: false,
 				message: `Subagent provider '${provider}' is not registered`,
+			};
+		}
+		if (options?.hasStringOutputs && subagentProvider.continuable !== true) {
+			return {
+				valid: false,
+				message: `Subagent provider '${provider}' does not support declared string outputs via 'save_output' (no in-process Agent tool bridge)`,
 			};
 		}
 
@@ -773,9 +874,9 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 				};
 			}
 
-			const parentOptions = parentAgentOptionsForDelegation(this.agent);
-			const effectiveProvider = config.llmProvider ?? parentOptions.provider;
-			const effectiveModel = config.model ?? parentOptions.model;
+			const currentModel = this.agent.model.current();
+			const effectiveProvider = config.llmProvider ?? currentModel?.provider;
+			const effectiveModel = config.model ?? currentModel?.model;
 
 			if (!effectiveProvider) {
 				return {
@@ -800,6 +901,30 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 					valid: false,
 					message: `LLM provider '${effectiveProvider}' is not registered; available providers: ${available}`,
 				};
+			}
+
+			if (
+				(config.llmProvider !== undefined || config.model !== undefined) &&
+				(signal === undefined || !signal.aborted)
+			) {
+				try {
+					const models = await raceAbort(
+						llm.listModels(effectiveProvider),
+						signal,
+					);
+					if (
+						models.length > 0 &&
+						!models.some((model) => model.id === effectiveModel)
+					) {
+						const available = models.map((model) => model.id).join(", ");
+						return {
+							valid: false,
+							message: `Model '${effectiveModel}' is not available on LLM provider '${effectiveProvider}'; available models: ${available}`,
+						};
+					}
+				} catch {
+					// Providers without a usable advertised catalog still validate through resolveCallConfig.
+				}
 			}
 
 			try {
@@ -852,10 +977,38 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 		return resolved;
 	}
 
-	async checkFileWritten(resolvedPath: string): Promise<boolean> {
+	override async snapshotFile(
+		resolvedPath: string,
+	): Promise<FileSnapshot | undefined> {
 		try {
 			const s = await stat(resolvedPath);
-			return s.isFile() && s.size > 0;
+			if (!s.isFile()) return undefined;
+			return { size: s.size, mtimeMs: s.mtimeMs, ino: s.ino };
+		} catch (err: unknown) {
+			if (
+				err instanceof Error &&
+				"code" in err &&
+				(err.code === "ENOENT" || err.code === "ENOTDIR")
+			) {
+				return undefined;
+			}
+			throw err;
+		}
+	}
+
+	async checkFileWritten(
+		resolvedPath: string,
+		since?: FileSnapshot,
+	): Promise<boolean> {
+		try {
+			const s = await stat(resolvedPath);
+			if (!s.isFile() || s.size <= 0) return false;
+			if (since === undefined) return true;
+			return (
+				s.mtimeMs !== since.mtimeMs ||
+				s.size !== since.size ||
+				s.ino !== since.ino
+			);
 		} catch (err: unknown) {
 			// edge case: a missing path component or non-directory parent means no file.
 			if (

@@ -9,7 +9,7 @@ import { renderFaviconBadgeUri } from "./favicon.ts";
 export const inject = [
 	"sessions",
 	"uiSession",
-	"uiSession.sessionStatus",
+	"uiSession:sessionStatus",
 ] as const;
 
 export function apply(ctx: Context): void {

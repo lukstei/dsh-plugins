@@ -948,11 +948,12 @@ test("handoff launch creates the resumed session beside this one", async (t) => 
 	};
 	assert.equal(init.action, "init");
 	assert.equal(typeof init.createdAt, "number");
-	// The sidecar seed also marks the brief turn as not summarizable, so it is written
-	// even when the source session has no card.
-	const seed = harness.appended[0].data as { name: string; args: string };
-	assert.equal(seed.name, "sidecar-handoff");
-	assert.equal(seed.args, "null");
+	assert.equal(
+		harness.appended.some(
+			({ data }) => (data as { name?: string }).name === "sidecar-handoff",
+		),
+		false,
+	);
 	assert.equal(
 		harness.appended.some(
 			({ data }) =>
@@ -1226,71 +1227,6 @@ test("handoff launch skips approvals inherited by a forked source", async (t) =>
 	assert.deepEqual(JSON.parse(args), { from: TARGET_ID, tools: ["subagent"] });
 });
 
-test("handoff launch seeds the new session's sidecar card from the source", async (t) => {
-	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
-	t.after(() => rm(cwd, { recursive: true, force: true }));
-
-	const original = snapshot.events;
-	(snapshot as { events: unknown }).events = [
-		...original,
-		{
-			type: "command/run",
-			seq: 98,
-			time: CREATED,
-			data: {
-				name: "sidecar",
-				args: JSON.stringify({
-					turn: 2,
-					goalChange: { action: "set", text: "Ship the sidecar" },
-				}),
-			},
-		},
-	];
-	t.after(() => {
-		(snapshot as { events: unknown }).events = original;
-	});
-
-	const harness = await setup(cwd, records);
-	await harness.definition.handler(invocation(harness, ""));
-
-	const seed = harness.appended.find(
-		({ data }) => (data as { name?: string }).name === "sidecar-handoff",
-	);
-	assert.ok(seed !== undefined);
-	// The handoff owns the record pair now, so its id and the closing `command/done`
-	// are asserted here instead of in the library's seed spec.
-	const { commandId } = seed.data as { commandId: string };
-	assert.match(commandId, /^sidecar-handoff-/);
-	const done = harness.appended.find(
-		({ type, data }) =>
-			type === "command/done" &&
-			(data as { commandId?: string }).commandId === commandId,
-	);
-	assert.deepEqual(done?.data, {
-		commandId,
-		kind: "success",
-		text: "Sidecar card carried over",
-	});
-	const args = (seed.data as { args: string }).args;
-	assert.deepEqual(JSON.parse(args), {
-		timeline: [
-			{
-				kind: "goal",
-				turn: 2,
-				text: "Ship the sidecar",
-				session: TARGET_ID,
-				at: CREATED,
-			},
-		],
-		sessionOrder: [TARGET_ID],
-		language: null,
-		problems: [],
-		current: null,
-		error: null,
-		updatedAt: CREATED,
-	});
-});
-
 test("handoff launch copies kanban links from the source session", async (t) => {
 	const cwd = await mkdtemp(path.join(tmpdir(), "dsh-handoff-"));
 	t.after(() => rm(cwd, { recursive: true, force: true }));
@@ -1356,13 +1292,12 @@ test("handoff launch replays the source's git review cards as the first turn's c
 	const harness = await setup(cwd, records);
 	await harness.definition.handler(invocation(harness, ""));
 
-	// Only the sidecar seed and the parent message are appended before the new
-	// session's first turn has started.
+	// Only the parent message is appended before the new session's first turn has started.
 	assert.deepEqual(
 		harness.appended
 			.filter(({ type }) => type === "command/run")
 			.map(({ data }) => (data as { name: string }).name),
-		["sidecar-handoff", PARENT_MESSAGE_RECORD],
+		[PARENT_MESSAGE_RECORD],
 	);
 	const decision = { kind: "enter", messages: [] };
 	const input = {
@@ -1386,16 +1321,9 @@ test("handoff launch replays the source's git review cards as the first turn's c
 
 	assert.deepEqual(
 		harness.appended.map(({ type }) => type),
-		[
-			"command/run",
-			"command/done",
-			"command/run",
-			"command/done",
-			"command/run",
-			"command/done",
-		],
+		["command/run", "command/done", "command/run", "command/done"],
 	);
-	const data = harness.appended[4].data as { name: string; args: string };
+	const data = harness.appended[2].data as { name: string; args: string };
 	assert.equal(data.name, "git-review");
 	assert.deepEqual(JSON.parse(data.args), {
 		turn: 1,
@@ -1463,7 +1391,7 @@ test("a replayed review keeps the origin an earlier handoff recorded", async (t)
 		messages: [],
 	}));
 
-	const data = harness.appended[4].data as { name: string; args: string };
+	const data = harness.appended[2].data as { name: string; args: string };
 	assert.equal(data.name, "git-review");
 	assert.deepEqual(JSON.parse(data.args), {
 		turn: 1,

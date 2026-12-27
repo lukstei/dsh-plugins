@@ -4,6 +4,10 @@ import type {
 } from "@deepseek-ai/dsh-client-ui-chat/client";
 import type { ConversationNodeDefinition } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type { PropsRenderFactories } from "@deepseek-ai/dsh-client-ui-slots";
+import {
+	QUOTE_SOURCE_ATTRIBUTE,
+	TEXT_INTERACTION_SOURCE_ATTRIBUTE,
+} from "@lukstei/dsh-util/hack/chat-dom";
 import { parseJson } from "@lukstei/dsh-util/json";
 import { createElement } from "react";
 import {
@@ -118,7 +122,13 @@ export function ParentMessageCard({
 		),
 		createElement(
 			"div",
-			{ className: "dsh-handoff-parent-message-body" },
+			{
+				className: "dsh-handoff-parent-message-body",
+				...{
+					[QUOTE_SOURCE_ATTRIBUTE]: "markdown",
+					[TEXT_INTERACTION_SOURCE_ATTRIBUTE]: "",
+				},
+			},
 			renderFactorySlot("conversation.chat.reasoning.content", {
 				text: node.data.text,
 				running: false,

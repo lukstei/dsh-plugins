@@ -61,6 +61,9 @@ export function KanbanCard({
 		record.pinnedAt !== undefined;
 
 	const alertLabel = alert !== undefined ? sessionAlertLabel(alert) : undefined;
+	const hasLinks =
+		record !== undefined && record !== null && record.links.length > 0;
+	const hasTrailing = note !== undefined || hasLinks;
 
 	const handleDragStart = (e: React.DragEvent) => {
 		e.dataTransfer.setData("text/plain", session.id);
@@ -144,15 +147,19 @@ export function KanbanCard({
 						</>
 					)}
 				</div>
-				{note !== undefined && (
-					<span className="dsh-kanban-badge-hold">{note}</span>
-				)}
-				{record !== undefined && record !== null && (
-					<SessionLinks
-						links={record.links}
-						onOpenSession={(id) => onOpenLink(session.id, id)}
-						triggerClassName="dsh-inflight-btn-action"
-					/>
+				{hasTrailing && (
+					<div className="dsh-kanban-card-footer-trailing">
+						{note !== undefined && (
+							<span className="dsh-kanban-badge-hold">{note}</span>
+						)}
+						{record !== undefined && record !== null && (
+							<SessionLinks
+								links={record.links}
+								onOpenSession={(id) => onOpenLink(session.id, id)}
+								triggerClassName="dsh-inflight-btn-action"
+							/>
+						)}
+					</div>
 				)}
 			</div>
 			{onTransition !== undefined && lane !== "active" && (

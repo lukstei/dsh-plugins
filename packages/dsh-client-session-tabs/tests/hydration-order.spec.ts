@@ -176,7 +176,7 @@ function createHarness(options?: {
 			},
 		},
 	});
-	ctx.provide("uiSession.sessionStatus", {
+	ctx.provide("uiSession:sessionStatus", {
 		getSnapshot: () => new Map(),
 		subscribe: () => () => {},
 	});
@@ -193,7 +193,7 @@ function createHarness(options?: {
 	ctx.provide("sidebarRight", { openResource: () => {} });
 	const workspaceFiles = { read: vi.fn(), readBytes: vi.fn() };
 	ctx.provide("remote", { workspaceFiles });
-	ctx.provide("remote.workspaceFiles", workspaceFiles);
+	ctx.provide("remote:workspaceFiles", workspaceFiles);
 
 	return {
 		ctx,

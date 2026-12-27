@@ -14,7 +14,7 @@ Workflows provide sequential agent orchestration, typed argument interpolation, 
 - \`/wf-resume [instructions]\`: Resume a paused workflow, continue from a human review gate, or retry the step that failed.
 - \`/wf-abort\`: Discard an active or paused workflow.
 - \`/wf-list\`: Discover and list workflows in project (\`.agents/wf\`) and user (\`~/.agents/wf\`) directories.
-- \`/wf-validate <workflow.yaml> [key=value ...]\`: Validate syntax and argument coverage without running.
+- \`/wf-validate <workflow.yaml> [key=value ...]\`: Validate syntax, argument coverage, and subagent model routes without running.
 
 ## Agent Tools
 
@@ -62,7 +62,7 @@ steps:
 
 ## Best Practices
 
-1. **Always Validate First**: Before running or scheduling a workflow, test it with the \`wf_validate\` tool to catch schema errors, missing arguments, or invalid template references.
+1. **Always Validate First**: Before running or scheduling a workflow, test it with the \`wf_validate\` tool to catch schema errors, missing arguments, invalid template references, or unavailable subagent model routes.
 2. **Output Recording**: Prompt steps with declared outputs require calling \`save_output\` for each output before completing the turn.
 3. **Retry, Do Not Restart**: A failed step pauses the run at that step. Fix the cause and resume with \`/wf-resume\`; earlier steps, their outputs, and finished subagents are kept.
 `.trim();

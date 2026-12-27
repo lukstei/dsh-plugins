@@ -27,7 +27,7 @@ dsh plugin --profile <web|desktop> add @lukstei/dsh-client-notify
 
 1. Install and restart the harness.
 2. Open DSH, click anywhere and allow notifications.
-3. Start an agent and switch tabs; use Allow/Reject on an approval banner, or click the banner to return.
+3. Start an agent and switch tabs; use Allow/Reject on an approval banner, or click the banner to focus that session.
 
 -----
 
@@ -42,10 +42,36 @@ Install with `dsh plugin --profile <profile> add @lukstei/dsh-client-notify`. Th
       name: '@lukstei/dsh-client-notify'
 ```
 
-No config. The package has a host part and a client part:
+The package has a host part and a client part:
 
 - Host (`inject: webServer`): serves the Service Worker script at `/sw.js` and `/tsctl/sw.js` with `service-worker-allowed: /` and `cache-control: no-cache`. Both routes declare `auth: anonymous`: the script is static and holds no session data.
-- Client (`platform: web`, `immediately: true`): needs `remote`, `remote.session`, `sessions`, `uiSession`, `uiSession.sessionStatus`.
+- Client (`platform: web`, `immediately: true`): needs `remote`, `remote.session`, `sessions`, `uiSession`, `uiSession.sessionStatus`, `uiWorkspace`.
+
+### Configuration
+
+Both `notifications` (desktop banners) and `sound` (synthesized chimes) are volatile synced config objects with the same four event flags, all defaulting to `true`. Changes update live without remounting the client plugin.
+
+```yaml
+- id: client-notify
+  config:
+    notifications:
+      stop: false
+      permission: true
+      question: false
+      error: false
+    sound:
+      stop: true
+      permission: true
+      question: true
+      error: true
+```
+
+| Key | Type | Default | Event |
+|---|---|---|---|
+| `notifications.<event>` | `boolean` | `true` | Show a browser/desktop notification for `<event>` (`stop`, `permission`, `question`, `error`). |
+| `sound.<event>` | `boolean` | `true` | Play the synthesized chime for `<event>` (`stop`, `permission`, `question`, `error`). |
+
+If a Host build sends no synced config value, each channel falls back to `true` for every event.
 
 ### Plugin dependencies
 
@@ -57,12 +83,14 @@ Server-side and client-side entries.
 |---|---|---|---|
 | `webServer` | Required | @deepseek-ai/dsh-host-webserver | Plugin stays pending; never applies. `/sw.js` and `/tsctl/sw.js` are not served, so the Service Worker cannot register. |
 
-**Client-side** (`inject`: `remote`, `remote.session`, `sessions`, `uiSession`, `uiSession.sessionStatus`):
+**Client-side** (`inject`: `remote`, `remote.session`, `sessions`, `uiSession`, `uiSession.sessionStatus`, `uiWorkspace`):
 
 | Plugin / service | Required? | Provided by | Effect without it |
 |---|---|---|---|
 | `remote`, `remote.session` | Required | @deepseek-ai/dsh-api-remotes / @deepseek-ai/dsh-api-session-controller | Plugin stays pending; never applies. No notifications. |
 | `sessions`, `uiSession`, `uiSession.sessionStatus` | Required | @deepseek-ai/dsh-api-session-controller, @deepseek-ai/dsh-client-ui-session, @deepseek-ai/dsh-client-ui-session-status | Plugin stays pending; never applies. |
+| `uiWorkspace` | Required | @deepseek-ai/dsh-client-ui-workspace | Plugin stays pending; never applies. Used to focus the session when clicking a notification. |
+| `sessionTabs` | Optional | @lukstei/dsh-client-session-tabs | When mounted, notification clicks call `sessionTabs.select(sessionId)` to switch tabs instead of opening a side window via the intercepted `uiWorkspace.openSession`. |
 
 ### Triggers
 
@@ -81,8 +109,8 @@ Rules:
 - A stop notifies only if the session appended a `user/message` or `assistant/message` within the last 60 s. Runs that append no chat message (command-driven work) stay silent. A failed events read fails open and notifies.
 - A session with running subagents does not notify. When the last subagent stops, the parent is checked with the same debounce.
 - Approvals and questions notify from any session, subagents included. Each interaction key notifies once.
-- On desktop, nothing is shown while the tab has focus and is visible (`document.hasFocus() && !document.hidden`). The chime still plays. On touch devices (`pointer: coarse` or `maxTouchPoints > 0`) this check is skipped.
-- A notification needs `Notification.permission === 'granted'`. The chime plays regardless.
+- On desktop, neither the banner nor the chime fires while the tab has focus and is visible (`document.hasFocus() && !document.hidden`). On touch devices (`pointer: coarse` or `maxTouchPoints > 0`) this check is skipped.
+- A notification needs `Notification.permission === 'granted'`. The chime plays whenever `sound.<event>` is `true` (and the desktop focus check passes).
 - Only typed `PendingApproval` interactions get action buttons: ordinary tool approvals and binary ACP permissions re-routed through `approval/request`. **Allow** answers `allowed-once`; **Reject** answers `rejected`. An action click answers without focusing DSH and is ignored if that interaction is no longer current. If no DSH window is open, it opens `/` instead of replaying the stale approval.
 - Question-style approval intents, generic questions, plan reviews, ACP fallback permission questions, and errors get no action buttons. Existing plain alerts stay as they are.
 - Stop alerts use `tag: "stop:<sessionId>"` with `renotify: true`; approval alerts use `tag: "approval:<sessionId>"` with `renotify: true` and `requireInteraction: true`. The notification title is the session's `displayTitle`, falling back to `DeepSeek Harness`.
@@ -90,7 +118,7 @@ Rules:
 
 ### Permission and Service Worker
 
-On start the client registers `/sw.js` (scope `/`, falling back to `sw.js`). If notification permission is `default`, it requests permission on the first `click`, `touchend` or `keydown`. Notifications go through the Service Worker registration (`showNotification`) when one is ready within 300 ms, else `new Notification()`. Clicking a notification focuses an existing DSH window or opens `/`. Approval actions post a validated decision message from the Service Worker to open window clients.
+On start the client registers `/sw.js` (scope `/`, falling back to `sw.js`). If notification permission is `default`, it requests permission on the first `click`, `touchend` or `keydown`. Notifications go through the Service Worker registration (`showNotification`) when one is ready within 300 ms, else `new Notification()`. Clicking a notification focuses an existing DSH window and switches to that notification's session via `uiWorkspace.openSession(sessionId)` (or opens `/` when no window is open). Approval actions post a validated decision message from the Service Worker to open window clients.
 
 ### App icon badge
 
@@ -106,7 +134,8 @@ The badge (`navigator.setAppBadge`) shows top-level sessions that are working an
 
 | File | Role |
 |---|---|
-| [src/index.ts](src/index.ts) | Host: `SERVICE_WORKER_SCRIPT` and the two exact routes |
+| [src/config.ts](src/config.ts) | Shared `NotifyConfig` / `NotifyEventsConfig` types and `DEFAULT_NOTIFY_EVENTS` |
+| [src/index.ts](src/index.ts) | Host: `Config` schema (`notifications` and `sound`), `SERVICE_WORKER_SCRIPT`, and the two exact routes |
 | [src/client/index.ts](src/client/index.ts) | Client: stop debounce, interaction watcher, in-progress app-icon badge |
 | [src/client/notify.ts](src/client/notify.ts) | Service Worker registration, permission lifecycle, notification display and plain fallback |
 | [src/client/approval-actions.ts](src/client/approval-actions.ts) | Typed approval detection and action-message/decision mapping |

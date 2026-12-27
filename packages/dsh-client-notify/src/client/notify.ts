@@ -11,6 +11,12 @@ export interface NotificationPresentation {
 	readonly requireInteraction?: boolean;
 }
 
+export interface NotificationDeliveryOptions {
+	readonly notification?: boolean;
+	readonly sound?: boolean;
+	readonly onClick?: () => void;
+}
+
 interface RichNotificationOptions extends NotificationOptions {
 	actions?: { action: string; title: string }[];
 	renotify?: boolean;
@@ -52,11 +58,13 @@ export function requestNotificationPermission(): void {
 function constructNotification(
 	title: string,
 	options: NotificationOptions,
+	onClick?: () => void,
 ): void {
 	try {
 		const notification = new window.Notification(title, options);
 		notification.onclick = () => {
 			window.focus();
+			onClick?.();
 			notification.close();
 		};
 	} catch {
@@ -94,18 +102,24 @@ export function showBrowserNotification(
 	message: string,
 	sound: SoundEvent,
 	presentation?: NotificationPresentation,
+	delivery?: NotificationDeliveryOptions,
 ): void {
 	if (typeof window === "undefined") return;
+
+	const showNotification = delivery?.notification ?? true;
+	const enableSound = delivery?.sound ?? true;
+	if (!showNotification && !enableSound) return;
 
 	const isMobile =
 		(typeof window.matchMedia === "function" &&
 			window.matchMedia("(pointer: coarse)").matches) ||
 		(typeof navigator !== "undefined" && (navigator.maxTouchPoints ?? 0) > 0);
 
-	// Suppress desktop notification if user is actively in the tab on desktop
+	// Suppress desktop notification and sound if user is actively in the tab on desktop
 	if (!isMobile && document.hasFocus() && !document.hidden) return;
 
 	if (
+		showNotification &&
 		"Notification" in window &&
 		window.Notification.permission === "granted"
 	) {
@@ -137,15 +151,17 @@ export function showBrowserNotification(
 						);
 						return;
 					}
-					constructNotification(title, baseOptions);
+					constructNotification(title, baseOptions, delivery?.onClick);
 				})
 				.catch(() => {
-					constructNotification(title, baseOptions);
+					constructNotification(title, baseOptions, delivery?.onClick);
 				});
 		} else {
-			constructNotification(title, baseOptions);
+			constructNotification(title, baseOptions, delivery?.onClick);
 		}
 	}
 
-	playSound(sound);
+	if (enableSound) {
+		playSound(sound);
+	}
 }

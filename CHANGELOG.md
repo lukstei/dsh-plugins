@@ -1,5 +1,40 @@
 # Changelog
 
+## v0.4.0-rc.1.1 - 2026-12-27
+
+- **General**
+  - Breaking: the plugins now target DSH `0.4.0-rc.1`. Upgrade DSH and the plugins together.
+  - Breaking: `@lukstei/dsh-sidecar` is removed. Its Sidecar card, configuration and docs page are gone, and old sidecar records stay hidden in existing sessions.
+  - The user guide has a new Session references page and documents the new notification settings.
+- **@lukstei/dsh-session-ref** (new)
+  - Turns `dsh://ref` Markdown links into in-app search jumps: it searches the current session first and then its handoff parent chain, scrolls the match into view and highlights it.
+  - A floating match bar steps through matches (`↑` or `Shift+Enter` for older, `↓` or `Enter` for newer), returns to the clicked link, or dismisses with `Esc`.
+  - Links can set `?q=`, `role=user|assistant`, and an exact `session`/`seq` hint; a match in a handoff parent opens in a window when Session Tabs is installed.
+- **@lukstei/dsh-client-notify**
+  - New settings toggle desktop notifications and chimes independently per event (`stop`, `permission`, `question`, `error`); all default to on and update live.
+  - Clicking a notification focuses DSH and switches to that session, using Session Tabs when installed.
+  - On desktop, neither the banner nor the chime fires while the DSH tab is focused and visible.
+- **@lukstei/dsh-client-kanban**
+  - Breaking: message search now uses the `sessionSearch` service and requires `@deepseek-ai/dsh-session-search`.
+  - Search matches whitespace-separated terms and quoted phrases with Unicode case folding, keeping accents significant, and highlights the provider's match spans directly.
+  - Search waits while the index is building, shows "Indexing sessions…", and withholds results with a coverage notice when the index is incomplete.
+  - Scratch files now work for sessions on non-local execution hosts and open with absolute paths.
+  - Card notes and links are grouped at the end of the card footer.
+- **@lukstei/dsh-session-handoff**
+  - The parent message card is quotable: selecting its text shows the Quote text pill and the F4 hint plugin labels its sentences.
+  - Old `sidecar-handoff` seed rows from the removed Sidecar plugin stay hidden in existing handed-off sessions.
+- **@lukstei/dsh-util**
+  - Breaking: the `./model-route`, `./text-cap` and `./sidecar/*` exports are removed.
+  - New `./ref-link`, `./phrase`, `./parent-session` and `./client/quote-match` exports provide `dsh://ref` link parsing, phrase matching, handoff-parent reading and DOM quote matching.
+  - Markdown quote sources may omit `data-quote-path`; quoting such a pathless card or output produces a plain text quote.
+- **@lukstei/dsh-yaml-workflow**
+  - Step `if` conditions support `&&` and `||`, with `&&` binding tighter; parentheses are not supported.
+  - Explicit subagent model routes are checked against the provider's advertised catalog during validation and at step start.
+  - Declared string outputs now use the `save_output` tool and require a continuable subagent provider.
+  - Step numbering and workflow cards count only the steps reachable for the resolved arguments.
+  - Retrying a failed subagent step starts a fresh subagent instead of continuing the old child; file outputs must be written or updated by the step, so a pre-existing untouched file no longer passes verification.
+  - Print output is quotable with the Quote text pill and F4 hints; clicking a collapsed long output expands it, while clicking an expanded output no longer collapses it.
+
 ## v0.3.0-rc.4.2 - 2026-12-21
 
 - **@lukstei/dsh-client-kanban**

@@ -1195,6 +1195,13 @@ export const KANBAN_CSS = `
   gap: 8px;
 }
 
+.dsh-kanban-card-footer-trailing {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
 .dsh-session-links { flex: none; }
 
 .dsh-session-links-trigger:focus-visible {

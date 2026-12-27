@@ -111,7 +111,8 @@ describe("dsh-client-notify status debouncing", () => {
 			"Fix search",
 			"Agent stopped",
 			"allDone",
-			{ tag: `stop:${sid}`, renotify: true },
+			{ data: { sessionId: sid }, tag: `stop:${sid}`, renotify: true },
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 
@@ -260,7 +261,8 @@ describe("dsh-client-notify status debouncing", () => {
 			"Parent task",
 			"Agent stopped",
 			"allDone",
-			{ tag: "stop:parent-1", renotify: true },
+			{ data: { sessionId: "parent-1" }, tag: "stop:parent-1", renotify: true },
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 
@@ -354,7 +356,8 @@ describe("dsh-client-notify status debouncing", () => {
 			"Parent task",
 			"Agent stopped",
 			"allDone",
-			{ tag: "stop:parent-1", renotify: true },
+			{ data: { sessionId: "parent-1" }, tag: "stop:parent-1", renotify: true },
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 
@@ -953,6 +956,8 @@ describe("dsh-client-notify pending interaction alerts", () => {
 			"Fix search",
 			"Question: Which file?",
 			"attention",
+			{ data: { sessionId: "session-1" } },
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 
@@ -985,6 +990,7 @@ describe("dsh-client-notify pending interaction alerts", () => {
 				renotify: true,
 				requireInteraction: true,
 			},
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 
@@ -1012,6 +1018,8 @@ describe("dsh-client-notify pending interaction alerts", () => {
 			"Fix search",
 			"Tool approval requested: Allow access?",
 			"attention",
+			{ data: { sessionId: "session-1" } },
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 
@@ -1032,6 +1040,8 @@ describe("dsh-client-notify pending interaction alerts", () => {
 			"Fix search",
 			"Tool approval requested: Read file .env?",
 			"attention",
+			{ data: { sessionId: "session-1" } },
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 
@@ -1051,6 +1061,8 @@ describe("dsh-client-notify pending interaction alerts", () => {
 			"Fix search",
 			"Tool approval requested: tool",
 			"attention",
+			{ data: { sessionId: "session-1" } },
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 
@@ -1070,6 +1082,8 @@ describe("dsh-client-notify pending interaction alerts", () => {
 			"Fix search",
 			"Action required: execution-error",
 			"attention",
+			{ data: { sessionId: "session-1" } },
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 
@@ -1102,6 +1116,7 @@ describe("dsh-client-notify pending interaction alerts", () => {
 				renotify: true,
 				requireInteraction: true,
 			},
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 
@@ -1602,7 +1617,8 @@ describe("background script notification suppression", () => {
 			"DeepSeek Harness",
 			"Agent stopped",
 			"allDone",
-			{ tag: `stop:${sid}`, renotify: true },
+			{ data: { sessionId: sid }, tag: `stop:${sid}`, renotify: true },
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 
@@ -1772,7 +1788,12 @@ describe("dsh-client-notify stop sound selection", () => {
 			"DeepSeek Harness",
 			"Agent stopped",
 			"allDone",
-			{ tag: "stop:session-1", renotify: true },
+			{
+				data: { sessionId: "session-1" },
+				tag: "stop:session-1",
+				renotify: true,
+			},
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 
@@ -1792,7 +1813,12 @@ describe("dsh-client-notify stop sound selection", () => {
 			"DeepSeek Harness",
 			"Agent stopped",
 			"sessionDone",
-			{ tag: "stop:session-1", renotify: true },
+			{
+				data: { sessionId: "session-1" },
+				tag: "stop:session-1",
+				renotify: true,
+			},
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 
@@ -1822,7 +1848,12 @@ describe("dsh-client-notify stop sound selection", () => {
 			"DeepSeek Harness",
 			"Agent stopped",
 			"allDone",
-			{ tag: "stop:session-1", renotify: true },
+			{
+				data: { sessionId: "session-1" },
+				tag: "stop:session-1",
+				renotify: true,
+			},
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 
@@ -1837,7 +1868,12 @@ describe("dsh-client-notify stop sound selection", () => {
 			"DeepSeek Harness",
 			"Agent stopped",
 			"allDone",
-			{ tag: "stop:session-1", renotify: true },
+			{
+				data: { sessionId: "session-1" },
+				tag: "stop:session-1",
+				renotify: true,
+			},
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 
@@ -1859,7 +1895,12 @@ describe("dsh-client-notify stop sound selection", () => {
 			"DeepSeek Harness",
 			"Agent stopped",
 			"sessionDone",
-			{ tag: "stop:session-1", renotify: true },
+			{
+				data: { sessionId: "session-1" },
+				tag: "stop:session-1",
+				renotify: true,
+			},
+			expect.objectContaining({ notification: true, sound: true }),
 		);
 	});
 });
@@ -1895,7 +1936,7 @@ describe("dsh-client-notify remote injection", () => {
 		await ctx.plugin({
 			name: "api-session",
 			apply: (sessionCtx) => {
-				sessionCtx.provide("remote.session", sessionService);
+				sessionCtx.provide("remote:session", sessionService);
 			},
 		});
 		ctx.provide("sessions", {
@@ -1910,7 +1951,8 @@ describe("dsh-client-notify remote injection", () => {
 			subscribe: () => () => {},
 		};
 		ctx.provide("uiSession", { sessionStatus });
-		ctx.provide("uiSession.sessionStatus", sessionStatus);
+		ctx.provide("uiSession:sessionStatus", sessionStatus);
+		ctx.provide("uiWorkspace", { openSession: vi.fn() });
 
 		let pluginCtx: Context | undefined;
 		await ctx.plugin({
@@ -1929,5 +1971,396 @@ describe("dsh-client-notify remote injection", () => {
 		expect(events).toHaveBeenCalledTimes(1);
 		expect(warn).not.toHaveBeenCalled();
 		expect(result).toBe(false);
+	});
+});
+
+describe("showBrowserNotification delivery gating", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+		delete (globalThis as unknown as { window?: unknown }).window;
+		delete (globalThis as unknown as { document?: unknown }).document;
+	});
+
+	it("suppresses desktop notification while still playing sound when notification is false", () => {
+		const playSpy = vi
+			.spyOn(soundModule, "playSound")
+			.mockImplementation(() => {});
+		const mockNotification = vi.fn();
+		(mockNotification as unknown as { permission: string }).permission =
+			"granted";
+		(globalThis as unknown as { document: unknown }).document = {
+			hasFocus: () => false,
+			hidden: true,
+		};
+		(globalThis as unknown as { window: unknown }).window = {
+			Notification: mockNotification,
+		};
+		Object.defineProperty(globalThis, "navigator", {
+			value: {},
+			configurable: true,
+		});
+
+		notifyModule.showBrowserNotification(
+			"Title",
+			"Agent stopped",
+			"sessionDone",
+			undefined,
+			{ notification: false, sound: true },
+		);
+
+		expect(mockNotification).not.toHaveBeenCalled();
+		expect(playSpy).toHaveBeenCalledWith("sessionDone");
+	});
+
+	it("shows desktop notification without playing sound when sound is false", () => {
+		const playSpy = vi
+			.spyOn(soundModule, "playSound")
+			.mockImplementation(() => {});
+		const mockNotification = vi.fn();
+		(mockNotification as unknown as { permission: string }).permission =
+			"granted";
+		(globalThis as unknown as { document: unknown }).document = {
+			hasFocus: () => false,
+			hidden: true,
+		};
+		(globalThis as unknown as { window: unknown }).window = {
+			Notification: mockNotification,
+		};
+		Object.defineProperty(globalThis, "navigator", {
+			value: {},
+			configurable: true,
+		});
+
+		notifyModule.showBrowserNotification(
+			"Title",
+			"Tool approval requested: bash",
+			"attention",
+			undefined,
+			{ notification: true, sound: false },
+		);
+
+		expect(mockNotification).toHaveBeenCalledTimes(1);
+		expect(playSpy).not.toHaveBeenCalled();
+	});
+
+	it("skips both notification and sound when both are false", () => {
+		const playSpy = vi
+			.spyOn(soundModule, "playSound")
+			.mockImplementation(() => {});
+		const mockNotification = vi.fn();
+		(mockNotification as unknown as { permission: string }).permission =
+			"granted";
+		(globalThis as unknown as { document: unknown }).document = {
+			hasFocus: () => false,
+			hidden: true,
+		};
+		(globalThis as unknown as { window: unknown }).window = {
+			Notification: mockNotification,
+		};
+
+		notifyModule.showBrowserNotification(
+			"Title",
+			"Agent stopped",
+			"allDone",
+			undefined,
+			{ notification: false, sound: false },
+		);
+
+		expect(mockNotification).not.toHaveBeenCalled();
+		expect(playSpy).not.toHaveBeenCalled();
+	});
+
+	it("suppresses both desktop notification and sound when desktop tab is focused and visible", () => {
+		const playSpy = vi
+			.spyOn(soundModule, "playSound")
+			.mockImplementation(() => {});
+		const mockNotification = vi.fn();
+		(mockNotification as unknown as { permission: string }).permission =
+			"granted";
+		(globalThis as unknown as { document: unknown }).document = {
+			hasFocus: () => true,
+			hidden: false,
+		};
+		(globalThis as unknown as { window: unknown }).window = {
+			Notification: mockNotification,
+		};
+		Object.defineProperty(globalThis, "navigator", {
+			value: {},
+			configurable: true,
+		});
+
+		notifyModule.showBrowserNotification(
+			"Title",
+			"Agent stopped",
+			"sessionDone",
+			undefined,
+			{ notification: true, sound: true },
+		);
+
+		expect(mockNotification).not.toHaveBeenCalled();
+		expect(playSpy).not.toHaveBeenCalled();
+	});
+});
+
+describe("dsh-client-notify synced config gating", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	function createSyncedRef<T>(initial: T | undefined) {
+		let current = initial;
+		return {
+			get: () => current,
+			getSnapshot: () => current,
+			subscribe: () => () => {},
+			set(next: T | undefined) {
+				current = next;
+			},
+		};
+	}
+
+	it("reads notifications and sound flags dynamically and falls back when undefined", () => {
+		const showSpy = vi
+			.spyOn(notifyModule, "showBrowserNotification")
+			.mockImplementation(() => {});
+		const snapshotMap = new Map<
+			SessionId,
+			{ pendingInteraction?: SessionPendingInteraction }
+		>();
+		const listeners: Array<() => void> = [];
+
+		const ctx = new Context();
+		ctx.provide("remote", { $on: () => () => {} });
+		ctx.provide("sessions", {
+			list: {
+				getSnapshot: () => ({
+					ids: ["session-1" as SessionId],
+					byId: { "session-1": { displayTitle: "Fix search", running: true } },
+				}),
+				subscribe: () => () => {},
+			},
+			subagentAddress: () => undefined,
+		});
+		const sessionStatus = {
+			getSnapshot: () => snapshotMap,
+			subscribe: (cb: () => void) => {
+				listeners.push(cb);
+				return () => {};
+			},
+		};
+		ctx.provide("uiSession", { sessionStatus });
+		ctx.provide("uiSession:sessionStatus", sessionStatus);
+
+		const notificationsRef = createSyncedRef<
+			| {
+					stop: boolean;
+					permission: boolean;
+					question: boolean;
+					error: boolean;
+			  }
+			| undefined
+		>({
+			stop: false,
+			permission: true,
+			question: false,
+			error: false,
+		});
+		const soundRef = createSyncedRef<
+			| {
+					stop: boolean;
+					permission: boolean;
+					question: boolean;
+					error: boolean;
+			  }
+			| undefined
+		>(undefined);
+
+		apply(ctx, {
+			notifications: notificationsRef,
+			sound: soundRef,
+		});
+
+		snapshotMap.set("session-1" as SessionId, {
+			pendingInteraction: {
+				kind: "question",
+				key: "q-1",
+				sessionId: "session-1" as SessionId,
+				questions: [{ question: "Continue?" }],
+			} as unknown as SessionPendingInteraction,
+		});
+		for (const listener of listeners) listener();
+
+		expect(showSpy).toHaveBeenLastCalledWith(
+			"Fix search",
+			"Question: Continue?",
+			"attention",
+			{ data: { sessionId: "session-1" } },
+			expect.objectContaining({ notification: false, sound: true }),
+		);
+
+		notificationsRef.set({
+			stop: false,
+			permission: true,
+			question: true,
+			error: false,
+		});
+		snapshotMap.set("session-1" as SessionId, {
+			pendingInteraction: {
+				kind: "question",
+				key: "q-2",
+				sessionId: "session-1" as SessionId,
+				questions: [{ question: "Deploy?" }],
+			} as unknown as SessionPendingInteraction,
+		});
+		for (const listener of listeners) listener();
+
+		expect(showSpy).toHaveBeenLastCalledWith(
+			"Fix search",
+			"Question: Deploy?",
+			"attention",
+			{ data: { sessionId: "session-1" } },
+			expect.objectContaining({ notification: true, sound: true }),
+		);
+	});
+});
+
+describe("dsh-client-notify click-to-focus session", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+		delete (globalThis as unknown as { window?: unknown }).window;
+		delete (globalThis as unknown as { document?: unknown }).document;
+	});
+
+	it("invokes delivery.onClick on plain Notification onclick fallback", () => {
+		let instance:
+			| { onclick?: () => void; close: ReturnType<typeof vi.fn> }
+			| undefined;
+		const mockNotification = vi.fn().mockImplementation(function (this: {
+			onclick?: () => void;
+			close: ReturnType<typeof vi.fn>;
+		}) {
+			this.close = vi.fn();
+			instance = this;
+		});
+		(mockNotification as unknown as { permission: string }).permission =
+			"granted";
+		const focusMock = vi.fn();
+		const onClick = vi.fn();
+		(globalThis as unknown as { document: unknown }).document = {
+			hasFocus: () => false,
+			hidden: true,
+		};
+		(globalThis as unknown as { window: unknown }).window = {
+			Notification: mockNotification,
+			focus: focusMock,
+		};
+		Object.defineProperty(globalThis, "navigator", {
+			value: {},
+			configurable: true,
+		});
+
+		notifyModule.showBrowserNotification(
+			"Fix search",
+			"Question: Continue?",
+			"attention",
+			{ data: { sessionId: "session-1" } },
+			{ notification: true, sound: false, onClick },
+		);
+
+		expect(instance?.onclick).toBeTypeOf("function");
+		instance?.onclick?.();
+		expect(focusMock).toHaveBeenCalledTimes(1);
+		expect(onClick).toHaveBeenCalledTimes(1);
+		expect(instance?.close).toHaveBeenCalledTimes(1);
+	});
+
+	it("calls uiWorkspace.openSession on dsh-notify:focus service worker messages", () => {
+		let messageListener: ((event: MessageEvent) => void) | undefined;
+		Object.defineProperty(globalThis, "navigator", {
+			value: {
+				serviceWorker: {
+					addEventListener: vi.fn(
+						(type: string, listener: (event: MessageEvent) => void) => {
+							if (type === "message") messageListener = listener;
+						},
+					),
+					removeEventListener: vi.fn(),
+				},
+			},
+			configurable: true,
+		});
+
+		const openSession = vi.fn();
+		const ctx = new Context();
+		ctx.provide("remote", { $on: () => () => {} });
+		ctx.provide("sessions", {
+			list: {
+				getSnapshot: () => ({ ids: [], byId: {} }),
+				subscribe: () => () => {},
+			},
+			subagentAddress: () => undefined,
+		});
+		const sessionStatus = {
+			getSnapshot: () => new Map(),
+			subscribe: () => () => {},
+		};
+		ctx.provide("uiSession", { sessionStatus });
+		ctx.provide("uiSession:sessionStatus", sessionStatus);
+		ctx.provide("uiWorkspace", { openSession });
+
+		apply(ctx);
+
+		messageListener?.({
+			data: { type: "dsh-notify:focus", sessionId: "session-42" },
+		} as MessageEvent);
+
+		expect(openSession).toHaveBeenCalledWith("session-42");
+	});
+
+	it("prefers sessionTabs.select when sessionTabs is mounted", async () => {
+		let messageListener: ((event: MessageEvent) => void) | undefined;
+		Object.defineProperty(globalThis, "navigator", {
+			value: {
+				serviceWorker: {
+					addEventListener: vi.fn(
+						(type: string, listener: (event: MessageEvent) => void) => {
+							if (type === "message") messageListener = listener;
+						},
+					),
+					removeEventListener: vi.fn(),
+				},
+			},
+			configurable: true,
+		});
+
+		const openSession = vi.fn();
+		const select = vi.fn();
+		const ctx = new Context();
+		ctx.provide("remote", { $on: () => () => {} });
+		ctx.provide("sessions", {
+			list: {
+				getSnapshot: () => ({ ids: [], byId: {} }),
+				subscribe: () => () => {},
+			},
+			subagentAddress: () => undefined,
+		});
+		const sessionStatus = {
+			getSnapshot: () => new Map(),
+			subscribe: () => () => {},
+		};
+		ctx.provide("uiSession", { sessionStatus });
+		ctx.provide("uiSession:sessionStatus", sessionStatus);
+		ctx.provide("uiWorkspace", { openSession });
+		ctx.provide("sessionTabs", { select });
+
+		apply(ctx);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		messageListener?.({
+			data: { type: "dsh-notify:focus", sessionId: "session-99" },
+		} as MessageEvent);
+
+		expect(select).toHaveBeenCalledWith("session-99");
+		expect(openSession).not.toHaveBeenCalled();
 	});
 });

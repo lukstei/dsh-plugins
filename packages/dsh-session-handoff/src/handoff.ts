@@ -1,5 +1,5 @@
 import { boundContextSummary, type ContentBlock } from "@deepseek-ai/dsh-llm";
-import type { SessionEvent, TurnEndReason } from "@deepseek-ai/dsh-session";
+import type { TurnEndReason } from "@deepseek-ai/dsh-session";
 import type { SessionLogSnapshot } from "@deepseek-ai/dsh-session-query";
 import { scratchDirectory } from "@lukstei/dsh-scratch-dir";
 import { commandRuns } from "@lukstei/dsh-util/folds";
@@ -8,8 +8,19 @@ import {
 	gitReviewArgsSchema,
 	type ReviewOrigin,
 } from "@lukstei/dsh-util/hack/git-review-record";
+import {
+	type HandoffMessageSource,
+	isLegacyHandoffInstruction,
+} from "@lukstei/dsh-util/parent-session";
 import { reviewCommit, shortSha } from "@lukstei/dsh-util/review";
 import type { PresentedReviewScope } from "@lukstei/dsh-util/types";
+
+export {
+	foldParent,
+	NO_PARENT,
+	type ParentState,
+	parentSessionId,
+} from "@lukstei/dsh-util/parent-session";
 
 /**
  * Bounds on quoted text. Quotes keep a head and a tail; the last RECENT_TURNS use a
@@ -35,24 +46,6 @@ const OLDER_TURNS = 30;
 const COMMIT_MAX = 50;
 /** Replies kept for the last work turns of each frozen ancestor session. */
 const COMPACT_REPLIES = 5;
-
-/** The first line of legacy handoff follow-ups, before sessions carried the parent in their source. */
-const LEGACY_INSTRUCTION_LINE =
-	/^The handoff brief for session (\S+) is at (.+)\.$/;
-
-/** Producer-owned source of the follow-up that starts a handed-off session. */
-export interface HandoffMessageSource {
-	readonly kind: "handoff";
-	readonly form: "notice";
-	readonly summary: string;
-	readonly parentSessionId: string;
-}
-
-declare module "@deepseek-ai/dsh-llm" {
-	interface MessageSourceMap {
-		handoff: HandoffMessageSource;
-	}
-}
 
 export function handoffSource(parentSessionId: string): HandoffMessageSource {
 	return {
@@ -149,46 +142,6 @@ export function gitReviewRuns(snapshot: SessionLogSnapshot): {
 		});
 	}
 	return [...runs.values()];
-}
-
-export interface ParentState {
-	/** The first user message has been seen, so the parent is final. */
-	readonly settled: boolean;
-	readonly parent: string | null;
-}
-
-export const NO_PARENT: ParentState = { settled: false, parent: null };
-
-/**
- * Reads the parent from the handoff follow-up, which can only be the first message.
- * Older logs carry the parent id in the instruction text instead of the source.
- */
-export function foldParent(
-	state: ParentState,
-	event: SessionEvent,
-): ParentState {
-	if (state.settled || event.type !== "user/message") return state;
-	const source = event.data.source;
-	if (source.kind === "handoff") {
-		const parent = source.parentSessionId;
-		return {
-			settled: true,
-			parent: typeof parent === "string" && parent !== "" ? parent : null,
-		};
-	}
-	if (source.kind !== "user") return state;
-	const text = blockText(event.data.content);
-	if (text === "") return state;
-	const match = LEGACY_INSTRUCTION_LINE.exec(text.split("\n", 1)[0]);
-	return { settled: true, parent: match === null ? null : match[1] };
-}
-
-/** Id of the session whose brief this session was started from. */
-export function parentSessionId(
-	snapshot: SessionLogSnapshot,
-): string | undefined {
-	const { parent } = snapshot.events.reduce(foldParent, NO_PARENT);
-	return parent === null ? undefined : parent;
 }
 
 /**
@@ -384,11 +337,9 @@ function foldSession(snapshot: SessionLogSnapshot): SessionSummary {
 				if (source.kind !== "user") break;
 				const text = blockText(event.data.content);
 				if (text === "") break;
-				const instruction = sawUserMessage
-					? null
-					: LEGACY_INSTRUCTION_LINE.exec(text.split("\n", 1)[0]);
+				const instruction = !sawUserMessage && isLegacyHandoffInstruction(text);
 				sawUserMessage = true;
-				if (instruction !== null) {
+				if (instruction) {
 					if (open !== undefined) open.isHandoff = true;
 					break;
 				}

@@ -327,7 +327,7 @@ export function apply(ctx: ClientContext): void {
 			"slots",
 			"uiWorkspace",
 			"remote",
-			"remote.workspaceFiles",
+			"remote:workspaceFiles",
 			"sidebarRight",
 		],
 		apply(overlayCtx) {
@@ -337,14 +337,14 @@ export function apply(ctx: ClientContext): void {
 				readFile: (sessionId, path, offset, signal) =>
 					overlayCtx.remote.workspaceFiles.read(
 						sessionId,
-						path,
+						{ path },
 						{ offset },
 						signal,
 					),
 				readBytes: (sessionId, path, signal) =>
 					overlayCtx.remote.workspaceFiles.readBytes(
 						sessionId,
-						path,
+						{ path },
 						{},
 						signal,
 					),

@@ -668,7 +668,7 @@ export function ScheduleScriptCommandCard({
 }
 
 export const name = "dsh-schedule-script";
-export const inject = ["slots", "remote", "remote.schedule"] as const;
+export const inject = ["slots", "remote", "remote:schedule"] as const;
 
 export function apply(ctx: ClientContext): void {
 	// Register in prompt toolbar (conversation.input.left) at order 85

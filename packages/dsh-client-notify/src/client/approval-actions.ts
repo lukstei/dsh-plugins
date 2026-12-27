@@ -22,6 +22,12 @@ export interface ApprovalActionMessage {
 	readonly decision: ApprovalActionDecision;
 }
 
+/** Message posted by the Service Worker when a notification body is clicked. */
+export interface FocusSessionMessage {
+	readonly type: "dsh-notify:focus";
+	readonly sessionId: SessionId;
+}
+
 export const APPROVAL_ACTIONS = [
 	{ action: "approve", title: "Allow" },
 	{ action: "reject", title: "Reject" },
@@ -55,6 +61,19 @@ export function isApprovalActionMessage(
 		(record.decision === "approve" || record.decision === "reject") &&
 		typeof record.interactionKey === "string" &&
 		record.interactionKey !== "" &&
+		typeof record.sessionId === "string" &&
+		record.sessionId !== ""
+	);
+}
+
+/** Validate a Service Worker focus message before switching sessions. */
+export function isFocusSessionMessage(
+	value: unknown,
+): value is FocusSessionMessage {
+	if (typeof value !== "object" || value === null) return false;
+	const record = value as Record<string, unknown>;
+	return (
+		record.type === "dsh-notify:focus" &&
 		typeof record.sessionId === "string" &&
 		record.sessionId !== ""
 	);

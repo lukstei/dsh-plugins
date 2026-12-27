@@ -8,7 +8,9 @@ import {
 	evaluateStepCondition,
 	formatStepPrompt,
 	interpolateTemplate,
+	reachableStepIndices,
 	resolveGate,
+	stepDisplayPosition,
 } from "../parser.ts";
 import type {
 	WorkflowDocument,
@@ -52,7 +54,11 @@ export function planStep(input: PlanInput): StepPlan {
 	if (step.if && !evaluateStepCondition(step.if, args, outputs))
 		return { kind: "skip" };
 	const stepName = interpolateTemplate(step.name, args, outputs);
-	const stepLabel = `Step ${stepIndex + 1} of ${doc.steps.length}: ${stepName}`;
+	const pos = stepDisplayPosition(
+		stepIndex,
+		reachableStepIndices(doc, args),
+	) ?? { index: stepIndex, total: doc.steps.length };
+	const stepLabel = `Step ${pos.index + 1} of ${pos.total}: ${stepName}`;
 	if (step.kind === "print") {
 		return {
 			kind: "print",
@@ -84,8 +90,8 @@ export function planStep(input: PlanInput): StepPlan {
 		stepLabel,
 		gate,
 		promptText: formatStepPrompt({
-			stepIndex,
-			totalSteps: doc.steps.length,
+			stepIndex: pos.index,
+			totalSteps: pos.total,
 			stepName,
 			workflowName: doc.name ? interpolateTemplate(doc.name, args) : undefined,
 			prompt: interpolateTemplate(step.prompt, args, outputs),

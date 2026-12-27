@@ -174,6 +174,16 @@ describe("Done lane truncation", () => {
 	});
 });
 
+describe("card footer alignment", () => {
+	it("keeps the lane note and session links in one trailing group", () => {
+		const trailing = rule(".dsh-kanban-card-footer-trailing");
+		expect(trailing).toContain("display: inline-flex");
+		expect(trailing).toContain("align-items: center");
+		expect(trailing).toContain("gap: 8px");
+		expect(trailing).toContain("flex: none");
+	});
+});
+
 describe("lane header affordance", () => {
 	// regression: the wide-screen override used to sit above the base rule, so the
 	// pointer cursor won at every width while folding only worked on narrow screens

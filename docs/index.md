@@ -5,9 +5,6 @@ hero:
   name: "@lukstei/dsh-plugins"
   text: Run several coding agents in parallel
   tagline: Plugins for DeepSeek Harness that add a Kanban board, a focused session workspace, git review and deterministic workflows and schedules.
-  image:
-    src: /assets/hero-sidecar.webp
-    alt: Sidecar card in the session workspace, showing the timeline and current turn
   actions:
     - theme: brand
       text: Install
@@ -34,9 +31,9 @@ features:
   - title: Session handoff
     details: Continue a long session in a fresh one with a brief.
     link: /guide/dsh-session-handoff
-  - title: Sidecar card
-    details: See each session's goal, current request and problems at a glance.
-    link: /guide/dsh-sidecar
+  - title: Session references
+    details: Open phrase references across a session and its handoff parents.
+    link: /guide/dsh-session-ref
   - title: YAML workflows
     details: Rerun a multi-step routine from a YAML file.
     link: /guide/dsh-yaml-workflow

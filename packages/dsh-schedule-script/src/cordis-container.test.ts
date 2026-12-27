@@ -57,7 +57,7 @@ test("client plugin is a valid cordis plugin with apply and inject", async () =>
 
 	const ctx = new Context();
 	const registeredSlots = new Map<string, unknown>();
-	ctx.provide("remote.schedule", {});
+	ctx.provide("remote:schedule", {});
 	ctx.provide("remote", {
 		schedule: { catalog: async () => ({ ok: true, value: [] }) },
 		$on: () => () => {},
@@ -94,7 +94,7 @@ test("conversation.input.left slot registration injects sessionId and remote", a
 				inject?: (id: string) => { sessionId: string; ctx: unknown };
 		  }
 		| undefined;
-	ctx.provide("remote.schedule", {});
+	ctx.provide("remote:schedule", {});
 	ctx.provide("remote", {
 		schedule: { catalog: async () => ({ ok: true, value: [] }) },
 		$on: () => () => {},

@@ -146,11 +146,11 @@ test.each([
 			),
 			searchSessions: async () => ({
 				ok: true,
-				value: { items: [], hasMore: false },
+				value: { items: [], hasMore: false, complete: true },
 			}),
 			searchSessionEvents: async () => ({
 				ok: true,
-				value: { items: [] },
+				value: { items: [], complete: true },
 			}),
 			searchResultLimit: 20,
 			searchViewStore: new KanbanSearchViewStore(),

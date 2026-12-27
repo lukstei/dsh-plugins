@@ -5,6 +5,7 @@ import {
 	approvalOutcome,
 	isAnswerableApproval,
 	isApprovalActionMessage,
+	isFocusSessionMessage,
 } from "./approval-actions.ts";
 
 const sid = "session-1" as SessionId;
@@ -89,6 +90,28 @@ describe("approval action message validation", () => {
 				sessionId: "",
 				decision: "reject",
 			}),
+		).toBe(false);
+	});
+});
+
+describe("focus session message validation", () => {
+	it("accepts a valid focus message", () => {
+		expect(
+			isFocusSessionMessage({
+				type: "dsh-notify:focus",
+				sessionId: sid,
+			}),
+		).toBe(true);
+	});
+
+	it("rejects malformed focus messages", () => {
+		expect(isFocusSessionMessage(null)).toBe(false);
+		expect(isFocusSessionMessage({ type: "dsh-notify:focus" })).toBe(false);
+		expect(
+			isFocusSessionMessage({ type: "dsh-notify:focus", sessionId: "" }),
+		).toBe(false);
+		expect(
+			isFocusSessionMessage({ type: "dsh-notify:action", sessionId: sid }),
 		).toBe(false);
 	});
 });

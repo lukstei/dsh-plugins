@@ -77,7 +77,7 @@ test.each([true, false])(
 			},
 		};
 		ctx.provide("uiSession", { sessionStatus });
-		ctx.provide("uiSession.sessionStatus", sessionStatus);
+		ctx.provide("uiSession:sessionStatus", sessionStatus);
 		const emit = () => {
 			for (const cb of statusListeners) cb();
 		};

@@ -72,7 +72,7 @@ export function gitReviewDoneText(scope: PresentedReviewScope): string {
 
 /**
  * Where a copied review card was first presented. `turn` belongs to `session`, which need
- * not be the session holding the copy, so the Sidecar can place the row at its origin.
+ * not be the session holding the copy; the origin survives a card copied by a handoff.
  */
 export const reviewOriginSchema = z.object({
 	session: z.string().min(1),

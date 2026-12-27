@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-client-notify",
-	"version": "0.3.0-rc.4.2",
+	"version": "0.4.0-rc.1.1",
 	"description": "Client-side browser desktop notification plugin for DeepSeek Harness",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -48,7 +48,8 @@
 				"@deepseek-ai/dsh-api-remotes",
 				"@deepseek-ai/dsh-api-session-controller",
 				"@deepseek-ai/dsh-client-ui-session",
-				"@deepseek-ai/dsh-client-ui-session-status"
+				"@deepseek-ai/dsh-client-ui-session-status",
+				"@deepseek-ai/dsh-client-ui-workspace"
 			]
 		}
 	},
@@ -56,10 +57,14 @@
 		"@deepseek-ai/cordis": "catalog:",
 		"@deepseek-ai/dsh-api-remotes": "catalog:",
 		"@deepseek-ai/dsh-api-session-controller": "catalog:",
+		"@deepseek-ai/dsh-client-config": "catalog:",
 		"@deepseek-ai/dsh-client-ui-session": "catalog:",
 		"@deepseek-ai/dsh-client-ui-session-status": "catalog:",
+		"@deepseek-ai/dsh-client-ui-workspace": "catalog:",
 		"@deepseek-ai/dsh-host-webserver": "catalog:",
 		"@deepseek-ai/dsh-session": "catalog:",
+		"@deepseek-ai/schemastery": "catalog:",
+		"@lukstei/dsh-client-session-tabs": "workspace:*",
 		"@types/node": "catalog:",
 		"tsdown": "catalog:",
 		"typescript": "catalog:",
@@ -71,8 +76,10 @@
 		"@deepseek-ai/dsh-api-session-controller": "*",
 		"@deepseek-ai/dsh-client-ui-session": "*",
 		"@deepseek-ai/dsh-client-ui-session-status": "*",
+		"@deepseek-ai/dsh-client-ui-workspace": "*",
 		"@deepseek-ai/dsh-host-webserver": "*",
-		"@deepseek-ai/dsh-session": "*"
+		"@deepseek-ai/dsh-session": "*",
+		"@deepseek-ai/schemastery": "*"
 	},
 	"dependencies": {
 		"@lukstei/dsh-util": "workspace:*"

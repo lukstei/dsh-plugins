@@ -4,18 +4,18 @@
  * FORBIDDEN: I/O; imports from legacy runner/effects/fold/transitions files; deciding state other than by returning facts.
  */
 
-import path from "node:path";
 import { isRecord } from "@lukstei/dsh-util/json";
 import { z } from "zod";
 import {
-	buildSubagentOutputSchema,
 	evaluateStepCondition,
 	formatSubagentPrompt,
 	interpolateSubagentConfig,
 	interpolateTemplate,
+	reachableStepIndices,
 	resolveGate,
 	resolveModelShortcut,
 	resolveRawSubagent,
+	stepDisplayPosition,
 } from "../parser.ts";
 import { waveItemKey } from "../state/index.ts";
 import type {
@@ -82,7 +82,11 @@ export function planSubagentStep(input: SubagentPlanInput): SubagentPlan {
 	if (step.if && !evaluateStepCondition(step.if, args, outputs))
 		return { kind: "skip" };
 	const stepName = interpolateTemplate(step.name, args, outputs);
-	const stepLabel = `Step ${stepIndex + 1} of ${doc.steps.length}: ${stepName}`;
+	const pos = stepDisplayPosition(
+		stepIndex,
+		reachableStepIndices(doc, args),
+	) ?? { index: stepIndex, total: doc.steps.length };
+	const stepLabel = `Step ${pos.index + 1} of ${pos.total}: ${stepName}`;
 	const gate = resolveGate(step.gate, args, outputs, stepName);
 	const declared = step.outputs ?? {};
 	const hasOutputs = Object.keys(declared).length > 0;
@@ -115,9 +119,6 @@ export function planSubagentStep(input: SubagentPlanInput): SubagentPlan {
 			interpolateSubagentConfig(baseConfig, args, outputs),
 			input.modelShortcuts,
 		),
-		outputSchema: hasOutputs
-			? buildSubagentOutputSchema(declared, input.resolvedOutputPaths)
-			: undefined,
 		outputs: step.outputs,
 		output: step.output,
 		resolvedOutputPaths: hasOutputs ? input.resolvedOutputPaths : {},
@@ -146,7 +147,7 @@ export function planSubagentStep(input: SubagentPlanInput): SubagentPlan {
 				promptText: interpolateTemplate(request.promptText, args, outputs, {
 					item: value,
 				}),
-				stepLabel: `Step ${stepIndex + 1} (${index + 1}/${values.length}): ${stepName} [${value}]`,
+				stepLabel: `Step ${pos.index + 1} (${index + 1}/${values.length}): ${stepName} [${value}]`,
 			},
 		})),
 		gate,
@@ -225,7 +226,9 @@ function structuredString(
 		return {
 			message: `Step ${stepIndex + 1} subagent failed to produce required structured outputs`,
 		};
-	const value = result.structured[name];
+	const value = Object.hasOwn(result.structured, name)
+		? result.structured[name]
+		: undefined;
 	if (typeof value !== "string" || value.length === 0)
 		return {
 			message: `Step ${stepIndex + 1} subagent structured output '${name}' is missing or empty`,
@@ -276,18 +279,13 @@ export function collectStepOutputs(input: {
 	const declared = Object.entries(step.outputs ?? {});
 	if (declared.length > 0) {
 		for (const [name, def] of declared) {
-			const value = structuredString(single.result, name, stepIndex);
-			if (typeof value !== "string")
-				return { kind: "invalid", itemKey: single.key, ...value };
-			if (def.type === "string") values.push({ name, value });
-			else {
+			if (def.type === "string") {
+				const value = structuredString(single.result, name, stepIndex);
+				if (typeof value !== "string")
+					return { kind: "invalid", itemKey: single.key, ...value };
+				values.push({ name, value });
+			} else {
 				const expected = input.resolvedOutputPaths[name];
-				if (path.resolve(value) !== path.resolve(expected))
-					return {
-						kind: "invalid",
-						itemKey: single.key,
-						message: `Step ${stepIndex + 1} subagent file output '${name}' returned path '${value}', expected '${expected}'`,
-					};
 				files.push({ name, path: expected });
 			}
 		}

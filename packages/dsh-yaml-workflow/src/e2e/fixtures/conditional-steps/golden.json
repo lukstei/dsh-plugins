@@ -12,7 +12,7 @@
 		{
 			"kind": "step",
 			"step": 1,
-			"label": "Step 2 of 14: Generate Report Output"
+			"label": "Step 1 of 5: Generate Report Output"
 		},
 		{
 			"kind": "print",

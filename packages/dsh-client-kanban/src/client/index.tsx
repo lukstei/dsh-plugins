@@ -12,6 +12,7 @@ import type { MainPanelId } from "@deepseek-ai/dsh-client-ui-layout/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { RemoteResult } from "@deepseek-ai/dsh-typert-protocol";
 import { fileAddressFor } from "@deepseek-ai/dsh-util-workspace-path";
+import type { WorkingDirectoryHost } from "@deepseek-ai/dsh-working-directory/types";
 import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
 import { clientSessionService } from "@lukstei/dsh-util/hack/client-sessions";
 import {
@@ -46,7 +47,10 @@ import { createNavigation } from "./navigation.ts";
 import { OPENED_STORAGE_KEY, trackOpenedSessions } from "./opened-sessions.ts";
 import { ScratchFilesMenu } from "./ScratchFilesMenu.tsx";
 import { TitleSessionLinks } from "./SessionLinks.tsx";
-import { loadScratchFiles } from "./scratch-files.ts";
+import {
+	loadScratchFiles,
+	sessionWorkspaceDirectory,
+} from "./scratch-files.ts";
 import { KanbanSearchViewStore } from "./search-state.ts";
 import { sidebarModeStore } from "./sidebar-mode.ts";
 import {
@@ -67,7 +71,7 @@ export const inject = [
 	"sessions",
 	"workspaces",
 	"uiSession",
-	"uiSession.sessionStatus",
+	"uiSession:sessionStatus",
 	"layout",
 ] as const;
 
@@ -76,6 +80,28 @@ async function sendKanbanCommand(
 	payload: KanbanPayload,
 ): Promise<void> {
 	await session.command(`/kanban ${JSON.stringify(payload)}`);
+}
+
+function isWorkingDirectoryHost(value: unknown): value is WorkingDirectoryHost {
+	if (typeof value !== "object" || value === null) return false;
+	const id: unknown = Reflect.get(value, "id");
+	const cwd: unknown = Reflect.get(value, "cwd");
+	return typeof id === "string" && id.length > 0 && typeof cwd === "string";
+}
+
+/**
+ * Purpose: Read the selected non-local execution host of one open session.
+ * Contract:
+ * - Inputs: The open session binding.
+ * - Outputs: The host id when the session's working-directory host projection
+ *   names one, otherwise undefined for the local filesystem.
+ * - Throws / Errors: Never throws; a malformed snapshot counts as local.
+ */
+function executionHostIdOf(binding: SessionBinding): string | undefined {
+	const host: unknown = binding.session.projections
+		.faceOf("workingDirectoryHost")
+		.getSnapshot();
+	return isWorkingDirectoryHost(host) ? host.id : undefined;
 }
 
 /**
@@ -95,6 +121,7 @@ export function apply(ctx: ClientContext): void {
 		"retain",
 		"refresh",
 		"refreshProjections",
+		"binding",
 	]);
 	const workspaces = ctx.workspaces;
 	const uiSession = ctx.uiSession;
@@ -138,7 +165,7 @@ export function apply(ctx: ClientContext): void {
 		async apply(remoteCtx) {
 			await remoteCtx.remote.$mount(searchRemote);
 			remoteCtx.plugin({
-				inject: ["remote.kanban"],
+				inject: ["remote:kanban"],
 				apply(searchCtx) {
 					searchApi = {
 						searchSessions: searchCtx.remote.kanban.search.bind(
@@ -387,7 +414,7 @@ export function apply(ctx: ClientContext): void {
 	// Cordis admits the `remote` property access by its own inject name, so the nested
 	// `remote.workspaceFiles` alone would throw "cannot get property remote without inject".
 	ctx.plugin({
-		inject: ["sessionTabs", "remote", "remote.workspaceFiles"],
+		inject: ["sessionTabs", "remote", "remote:workspaceFiles"],
 		apply(scratchCtx) {
 			scratchCtx.effect(
 				() =>
@@ -398,17 +425,30 @@ export function apply(ctx: ClientContext): void {
 								id: "kanban.scratch-files",
 								order: 11,
 								inject: (shownId) => ({
-									loadScratch: (ownerId: SessionId, signal: AbortSignal) =>
-										loadScratchFiles(
+									loadScratch: (ownerId: SessionId, signal: AbortSignal) => {
+										const binding = sessions.binding(ownerId);
+										const workspaceRoot =
+											binding === undefined
+												? sessionWorkspaceDirectory(
+														sessions.list.getSnapshot().byId[ownerId],
+													)
+												: binding.session.executionWorkingDirectory();
+										const hostId =
+											binding === undefined
+												? undefined
+												: executionHostIdOf(binding);
+										return loadScratchFiles(
 											ownerId,
+											workspaceRoot,
 											(path, requestSignal) =>
 												scratchCtx.remote.workspaceFiles.list(
 													ownerId,
-													path,
+													hostId === undefined ? { path } : { hostId, path },
 													requestSignal,
 												),
 											signal,
-										),
+										);
+									},
 									openFile: (ownerId: SessionId, path: string) =>
 										scratchCtx.sessionTabs.open(shownId, {
 											kind: "file",

@@ -42,7 +42,7 @@ dsh plugin --profile <profile> add @lukstei/dsh-session-handoff
 
 The shipped [`cordis.patch.yml`](cordis.patch.yml) mounts `id: session-handoff` with default thresholds (see [Configuration](#configuration) to override them in your profile `cordis.patch.yml`).
 
-Required Host services (`inject`): `commands`, `llm`, `sessionQuery`, `workingDirectory`, `sessionController`, `sessionTitle`, `workspaceRegistry`, `sessionProjections`. Workspace dependencies: [`@lukstei/dsh-scratch-dir`](../dsh-scratch-dir/README.md) (`scratchDirectory()`), [`@lukstei/dsh-util`](../dsh-util/README.md) (`buildHandoffArgs` for the carried Sidecar card, `carriedApprovalsArgs` and `TOOL_APPROVALS_RECORD` for the carried approvals, review scope parsing for the Git cards).
+Required Host services (`inject`): `commands`, `llm`, `sessionQuery`, `workingDirectory`, `sessionController`, `sessionTitle`, `workspaceRegistry`, `sessionProjections`. Workspace dependencies: [`@lukstei/dsh-scratch-dir`](../dsh-scratch-dir/README.md) (`scratchDirectory()`), [`@lukstei/dsh-util`](../dsh-util/README.md) (`carriedApprovalsArgs` and `TOOL_APPROVALS_RECORD` for the carried approvals, review scope parsing for the Git cards).
 
 The client half needs `@deepseek-ai/dsh-api-session-controller`, `@deepseek-ai/dsh-client-ui-chat` and [`@lukstei/dsh-client-session-tabs`](../dsh-client-session-tabs/README.md). Build it with `pnpm build` (emits `dist/client.js`); rebuild and restart after changing `src/client/`. The client bundle is marked `immediately` because no route lazily pulls it in; without stage-one prefetch its watcher would never register.
 
@@ -86,7 +86,7 @@ Server-side and client-side entries.
 
 A small gauge button beside the send button marks a session worth handing off: yellow at 100k prompt tokens, red at 150k. After 5 idle minutes the prompt cache is cold and the bars drop to 70k and 100k. Both bars are also capped at 60% and 80% of the model's context window. For ACP agent sessions, which never report usage to DSH, it reads the agent's context usage from `@zaimokuza/dsh-acp-adapter` once per finished turn. The adapter is an optional peer dependency: without it the ring only covers regular DSH sessions. Clicking the button runs `/handoff` directly; it is disabled while a turn is running or a handoff is in flight. Thresholds live in `src/client/level.ts`.
 
-Code imports (no mount): [`@lukstei/dsh-scratch-dir`](../dsh-scratch-dir/README.md) (`scratchDirectory`), [`@lukstei/dsh-util`](../dsh-util/README.md) (`buildHandoffArgs`; `carriedApprovalsArgs`, `TOOL_APPROVALS_RECORD` from `approvals`; `TOOL_APPROVALS_RECORD` from `approval-record`; `presentedReviewScopeSchema`, `reviewCommit` from `review`; `installStyles` from `client/styles.ts`).
+Code imports (no mount): [`@lukstei/dsh-scratch-dir`](../dsh-scratch-dir/README.md) (`scratchDirectory`), [`@lukstei/dsh-util`](../dsh-util/README.md) (`carriedApprovalsArgs`, `TOOL_APPROVALS_RECORD` from `approvals`; `TOOL_APPROVALS_RECORD` from `approval-record`; `presentedReviewScopeSchema`, `reviewCommit` from `review`; `installStyles` from `client/styles.ts`).
 
 Used by: nothing.
 
@@ -109,9 +109,8 @@ Any other argument is an error naming the expected form. A session chain with no
 6. Copies the source session's kanban links by replaying its `add-link` commands against the new agent, except `Resumed from session` links that earlier versions added.
 7. Copies the source session's Git review cards: its successful `git-review` command runs are appended to the new session (`command/run` + `command/done`, original `callId`, `scope` and origin) at the first `agent/pre-step`, after `turn/start`, with that turn's number. A run that has no origin yet records the source session and its own turn, so a chained handoff still names the session the commit was presented in. The conversation node of the review plugin rejects a card whose turn has not started, hence the hook. Without the review plugin the events are inert.
 8. Carries the source session's approved tools: one `session-tool-approvals` command run and done pair, written before the first turn, holds the source session id and every tool name the source had granted an `allowed-once` approval to, including per-call `ask`/unlisted grants, not only `ask-once` ones (the gate reads the set only for `ask-once`). A reader folds it as approved tools for the new session; the client hides its transcript row, and without that reader the events are inert. Approvals the source inherited from its own fork prefix are not carried, while a previous handoff's carried approvals are.
-9. Seeds the new session's Sidecar card: one `sidecar-handoff` command run carrying the source session's timeline, problems and language, written before the first turn. The live request/outcome block and the source card's failure notice are not carried. The record also tells the Sidecar plugin that this first turn only reads the brief, so it never summarizes it. Without the Sidecar plugin the events are inert.
-10. Writes `HANDOFF.md` into the new session's scratch directory and queues the read-the-brief follow-up.
-11. Returns `Handoff launched: <id>`.
+9. Writes `HANDOFF.md` into the new session's scratch directory and queues the read-the-brief follow-up.
+10. Returns `Handoff launched: <id>`.
 
 When the source session is the shown one, the client puts the new session in its place, moves any unsent composer text (including `@` mentions and quotes) into the new composer, and shows an info notice when the source draft held file or image attachments (which stay behind). A source that is not shown keeps its draft. Without the client bundle the session is created but not opened.
 
@@ -141,7 +140,7 @@ An up-arrow button before the session title (`sessionTabs.title.prefix`, id `ses
 
 ### Parent message card
 
-At the top of a handed-off session's transcript, before the collapsed handoff notice, a labeled card (`parent-message`) renders the parent session's last text-bearing assistant message as Markdown. The Host writes the exact message text at handoff time into a `handoff-parent-message` command run and done pair; a parent with no text-bearing assistant message writes no record and shows no card. The card is display-only: the message is not added to `HANDOFF.md`, the follow-up instruction, the system prompt or the model request. Because the record lives in the new session's log, the card survives reloads, history paging and deletion of the parent session. The client Definition claims both the record's `command/run` and `command/done` exclusively, so the built-in command renderer draws no generic row beside it.
+At the top of a handed-off session's transcript, before the collapsed handoff notice, a labeled card (`parent-message`) renders the parent session's last text-bearing assistant message as Markdown. The Host writes the exact message text at handoff time into a `handoff-parent-message` command run and done pair; a parent with no text-bearing assistant message writes no record and shows no card. The card is read-only: selecting its text shows the app's Quote text pill, and the F4 hint plugin labels its sentences, but the message is not added to `HANDOFF.md`, the follow-up instruction, the system prompt or the model request. Because the record lives in the new session's log, the card survives reloads, history paging and deletion of the parent session. The client Definition claims both the record's `command/run` and `command/done` exclusively, so the built-in command renderer draws no generic row beside it.
 
 ### Handoff command card
 
@@ -163,7 +162,7 @@ Files:
 - [`src/parent-message.ts`](src/parent-message.ts): the parent message record name, fixed command id, args schema and args writer, shared by Host and client.
 - [`src/client/handoff-command.ts`](src/client/handoff-command.ts): `/handoff` command-view card.
 - [`src/client/parent-message.ts`](src/client/parent-message.ts): `parent-message` Conversation node Definition and card renderer.
-- [`src/client/index.ts`](src/client/index.ts): client watcher and slot registrations.
+- [`src/client/index.ts`](src/client/index.ts): client watcher, slot registrations and the hidden view of legacy `sidecar-handoff` rows.
 - [`src/client/parent-button.ts`](src/client/parent-button.ts): title button. Tests sit beside each file.
 
 Details:
@@ -177,7 +176,8 @@ Details:
 - Kanban membership is a session-log fact: the board lists only sessions whose `kanban` projection is initialized, which happens when `/kanban` runs in that session. Hence the explicit `init`.
 - A session created by `cwd` alone is attached to no workspace and stays out of the sidebar tree until the next Host start, so the workspace id is used when available.
 - Turn attribution: `user/message` carries no turn number, so it is attributed to the most recently opened turn.
-- Parent message card: the client assigns the record a fixed `(kind, id)` so its run and done pair forms one Context even though `command/done` carries no name. Malformed or whitespace-only payloads build no node, and a done-only history page stays pending until its run loads. The record is written after the Sidecar seed and before the follow-up, so its row sorts above the handoff notice.
+- Parent message card: the client assigns the record a fixed `(kind, id)` so its run and done pair forms one Context even though `command/done` carries no name. Malformed or whitespace-only payloads build no node, and a done-only history page stays pending until its run loads. The record is written before the follow-up, so its row sorts above the handoff notice.
+- Legacy Sidecar records: the client registers a hidden command view for the removed plugin's `sidecar-handoff` seed, so handed-off sessions from before the removal keep their seed rows hidden.
 - Handoff chain: a handed-off session starts with a `handoff`-sourced follow-up (`kind: "handoff"`, `form: "notice"`, `summary`, `parentSessionId`). `readChain` looks for the handed-off session's previous `HANDOFF.md` in its creation working directory (`session.cwd`) and then its current working directory. When the brief is readable and well-formed, it copies its `## Earlier sessions` and `## Original goal`, reads only the direct parent through `sessionQuery.readSession`, and appends the parent's compact block; a missing parent (`SESSION_QUERY_SESSION_NOT_FOUND`) is skipped. Without a usable previous brief (missing, unreadable or malformed) it falls back to walking ancestors with `readSession` (cycle-guarded, deleted parent ends the walk) and renders each compactly. Older logs whose first user message starts with `The handoff brief for session <id> is at <file>.` are still recognized. The follow-up turn and the read of its brief file add no goal or turn.
 - The scratch path comes from `scratchDirectory()`; an unsafe id throws and the command returns an error.
 

@@ -13,7 +13,7 @@ const parent = SessionId("parent");
 
 /** One scratch file of the given session, addressed by its path below the scratch directory. */
 function file(sessionId: SessionId, displayPath: string): ScratchFile {
-	const path = `.agents/scratch/${sessionId}/${displayPath}`;
+	const path = `/repo/.agents/scratch/${sessionId}/${displayPath}`;
 	return {
 		path,
 		displayPath,

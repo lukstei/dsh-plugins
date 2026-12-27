@@ -228,12 +228,17 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 		return `${SCRATCH_ROOT}/${this.sessionId}/${filePath}`;
 	}
 
-	async checkFileWritten(resolvedPath: string): Promise<boolean> {
+	async checkFileWritten(
+		resolvedPath: string,
+		since?: { size: number; mtimeMs: number; ino: number },
+	): Promise<boolean> {
 		if (this.behavior.abortBeforeComplete) {
 			this.abortController.abort();
 		}
 		const content = this.files.get(resolvedPath);
-		return content !== undefined && content.length > 0;
+		if (content === undefined || content.length === 0) return false;
+		if (since !== undefined && content.length === since.size) return false;
+		return true;
 	}
 
 	async ensureScratchDirectory(): Promise<string> {
@@ -268,10 +273,15 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 		}
 
 		if (this.behavior.outputs) {
+			const latestRun = this.getLatestRun();
+			// Prefer the authoritative raw step index; stepLabel uses reachable display numbering.
 			const stepMatch = effect.stepLabel.match(/^Step (\d+)/);
-			const activeStepIndex = stepMatch
-				? Number(stepMatch[1]) - 1
-				: currentIndex;
+			const activeStepIndex =
+				latestRun?.state.status === "running"
+					? latestRun.state.step
+					: stepMatch
+						? Number(stepMatch[1]) - 1
+						: currentIndex;
 			const retryMatch = effect.stepLabel.match(/Output Retry (\d+)\/3/);
 			const currentAttempt = retryMatch ? Number(retryMatch[1]) + 1 : 1;
 			for (const sim of this.behavior.outputs) {
@@ -475,9 +485,10 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 			structuredResult = subagentBehavior.structured as
 				| Record<string, unknown>
 				| undefined;
-		} else if (effect.outputSchema?.properties) {
+		} else if (effect.outputs) {
+			// TODO(dsh-0.4): restore declared outputs contract after upgrade
 			structuredResult = {};
-			for (const propName of Object.keys(effect.outputSchema.properties)) {
+			for (const propName of Object.keys(effect.outputs)) {
 				if (effect.resolvedOutputPaths?.[propName]) {
 					structuredResult[propName] = effect.resolvedOutputPaths[propName];
 				}
@@ -510,6 +521,7 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 	async validateSubagentRoute(
 		config: SubagentConfig,
 		signal?: AbortSignal,
+		_options?: { readonly hasStringOutputs?: boolean },
 	): Promise<
 		| { readonly valid: true }
 		| { readonly valid: false; readonly message: string }

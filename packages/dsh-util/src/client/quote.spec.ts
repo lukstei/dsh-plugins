@@ -338,6 +338,17 @@ describe("quoteOf", () => {
 		);
 	});
 
+	it("quotes pathless markdown as plain text", () => {
+		document.body.innerHTML =
+			'<div data-quote="markdown"><p>Hello parent.</p></div>';
+		const text = document.querySelector("p")?.firstChild as Text;
+		const range = document.createRange();
+		range.selectNodeContents(text);
+		expect(quoteOf(range, "Hello parent.", "/w")).toEqual({
+			text: "Hello parent.",
+		});
+	});
+
 	it("numbers code rows and gives rendered markdown no lines", () => {
 		const code = source("code", ["a", "b", "c"]);
 		expect(pick(code[1], code[2])).toEqual({ path: "a.ts", lines: "2–3" });

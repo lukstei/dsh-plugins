@@ -1,7 +1,7 @@
 /**
  * Translates a DOM selection into a quote and inserts it into the composer. `quoteOf`
  * is the one place that maps rows to file lines; plugins bundle separately, so the
- * cross-bundle contract is only the `data-quote` and `data-quote-path` attributes.
+ * cross-bundle contract is the `data-quote` and optional `data-quote-path` attributes.
  */
 import type { InputActions } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import { writeClipboard } from "@deepseek-ai/dsh-client-ui-primitives";
@@ -16,7 +16,7 @@ import {
 } from "../hack/chat-dom.ts";
 import { getSelectedLineSpan } from "./useSelectionQuote.ts";
 
-/** What a quotable area contains; the cross-bundle contract is `data-quote` + `data-quote-path`. */
+/** What a quotable area contains; the cross-bundle contract is `data-quote` plus optional `data-quote-path`. */
 export type SourceKind = "markdown" | "code" | "diff";
 
 /** A quote to insert: the selected text and, in a file view, where it came from. */
@@ -100,7 +100,10 @@ export function quoteOf(
 	if (!(root instanceof HTMLElement)) return { text };
 	const kind = root.getAttribute(QUOTE_SOURCE_ATTRIBUTE);
 	const quotePath = root.getAttribute(QUOTE_PATH_ATTRIBUTE);
-	if (quotePath === null) throw new Error("quote source without a path");
+	if (quotePath === null) {
+		if (kind === "markdown") return { text };
+		throw new Error("quote source without a path");
+	}
 	const path = displayQuotePath(cwd, quotePath);
 	const span = kind === "markdown" ? null : getSelectedLineSpan(root, range);
 	if (span === null) return { text, source: { path } };

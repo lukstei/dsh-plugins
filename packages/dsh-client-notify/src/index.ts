@@ -1,10 +1,42 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type { WebRoute } from "@deepseek-ai/dsh-host-webserver";
+import Schema from "@deepseek-ai/schemastery";
+import { DEFAULT_NOTIFY_EVENTS, type NotifyEventsConfig } from "./config.ts";
 
+export type { NotifyConfig, NotifyEventsConfig } from "./config.ts";
+export { DEFAULT_NOTIFY_EVENTS } from "./config.ts";
 export type { WebRoute };
 
 export const name = "dsh-client-notify";
 export const inject = ["webServer"] as const;
+
+const notifyEventsSchema: Schema<NotifyEventsConfig> = Schema.object({
+	stop: Schema.boolean()
+		.default(true)
+		.description("Alert when a session stops running."),
+	permission: Schema.boolean()
+		.default(true)
+		.description("Alert on pending tool approvals and permission prompts."),
+	question: Schema.boolean()
+		.default(true)
+		.description("Alert on generic pending questions."),
+	error: Schema.boolean()
+		.default(true)
+		.description(
+			"Alert on other pending interactions (plan reviews never alert).",
+		),
+});
+
+export const Config = Schema.object({
+	notifications: notifyEventsSchema
+		.default({ ...DEFAULT_NOTIFY_EVENTS })
+		.volatile()
+		.description("Which event categories show a desktop notification."),
+	sound: notifyEventsSchema
+		.default({ ...DEFAULT_NOTIFY_EVENTS })
+		.volatile()
+		.description("Which event categories play a synthesized chime."),
+});
 
 export const SERVICE_WORKER_SCRIPT = `
 self.addEventListener('install', (event) => {
@@ -49,11 +81,22 @@ self.addEventListener('notificationclick', (event) => {
   if (event.action !== '') return;
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      const sessionId =
+        data && typeof data.sessionId === 'string' && data.sessionId !== ''
+          ? data.sessionId
+          : undefined;
       for (const client of clientList) {
+        if (sessionId) {
+          client.postMessage({
+            type: 'dsh-notify:focus',
+            sessionId,
+          });
+        }
         if ('focus' in client) {
           return client.focus();
         }
       }
+      if (clientList.length > 0) return;
       if (self.clients.openWindow) {
         return self.clients.openWindow('/');
       }

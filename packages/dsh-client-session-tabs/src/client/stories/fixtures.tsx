@@ -146,6 +146,7 @@ function workspace(
 ): WorkspaceView {
 	return {
 		workspaceId: WORKSPACE_ID,
+		defaultEnvironmentId: "env-local" as WorkspaceView["defaultEnvironmentId"],
 		title,
 		path: STORY_CWD,
 		sessionIds: [...sessionIds],

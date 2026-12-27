@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	ASSISTANT_STEP_SELECTOR,
 	CHAT_FLOW_KEY_ATTRIBUTE,
+	CHAT_NODE_KEY_ATTRIBUTE,
 	CHAT_TURN_ATTRIBUTE,
 	CODE_BLOCK_SELECTOR,
 	CODE_GUTTER_WIDTH_VARIABLE,
@@ -38,7 +39,7 @@ function observedChatMarkup(): void {
 	document.body.innerHTML = `
 		<div data-conversation-content data-conversation-session="session-demo">
 			<div data-conversation-scroll>
-				<div data-chat-flow-kind="assistant-step" data-chat-flow-key="flow-1">
+				<div data-chat-flow-kind="assistant-step" data-chat-flow-key="flow-1" data-chat-node-key="node-1">
 					<div data-variant="think"><p>reasoning</p></div>
 					<div class="md-code-block" style="--dsl-code-block-line-number-width: 3ch">
 						<div data-code-block-banner><button>copy</button></div>
@@ -83,6 +84,11 @@ describe("private Chat DOM contract", () => {
 		expect(
 			document.querySelector(`[${CHAT_FLOW_KEY_ATTRIBUTE}]`),
 		).not.toBeNull();
+		expect(
+			document
+				.querySelector(`[${CHAT_FLOW_KEY_ATTRIBUTE}]`)
+				?.getAttribute(CHAT_NODE_KEY_ATTRIBUTE),
+		).toBe("node-1");
 		expect(
 			document.querySelector(`[${CONVERSATION_SCROLL_ATTRIBUTE}]`),
 		).not.toBeNull();

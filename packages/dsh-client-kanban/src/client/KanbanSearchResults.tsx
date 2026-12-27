@@ -3,7 +3,7 @@ import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { SessionActivityDot } from "@lukstei/dsh-util/client/SessionActivityDot.tsx";
 import { formatAge } from "@lukstei/dsh-util/time";
 import { type ReactNode, useCallback, useRef, useState } from "react";
-import { findPhrase } from "../phrase.ts";
+import type { KanbanHighlightSpan } from "../search.ts";
 import type { KanbanLane } from "../types.ts";
 import { KanbanLoading } from "./KanbanLoading.tsx";
 import { getKanbanSessionTitle, getSessionTurnStart } from "./store.ts";
@@ -12,6 +12,7 @@ export interface KanbanSearchHit {
 	readonly session: SessionSummary;
 	readonly lane: KanbanLane;
 	readonly snippet: string;
+	readonly highlights: readonly KanbanHighlightSpan[];
 }
 
 export interface KanbanSearchEventMatch {
@@ -19,6 +20,7 @@ export interface KanbanSearchEventMatch {
 	readonly type: "user/message" | "assistant/message";
 	readonly time: number;
 	readonly snippet: string;
+	readonly highlights: readonly KanbanHighlightSpan[];
 }
 
 export interface KanbanSessionMatches {
@@ -26,6 +28,7 @@ export interface KanbanSessionMatches {
 	readonly loadingMore: boolean;
 	readonly items: readonly KanbanSearchEventMatch[];
 	readonly hasMore: boolean;
+	readonly complete: boolean;
 	readonly error?: string;
 	readonly onLoadMore: () => void;
 }
@@ -42,14 +45,18 @@ const MATCH_ROLE_LABELS: Record<KanbanSearchEventMatch["type"], string> = {
 	"assistant/message": "Assistant",
 };
 
-const normalizeSnippet = (text: string): string =>
-	text.replace(/\s+/g, " ").trim();
-
-/** Wrap every occurrence of the query phrase in <mark>, matching as the host search does. */
-function highlight(text: string, query: string) {
+/** Wrap provider UTF-16 highlight intervals in <mark> without disturbing offsets. */
+function highlightSpans(
+	text: string,
+	highlights: readonly KanbanHighlightSpan[],
+): ReactNode[] {
+	if (highlights.length === 0) return [text];
 	const parts: ReactNode[] = [];
 	let end = 0;
-	for (const [from, to] of findPhrase(text, query)) {
+	for (const span of highlights) {
+		const from = Math.max(end, Math.min(span.start, text.length));
+		const to = Math.max(from, Math.min(span.end, text.length));
+		if (to <= from) continue;
 		parts.push(text.slice(end, from));
 		parts.push(<mark key={from}>{text.slice(from, to)}</mark>);
 		end = to;
@@ -80,7 +87,7 @@ function ChevronIcon({ expanded }: { readonly expanded: boolean }) {
 /**
  * Purpose: Replace the board while searching with a newest-first session list, the selected session's collapsible matches inside it, beside a read-only conversation preview.
  * Contract:
- * - Inputs: Ranked hits, the raw query for highlighting, the focused hit, optional per-session match list/pagination, the preview body, search/first-search/error flags, focus/open/jump/clear callbacks, the results list's remembered scroll offset (`initialScrollTop`) and a scroll reporter (`onResultsScroll`).
+ * - Inputs: Ranked hits, the raw query key, the focused hit, optional per-session match list/pagination, the preview body, search/error flags, optional loading label, focus/open/jump/clear callbacks, the results list's remembered scroll offset (`initialScrollTop`) and a scroll reporter (`onResultsScroll`).
  * - Outputs: A spinner while searching; then focusable session rows with matching-message excerpts under the focused one (a click requests a preview jump), and a preview pane with an "Open session" action. The rows list applies `initialScrollTop` when it mounts and reports its own `scrollTop` as it scrolls.
  * - Throws / Errors: Never throws.
  */
@@ -91,7 +98,7 @@ export function KanbanSearchResults({
 	matches,
 	preview,
 	searching,
-	firstSearch,
+	searchingLabel,
 	hasError,
 	onFocus,
 	onOpen,
@@ -106,7 +113,7 @@ export function KanbanSearchResults({
 	readonly matches?: KanbanSessionMatches;
 	readonly preview: ReactNode;
 	readonly searching?: boolean;
-	readonly firstSearch?: boolean;
+	readonly searchingLabel?: string;
 	readonly hasError?: boolean;
 	readonly onFocus: (id: SessionId) => void;
 	readonly onOpen: (id: SessionId) => void;
@@ -130,17 +137,13 @@ export function KanbanSearchResults({
 	);
 	const matchesExpanded = collapsedQuery !== query;
 	if (hits.length === 0) {
-		if (searching)
+		if (searching) {
 			return (
 				<KanbanLoading
-					label="Searching session contents…"
-					slowNote={
-						firstSearch
-							? "Building the search index. The first search after DSH starts can take a while."
-							: undefined
-					}
+					label={searchingLabel ?? "Searching session contents…"}
 				/>
 			);
+		}
 		if (hasError || onClear === undefined) return null;
 		return (
 			<div className="dsh-kanban-results-empty">
@@ -163,11 +166,13 @@ export function KanbanSearchResults({
 	const loaded =
 		matches !== undefined &&
 		!matches.loading &&
-		(matches.items.length > 0 || matches.error !== undefined)
+		(matches.items.length > 0 ||
+			matches.error !== undefined ||
+			!matches.complete)
 			? matches
 			: undefined;
-	const showsMatches =
-		matchesExpanded && loaded !== undefined && loaded.items.length > 0;
+	const visibleMatches = loaded?.complete ? loaded.items : [];
+	const showsMatches = matchesExpanded && visibleMatches.length > 0;
 	const matchList = loaded !== undefined && (
 		<div className="dsh-kanban-preview-matches">
 			<button
@@ -180,18 +185,24 @@ export function KanbanSearchResults({
 					<ChevronIcon expanded={matchesExpanded} />
 					<span>
 						Matching messages
-						{loaded.items.length > 0 &&
-							` (${loaded.items.length}${loaded.hasMore ? "+" : ""})`}
+						{visibleMatches.length > 0 &&
+							` (${visibleMatches.length}${loaded.hasMore ? "+" : ""})`}
 					</span>
 				</span>
 			</button>
+			{!loaded.complete && (
+				<div className="dsh-kanban-preview-matches-error" role="status">
+					Matching messages are unavailable because this session's index is
+					incomplete.
+				</div>
+			)}
 			{matchesExpanded && (
 				<div className="dsh-kanban-preview-matches-body">
 					<ul
 						className="dsh-kanban-preview-matches-list"
 						aria-label="Matching messages"
 					>
-						{loaded.items.map((match) => (
+						{visibleMatches.map((match) => (
 							<li key={match.seq} className="dsh-kanban-preview-match-item">
 								<button
 									type="button"
@@ -209,7 +220,7 @@ export function KanbanSearchResults({
 										</span>
 									</span>
 									<span className="dsh-kanban-preview-match-snippet">
-										{highlight(normalizeSnippet(match.snippet), query)}
+										{highlightSpans(match.snippet, match.highlights)}
 									</span>
 								</button>
 							</li>
@@ -220,7 +231,7 @@ export function KanbanSearchResults({
 							Could not load all matches: {loaded.error}
 						</div>
 					)}
-					{loaded.hasMore && (
+					{loaded.complete && loaded.hasMore && (
 						<button
 							type="button"
 							className="dsh-kanban-btn-more-matches"
@@ -250,7 +261,7 @@ export function KanbanSearchResults({
 					aria-label="Search results"
 					onScroll={(event) => onResultsScroll(event.currentTarget.scrollTop)}
 				>
-					{hits.map(({ session, lane, snippet }) => (
+					{hits.map(({ session, lane, snippet, highlights }) => (
 						<li key={session.id}>
 							<button
 								type="button"
@@ -271,7 +282,7 @@ export function KanbanSearchResults({
 								</span>
 								{!(session.id === focusedId && showsMatches) && (
 									<span className="dsh-kanban-result-snippet">
-										{highlight(normalizeSnippet(snippet), query)}
+										{highlightSpans(snippet, highlights)}
 									</span>
 								)}
 							</button>

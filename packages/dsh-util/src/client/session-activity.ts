@@ -1,7 +1,7 @@
 /**
  * Session activity: which lane a session sits in, which alert it raises, and the states the
  * activity dot paints. One derivation for every surface that shows it — the Kanban board and
- * sidebar and the Sidecar card's Turn block.
+ * sidebar and the session workspace's subagent pill.
  *
  * The inputs are structural views of the two framework shapes the fold reads (a summary's
  * `running`/`blank`, a status's `pendingInteraction`). Importing the upstream client type

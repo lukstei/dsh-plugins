@@ -41,9 +41,6 @@ export interface KanbanSearchApi {
 	readonly searchSessionEvents: TypertRemoteNamespaceMap["kanban"]["searchEvents"];
 }
 
-// edge case: only the first search after DSH starts builds the index; a reload restarts the hint, which is harmless
-const succeededSearches = new WeakSet<KanbanSearchApi["searchSessions"]>();
-
 const EMPTY_SEARCH_STORE: ObservableSnapshot<KanbanSearchApi | undefined> = {
 	getSnapshot: () => undefined,
 	subscribe: () => () => {},
@@ -151,6 +148,13 @@ export function KanbanPane({
 	const [searchState, setSearchState] = useState<
 		| { status: "pending" }
 		| {
+				status: "indexing";
+				query: string;
+				role: KanbanSearchRole | undefined;
+				scope: string;
+				workspaceId: WorkspaceId | "ungrouped" | undefined;
+		  }
+		| {
 				status: "settled";
 				query: string;
 				role: KanbanSearchRole | undefined;
@@ -165,6 +169,7 @@ export function KanbanPane({
 		readonly sessionId: SessionId;
 		readonly items: readonly KanbanSearchEventMatch[];
 		readonly nextCursor?: number;
+		readonly complete: boolean;
 		readonly error?: string;
 	} | null>(null);
 	const [loadMoreRequest, setLoadMoreRequest] = useState<{
@@ -352,32 +357,61 @@ export function KanbanPane({
 		setSearchState({ status: "pending" });
 		if (query === "" || searchSessions === undefined) return;
 		const controller = new AbortController();
-		const timer = setTimeout(() => {
-			const sessionIds = searchRequestSchema.shape.sessionIds.parse(
-				JSON.parse(searchScope),
-			);
+		const sessionIds = searchRequestSchema.shape.sessionIds.parse(
+			JSON.parse(searchScope),
+		);
+		let retryDelay = 500;
+		const run = (continuation: boolean) => {
 			void searchSessions(
-				{ query, sessionIds, role: searchRole },
+				{
+					query,
+					sessionIds,
+					role: searchRole,
+					...(continuation ? { continuation: true } : {}),
+				},
 				controller.signal,
 			).then((result) => {
-				if (result.ok) succeededSearches.add(searchSessions);
-				if (!controller.signal.aborted) {
+				if (controller.signal.aborted) return;
+				// edge case: wait for full index coverage so the board shows all results or none
+				if (
+					result.ok &&
+					!result.value.complete &&
+					result.value.progress?.state === "indexing"
+				) {
 					setSearchState({
-						status: "settled",
+						status: "indexing",
 						query,
 						role: searchRole,
 						scope: searchScope,
 						workspaceId: effectiveWorkspaceId,
-						result,
 					});
+					timer = setTimeout(() => run(true), retryDelay);
+					retryDelay = Math.min(retryDelay * 2, 4000);
+					return;
 				}
+				setSearchState({
+					status: "settled",
+					query,
+					role: searchRole,
+					scope: searchScope,
+					workspaceId: effectiveWorkspaceId,
+					result,
+				});
 			});
-		}, 250);
+		};
+		let timer = setTimeout(() => run(false), 250);
 		return () => {
 			clearTimeout(timer);
 			controller.abort();
 		};
 	}, [query, searchRole, searchSessions, searchScope, effectiveWorkspaceId]);
+
+	const isIndexing =
+		searchState.status === "indexing" &&
+		searchState.query === query &&
+		searchState.role === searchRole &&
+		searchState.workspaceId === effectiveWorkspaceId &&
+		searchState.scope === searchScope;
 
 	const searchResult =
 		searchState.status === "settled" &&
@@ -389,7 +423,12 @@ export function KanbanPane({
 			: undefined;
 
 	const searchHits = useMemo(() => {
-		if (searchResult === undefined || !searchResult.ok) return [];
+		if (
+			searchResult === undefined ||
+			!searchResult.ok ||
+			!searchResult.value.complete
+		)
+			return [];
 		const byId = new Map(
 			(["todo", "active", "review", "done"] as const).flatMap((lane) =>
 				partitioned[lane].map((session) => [session.id, { session, lane }]),
@@ -398,7 +437,9 @@ export function KanbanPane({
 		return sortKanbanSearchHits(
 			searchResult.value.items.flatMap((item) => {
 				const entry = byId.get(item.sessionId);
-				return entry === undefined ? [] : [{ ...entry, snippet: item.snippet }];
+				return entry === undefined
+					? []
+					: [{ ...entry, snippet: item.snippet, highlights: item.highlights }];
 			}),
 		);
 	}, [searchResult, partitioned]);
@@ -460,7 +501,10 @@ export function KanbanPane({
 					role: searchRole,
 					sessionId: previewId,
 					items: result.value.items,
-					nextCursor: result.value.nextCursor,
+					nextCursor: result.value.complete
+						? result.value.nextCursor
+						: undefined,
+					complete: result.value.complete,
 				});
 			} else {
 				setEventSearch({
@@ -468,6 +512,7 @@ export function KanbanPane({
 					role: searchRole,
 					sessionId: previewId,
 					items: [],
+					complete: true,
 					error: result.error.message,
 				});
 			}
@@ -513,8 +558,11 @@ export function KanbanPane({
 					query,
 					role: searchRole,
 					sessionId: previewId,
-					items: [...baseItems, ...appended],
-					nextCursor: result.value.nextCursor,
+					items: result.value.complete ? [...baseItems, ...appended] : [],
+					nextCursor: result.value.complete
+						? result.value.nextCursor
+						: undefined,
+					complete: result.value.complete,
 				});
 			} else {
 				setEventSearch({
@@ -523,6 +571,7 @@ export function KanbanPane({
 					sessionId: previewId,
 					items: baseItems,
 					nextCursor: cursor,
+					complete: true,
 					error: result.error.message,
 				});
 			}
@@ -559,6 +608,7 @@ export function KanbanPane({
 						loadMoreRequest.sessionId === focusedHitId,
 					items: activeEventSearch?.items ?? [],
 					hasMore: activeEventSearch?.nextCursor !== undefined,
+					complete: activeEventSearch?.complete ?? true,
 					error: activeEventSearch?.error,
 					onLoadMore: () => {
 						if (
@@ -610,6 +660,9 @@ export function KanbanPane({
 	if (isSearching && searchResult !== undefined) {
 		if (!searchResult.ok) {
 			searchMessage = `Search failed: ${searchResult.error.message}`;
+		} else if (!searchResult.value.complete) {
+			searchMessage =
+				"Search is unavailable because the session index is incomplete.";
 		} else if (searchResult.value.hasMore) {
 			searchMessage = `Search limited to ${searchResultLimit} sessions in this workspace. Narrow your query.`;
 		} else if (searchHits.length === 0) {
@@ -845,11 +898,11 @@ export function KanbanPane({
 							setJump({ seq, query });
 						}}
 						searching={searchResult === undefined}
-						firstSearch={
-							searchSessions !== undefined &&
-							!succeededSearches.has(searchSessions)
+						searchingLabel={isIndexing ? "Indexing sessions…" : undefined}
+						hasError={
+							searchResult !== undefined &&
+							(!searchResult.ok || !searchResult.value.complete)
 						}
-						hasError={searchResult !== undefined && !searchResult.ok}
 						onFocus={setFocusedId}
 						onOpen={selectSession}
 						onClear={clearSearch}

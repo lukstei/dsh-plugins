@@ -11,9 +11,12 @@ import {
 	interpolateTemplate,
 	type OutputRetryMissingItem,
 	parseListOutput,
+	reachableStepIndices,
+	stepDisplayPosition,
 } from "../parser.ts";
 import type { RunningState, RunState } from "../state/index.ts";
 import type {
+	FileSnapshot,
 	WorkflowDocument,
 	WorkflowInvocation,
 	WorkflowStepOutputsMap,
@@ -94,17 +97,24 @@ function currentRunning(ports: RunPorts): RunningState {
 export function resultFor(
 	state: RunState,
 	doc: WorkflowDocument,
+	invocation: WorkflowInvocation,
 	action: RunOptions["action"],
 ): RunResult {
-	const total = doc.steps.length;
+	const reachable = reachableStepIndices(doc, invocation.resolvedArgs);
+	const total = reachable.length;
 	switch (state.status) {
 		case "completed":
 			return { kind: "success", text: `Completed workflow (${total} steps)` };
-		case "aborted":
+		case "aborted": {
+			const pos = stepDisplayPosition(state.step, reachable) ?? {
+				index: state.step,
+				total: doc.steps.length,
+			};
 			return {
 				kind: "error",
-				text: `Workflow aborted at step ${state.step + 1}/${total}`,
+				text: `Workflow aborted at step ${pos.index + 1}/${pos.total}`,
 			};
+		}
 		case "paused": {
 			const reason = state.reason;
 			if (reason.kind === "gate")
@@ -112,14 +122,18 @@ export function resultFor(
 					kind: "success",
 					text: "Workflow paused at a gate. Resume with /wf-resume",
 				};
+			const pos = stepDisplayPosition(state.step, reachable) ?? {
+				index: state.step,
+				total: doc.steps.length,
+			};
 			if (reason.kind === "interrupted")
 				return {
 					kind: "success",
-					text: `Workflow paused at step ${state.step + 1}/${total}. Resume with /wf-resume`,
+					text: `Workflow paused at step ${pos.index + 1}/${pos.total}. Resume with /wf-resume`,
 				};
 			return {
 				kind: "error",
-				text: `Workflow ${action} failed at step ${state.step + 1}/${total}: ${reason.error}. Fix the cause, then press Retry or run /wf-resume`,
+				text: `Workflow ${action} failed at step ${pos.index + 1}/${pos.total}: ${reason.error}. Fix the cause, then press Retry or run /wf-resume`,
 			};
 		}
 		case "running":
@@ -167,7 +181,8 @@ export async function runSteps(options: RunOptions): Promise<RunResult> {
 				step: state.step,
 				label: `Paused at gate: ${outcome.gateText}`,
 			});
-		if (next.status !== "running") return resultFor(next, doc, action);
+		if (next.status !== "running")
+			return resultFor(next, doc, invocation, action);
 	}
 
 	async function attempt(
@@ -389,6 +404,18 @@ export async function runSteps(options: RunOptions): Promise<RunResult> {
 		const plan = planSubagent(stepIndex, step, state.outputs);
 		if (plan.kind === "skip")
 			return { finished: true, gate: undefined, silentStop: false };
+		// R10a: snapshot pre-existing file outputs before initial dispatch so stale artifacts cannot satisfy the check.
+		// On retry (item previously failed), leave baseline unset so a file written by an earlier attempt is accepted.
+		const baselines = new Map<string, FileSnapshot | undefined>();
+		if (
+			ports.snapshotFile !== undefined &&
+			plan.items.length === 1 &&
+			state.wave?.failed[plan.items[0].key] === undefined
+		) {
+			for (const resolved of Object.values(plan.resolvedOutputPaths)) {
+				baselines.set(resolved, await ports.snapshotFile(resolved));
+			}
+		}
 		await dispatchWave(state, stepSignal);
 		if (stepSignal.aborted)
 			return { finished: false, gate: undefined, silentStop: false };
@@ -420,10 +447,19 @@ export async function runSteps(options: RunOptions): Promise<RunResult> {
 			throw new Error(collected.message);
 		}
 		for (const file of collected.files)
-			if (!(await ports.checkFileWritten(file.path)))
-				throw new Error(
-					`Step ${stepIndex + 1} subagent output verification failed: declared outputs were missing or unwritten`,
-				);
+			if (
+				!(await ports.checkFileWritten(file.path, baselines.get(file.path)))
+			) {
+				const message = `Step ${stepIndex + 1} subagent output verification failed: declared outputs were missing or unwritten`;
+				// edge case: single-item step owns file outputs; mark it failed so /wf-resume re-dispatches the producer.
+				if (plan.items.length === 1) {
+					appendWaveEvent(
+						{ type: "wave-item-failed", error: message },
+						plan.items[0].key,
+					);
+				}
+				throw new Error(message);
+			}
 		const { runId, owner } = currentRunning(ports);
 		for (const { name, value } of [
 			...collected.values,
@@ -491,10 +527,14 @@ export async function runSteps(options: RunOptions): Promise<RunResult> {
 			}
 			if (missing.length === 0) return "verified";
 			if (attempt < MAX_OUTPUT_ATTEMPTS) {
+				const pos = stepDisplayPosition(
+					input.stepIndex,
+					reachableStepIndices(doc, invocation.resolvedArgs),
+				) ?? { index: input.stepIndex, total: doc.steps.length };
 				const turn = await ports.dispatchPrompt(
 					formatOutputRetryPrompt({
-						stepIndex: input.stepIndex,
-						totalSteps: doc.steps.length,
+						stepIndex: pos.index,
+						totalSteps: pos.total,
 						stepName: interpolateTemplate(
 							input.stepName,
 							invocation.resolvedArgs,

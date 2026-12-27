@@ -13,18 +13,43 @@ const searchRoleSchema = z.enum(["user", "assistant"]);
 
 export type KanbanSearchRole = z.infer<typeof searchRoleSchema>;
 
+export const highlightSpanSchema = z.strictObject({
+	start: z.number().int().nonnegative(),
+	end: z.number().int().nonnegative(),
+});
+
+export type KanbanHighlightSpan = z.infer<typeof highlightSpanSchema>;
+
 export const searchRequestSchema = z.strictObject({
 	query: z.string().trim().min(1),
 	sessionIds: z.array(sessionIdSchema),
 	role: searchRoleSchema.optional(),
+	continuation: z.literal(true).optional(),
 });
 
-export const searchResultSchema = z.strictObject({
-	items: z.array(
-		z.strictObject({ sessionId: sessionIdSchema, snippet: z.string() }),
-	),
-	hasMore: z.boolean(),
+const searchProgressSchema = z.strictObject({
+	state: z.enum(["indexing", "settled", "failed"]),
 });
+
+export const searchResultSchema = z.discriminatedUnion("complete", [
+	z.strictObject({
+		complete: z.literal(true),
+		items: z.array(
+			z.strictObject({
+				sessionId: sessionIdSchema,
+				snippet: z.string(),
+				highlights: z.array(highlightSpanSchema),
+			}),
+		),
+		hasMore: z.boolean(),
+	}),
+	z.strictObject({
+		complete: z.literal(false),
+		items: z.tuple([]),
+		hasMore: z.literal(false),
+		progress: searchProgressSchema.optional(),
+	}),
+]);
 
 export const searchEventsRequestSchema = z.strictObject({
 	query: z.string().trim().min(1),
@@ -34,17 +59,25 @@ export const searchEventsRequestSchema = z.strictObject({
 	cursor: z.number().int().nonnegative().optional(),
 });
 
-export const searchEventsResultSchema = z.strictObject({
-	items: z.array(
-		z.strictObject({
-			seq: z.number().int().nonnegative(),
-			type: z.enum(["user/message", "assistant/message"]),
-			time: z.number(),
-			snippet: z.string(),
-		}),
-	),
-	nextCursor: z.number().int().nonnegative().optional(),
-});
+export const searchEventsResultSchema = z.discriminatedUnion("complete", [
+	z.strictObject({
+		complete: z.literal(true),
+		items: z.array(
+			z.strictObject({
+				seq: z.number().int().nonnegative(),
+				type: z.enum(["user/message", "assistant/message"]),
+				time: z.number(),
+				snippet: z.string(),
+				highlights: z.array(highlightSpanSchema),
+			}),
+		),
+		nextCursor: z.number().int().nonnegative().optional(),
+	}),
+	z.strictObject({
+		complete: z.literal(false),
+		items: z.tuple([]),
+	}),
+]);
 
 export const fillStatusRequestSchema = z.strictObject({
 	sessionIds: z.array(sessionIdSchema),

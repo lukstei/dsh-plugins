@@ -59,7 +59,24 @@ The banner title is the session title (falling back to `DeepSeek Harness`) and t
 
 ## Settings you might change
 
-None needed; defaults work. Neither package has options. See the [favicon README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-client-favicon#readme) and [notify README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-client-notify#readme) for details.
+The favicon plugin has no options. In `@lukstei/dsh-client-notify`, you can toggle desktop banners (`notifications`) and chimes (`sound`) independently per event type (`stop`, `permission`, `question`, `error`) in your profile's `cordis.patch.yml`. All flags default to `true`. For example, to keep chimes always on while showing desktop banners only for approvals:
+
+```yaml
+- id: client-notify
+  config:
+    notifications:
+      stop: false
+      permission: true
+      question: false
+      error: false
+    sound:
+      stop: true
+      permission: true
+      question: true
+      error: true
+```
+
+See the [favicon README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-client-favicon#readme) and [notify README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-client-notify#readme) for details.
 
 ## Works with
 
@@ -70,7 +87,8 @@ None needed; defaults work. Neither package has options. See the [favicon README
 ## Good to know
 
 - The favicon plugin only changes the browser tab icon, so DeepSeek Harness must run in a browser tab with the web profile for it to take effect.
-- No banner appears while the DSH tab is focused and visible on desktop. The chime still plays.
+- Neither the banner nor the chime fires while the DSH tab is focused and visible on desktop.
+- Clicking a banner focuses the open DSH window and switches to that notification's session (if no DSH window is open, it opens `/`).
 - A stop alerts only if the agent wrote a chat message in the last minute, and not if it restarts within 3 seconds. Each request alerts once.
 - A stop banner replaces the previous stop banner for the same session. Approval banners replace the previous approval banner for the same session and stay until handled (macOS settings can still turn them into temporary banners).
 - The all-done chime plays when no other session is still running; a session waiting for your input does not count as running.

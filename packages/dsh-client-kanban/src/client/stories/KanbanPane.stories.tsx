@@ -136,11 +136,11 @@ export const FullBoard: Story = () => {
 				boardStore={boardStore}
 				searchSessions={async () => ({
 					ok: true,
-					value: { items: [], hasMore: false },
+					value: { items: [], hasMore: false, complete: true },
 				})}
 				searchSessionEvents={async () => ({
 					ok: true,
-					value: { items: [] },
+					value: { items: [], complete: true },
 				})}
 				searchResultLimit={50}
 				searchViewStore={searchViewStore}

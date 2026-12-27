@@ -188,7 +188,7 @@ test("session-tabs client activation and navigation", async () => {
 			readBytes: vi.fn(),
 		},
 	});
-	ctx.provide("remote.workspaceFiles", {
+	ctx.provide("remote:workspaceFiles", {
 		read: vi.fn(),
 		readBytes: vi.fn(),
 	});
@@ -254,7 +254,7 @@ test("session-tabs client activation and navigation", async () => {
 		watchRows: () => () => {},
 		kill: vi.fn(),
 	});
-	ctx.provide("uiSession.sessionStatus", {
+	ctx.provide("uiSession:sessionStatus", {
 		getSnapshot: () => new Map(),
 		subscribe: () => () => {},
 	});

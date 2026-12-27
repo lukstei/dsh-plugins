@@ -51,9 +51,9 @@ describe("projectSections", () => {
 
 	it("resolves a label thunk at read time", () => {
 		const sections = projectSections([
-			{ component: () => null, options: { id: "a", label: () => "Sidecar" } },
+			{ component: () => null, options: { id: "a", label: () => "Status" } },
 		]);
-		expect(sections).toEqual([{ id: "a", label: "Sidecar" }]);
+		expect(sections).toEqual([{ id: "a", label: "Status" }]);
 	});
 
 	it("leaves out a section without an id or a title", () => {
@@ -119,7 +119,7 @@ describe("SessionPanelStore", () => {
 		store.subscribe(() => {
 			notifications += 1;
 		});
-		const sections = [{ id: "sidecar", label: "Sidecar" }];
+		const sections = [{ id: "status", label: "Status" }];
 
 		store.setSections(sections);
 		const afterFirst = store.getSnapshot();
@@ -127,20 +127,20 @@ describe("SessionPanelStore", () => {
 		expect(notifications).toBe(1);
 
 		// The same content in a fresh array is not a change.
-		store.setSections([{ id: "sidecar", label: "Sidecar" }]);
+		store.setSections([{ id: "status", label: "Status" }]);
 		expect(store.getSnapshot()).toBe(afterFirst);
 		expect(notifications).toBe(1);
 
-		store.setSections([{ id: "sidecar", label: "Renamed" }]);
+		store.setSections([{ id: "status", label: "Renamed" }]);
 		expect(store.getSnapshot().sections).toEqual([
-			{ id: "sidecar", label: "Renamed" },
+			{ id: "status", label: "Renamed" },
 		]);
 		expect(notifications).toBe(2);
 	});
 
 	it("drops the roster on dispose and resets everything on clear", () => {
 		const store = new SessionPanelStore();
-		store.setSections([{ id: "sidecar", label: "Sidecar" }]);
+		store.setSections([{ id: "status", label: "Status" }]);
 		store.dispose();
 		expect(store.getSnapshot().sections).toEqual([]);
 

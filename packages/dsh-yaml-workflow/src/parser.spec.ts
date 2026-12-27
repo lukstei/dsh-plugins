@@ -6,7 +6,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import {
-	buildSubagentOutputSchema,
 	evaluateStepCondition,
 	formatStepPrompt,
 	formatSubagentPrompt,
@@ -841,43 +840,6 @@ steps:
 		assert.ok(output.includes("*(No workflows found)*"));
 	});
 
-	it("buildSubagentOutputSchema builds schema with string properties and synthetic file parameters", () => {
-		const outputs = {
-			findings: {
-				type: "string" as const,
-				description: "Antipattern findings",
-			},
-			summary: {
-				type: "string" as const,
-			},
-			audit_log: {
-				type: "file" as const,
-				path: "audit.log",
-				base: "workspace" as const,
-			},
-		};
-		const resolvedPaths = {
-			audit_log: "/workspace/audit.log",
-		};
-		const schema = buildSubagentOutputSchema(outputs, resolvedPaths);
-		assert.equal(schema.type, "object");
-		assert.equal(schema.additionalProperties, false);
-		assert.deepEqual(schema.required, ["findings", "summary", "audit_log"]);
-		assert.deepEqual(schema.properties?.findings, {
-			type: "string",
-			description: "Antipattern findings",
-		});
-		assert.deepEqual(schema.properties?.summary, {
-			type: "string",
-			description: "Output string value for 'summary'",
-		});
-		assert.deepEqual(schema.properties?.audit_log, {
-			type: "string",
-			description:
-				"Absolute filesystem path of the written file for 'audit_log'. Must be written to: /workspace/audit.log",
-		});
-	});
-
 	it("formatSubagentPrompt always adds delegation rules and formats declared requirements", () => {
 		const raw = formatSubagentPrompt({ prompt: "Do audit" });
 		assert.ok(raw.startsWith("Do audit"));
@@ -921,17 +883,17 @@ steps:
 		assert.ok(withReqs.includes("<output-requirements>"));
 		assert.ok(
 			withReqs.includes(
-				"- File output 'report': write the complete file content to '/workspace/report.md'. In the returned JSON object, set property 'report' to the exact absolute file path '/workspace/report.md'.",
+				"- File output 'report': write the complete file content to '/workspace/report.md'.",
 			),
 		);
 		assert.ok(
 			withReqs.includes(
-				"- String output 'score' (Quality score): in the returned JSON object, set property 'score' to the output string value.",
+				"- String output 'score' (Quality score): call tool 'save_output' with name=\"score\" and value=<your_value>.",
 			),
 		);
 		assert.ok(
 			withReqs.includes(
-				"- String output 'notes': in the returned JSON object, set property 'notes' to the output string value.",
+				"- String output 'notes': call tool 'save_output' with name=\"notes\" and value=<your_value>.",
 			),
 		);
 	});
@@ -1088,6 +1050,112 @@ steps:
 		assert.equal(
 			evaluateStepCondition("{{outputs.code}} != 'other'", {}, outputs),
 			true,
+		);
+	});
+
+	it("evaluates compound step conditions with || and &&", () => {
+		const args = {
+			mode: "bugs",
+			action: "plan",
+			flag_true: "true",
+			flag_false: "false",
+		};
+
+		// || combinations
+		assert.equal(
+			evaluateStepCondition(
+				'{{args.mode}} == "all" || {{args.mode}} == "bugs"',
+				args,
+			),
+			true,
+		);
+		assert.equal(
+			evaluateStepCondition(
+				'{{args.mode}} == "all" || {{args.mode}} == "smells"',
+				args,
+			),
+			false,
+		);
+
+		// && combinations
+		assert.equal(
+			evaluateStepCondition(
+				'{{args.mode}} == "bugs" && {{args.action}} == "plan"',
+				args,
+			),
+			true,
+		);
+		assert.equal(
+			evaluateStepCondition(
+				'{{args.mode}} == "bugs" && {{args.action}} == "fix"',
+				args,
+			),
+			false,
+		);
+
+		// Precedence: && binds tighter than ||
+		assert.equal(
+			evaluateStepCondition(
+				"{{args.flag_true}} || {{args.flag_false}} && {{args.flag_false}}",
+				args,
+			),
+			true,
+		);
+		assert.equal(
+			evaluateStepCondition(
+				"{{args.flag_false}} && {{args.flag_true}} || {{args.flag_true}}",
+				args,
+			),
+			true,
+		);
+
+		// Embedded || and && in quoted strings and interpolated outputs do not split
+		const outputs = {
+			expr: "a || b && c",
+		};
+		assert.equal(
+			evaluateStepCondition("{{outputs.expr}} == 'a || b && c'", {}, outputs),
+			true,
+		);
+		assert.equal(
+			evaluateStepCondition('{{outputs.expr}} == "a && b"', {}, outputs),
+			false,
+		);
+
+		// Quoted literals ending in backslash match unquote semantics (no escape processing)
+		const pathArgs = { path: "C:\\", mode: "bugs" };
+		assert.equal(
+			evaluateStepCondition(
+				'{{args.path}} == "C:\\" || {{args.mode}} == "smells"',
+				pathArgs,
+			),
+			true,
+		);
+		assert.equal(
+			evaluateStepCondition(
+				'{{args.path}} == "C:\\" && {{args.mode}} == "bugs"',
+				pathArgs,
+			),
+			true,
+		);
+		assert.equal(
+			evaluateStepCondition(
+				'{{args.path}} == "D:\\" || {{args.mode}} == "bugs"',
+				pathArgs,
+			),
+			true,
+		);
+
+		// Empty operands around || or && throw
+		assert.throws(() => evaluateStepCondition("{{args.flag_true}} || ", args));
+		assert.throws(() => evaluateStepCondition("|| {{args.flag_true}}", args));
+		assert.throws(() => evaluateStepCondition("{{args.flag_true}} && ", args));
+		assert.throws(() => evaluateStepCondition("&& {{args.flag_true}}", args));
+		assert.throws(() =>
+			evaluateStepCondition(
+				"{{args.flag_true}} || || {{args.flag_false}}",
+				args,
+			),
 		);
 	});
 

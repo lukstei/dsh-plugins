@@ -366,7 +366,7 @@ describe("session-tabs side window placement", () => {
 	});
 
 	it("keeps the side panel visible beside a side window and hidden in stacked placement", () => {
-		sessionPanelStore.setSections([{ id: "sidecar", label: "Sidecar" }]);
+		sessionPanelStore.setSections([{ id: "status", label: "Status" }]);
 		sessionPanelStore.setOpen(true);
 		rootWidth = 2084;
 		openFile();

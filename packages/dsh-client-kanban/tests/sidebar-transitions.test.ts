@@ -106,6 +106,7 @@ describe("InFlightSidebar transition buttons", () => {
 
 		return InFlightSidebar({
 			wide,
+			collapsed: !wide,
 			expandSidebar: () => {},
 			sessionsList: { getSnapshot: () => list, subscribe: () => () => {} },
 			workspacesList: {
@@ -117,11 +118,11 @@ describe("InFlightSidebar transition buttons", () => {
 			selectPanel: () => {},
 			searchSessions: async () => ({
 				ok: true,
-				value: { items: [], hasMore: false },
+				value: { items: [], hasMore: false, complete: true },
 			}),
 			searchSessionEvents: async () => ({
 				ok: true,
-				value: { items: [] },
+				value: { items: [], complete: true },
 			}),
 			searchResultLimit: 20,
 			searchViewStore: new KanbanSearchViewStore(),

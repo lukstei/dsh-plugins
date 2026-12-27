@@ -281,4 +281,73 @@ describe("aborted workflow card", () => {
 		);
 		assert.match(html, /Workflow discarded at step 2 of 2/);
 	});
+
+	it("uses reachable step numbering when earlier or branched steps are skipped", () => {
+		const run: ClientRun = {
+			workflow: {
+				args: {},
+				steps: [
+					{ kind: "prompt", name: "Brief", prompt: "brief" },
+					{
+						kind: "prompt",
+						name: "Comments",
+						if: '{{args.action}} == "comments"',
+						prompt: "comments",
+					},
+					{
+						kind: "prompt",
+						name: "Plan",
+						if: '{{args.action}} == "plan"',
+						prompt: "plan",
+					},
+					{
+						kind: "prompt",
+						name: "Fix",
+						if: '{{args.action}} == "fix"',
+						prompt: "fix",
+					},
+				],
+			},
+			invocation: {
+				targetPath: "review.yaml",
+				runId: "r-skip",
+				resolvedArgs: { action: "fix" },
+			},
+			state: runState({
+				step: 0,
+				status: "paused",
+				reason: "gate",
+			}),
+		};
+
+		const paused = getPausedGateDetails(run);
+		// gate resumeAt is raw step 1 (Comments, skipped), so it advances to raw step 3 (Fix = 2 of 2).
+		assert.equal(paused?.nextStepLabel, "Step 2 of 2: Fix");
+		assert.equal(paused?.targetName, "Fix");
+
+		const failedHtml = renderToStaticMarkup(
+			<WorkflowCommandCard
+				node={createNode({
+					...run,
+					state: runState({
+						step: 3,
+						status: "paused",
+						reason: "failed",
+						error: "boom",
+					}),
+				})}
+			/>,
+		);
+		assert.match(failedHtml, /Failed at Step 2 of 2: Fix: boom/);
+
+		const abortedHtml = renderToStaticMarkup(
+			<WorkflowCommandCard
+				node={createNode({
+					...run,
+					state: runState({ step: 3, status: "aborted" }),
+				})}
+			/>,
+		);
+		assert.match(abortedHtml, /Workflow discarded at step 2 of 2/);
+	});
 });

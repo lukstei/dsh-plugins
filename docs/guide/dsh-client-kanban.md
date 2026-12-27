@@ -137,7 +137,7 @@ The other options are in the [package README](https://github.com/lukstei/dsh-plu
 - **Session workspace** ([`@lukstei/dsh-client-session-tabs`](/guide/dsh-client-session-tabs), optional): one session in a left-aligned, capped-width workspace with the status dot in its toolbar; a session you open by hand keeps a row with a close button until you close it. Marking a session done or putting it on hold removes its row, and if it is on screen, the next listed session takes its place. Without it, clicks just open the session.
 - **Favicon badge** ([`@lukstei/dsh-client-favicon`](/guide/dsh-client-favicon-notify), optional): shows the number of sessions in Review in the tab icon.
 - **App badge** ([`@lukstei/dsh-client-notify`](/guide/dsh-client-favicon-notify), optional): shows the count of sessions whose last turn finished in the last 30 minutes, so a long run still counts when it lands.
-- **Session search** (`sessionQuery` with a backend such as SQLite, plus remote access): needed for message-text search. Without it the board and the title filter still work.
+- **Session search** (`sessionSearch` with a backend such as `session-search-sqlite`, plus `sessionQuery` and remote access): needed for message-text search. Without it the board and the title filter still work.
 
 ## Good to know
 
@@ -153,7 +153,8 @@ The other options are in the [package README](https://github.com/lukstei/dsh-plu
 - The search preview shares the session's reading position: after jumping to a match, opening the session lands there.
 - Search covers only what you typed and what the agent wrote back. Injected context, scheduled and agent-to-agent messages, tool calls and reasoning are not searched.
 - After a plugin update, closed sessions can be missing from the board for a moment while their status is worked out again. This happens once.
-- The first search after DSH starts can take a while, because the search index is built then.
+- Message search stays on the loading screen while the session index is building. If the index stops with incomplete coverage, Kanban shows a notice and withholds results.
+- If an individual session's index is incomplete, its coverage notice remains visible when you fold **Matching messages**.
 - Your search is kept while the page is open. Opening a result and coming back to the board brings the same results back with the same session focused, the same **Title / Messages / User / Assistant** choice and the list at the same scroll position; clearing the search or reloading the page starts fresh, and typing a new search starts the list at the top.
 - Model Experience: the agent only gets a `kanban_add_link` tool (in Kanban sessions) to save links. Its schema and a short instruction text add a few hundred characters of context. Nothing else is added.
 

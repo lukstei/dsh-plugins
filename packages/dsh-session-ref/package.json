@@ -1,0 +1,102 @@
+{
+	"name": "@lukstei/dsh-session-ref",
+	"version": "0.4.0-rc.1.1",
+	"description": "Open dsh://ref phrase references in a session and its handoff parents",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./src/index.ts",
+	"exports": {
+		".": {
+			"types": "./src/index.ts",
+			"default": "./dist/index.js"
+		},
+		"./client": "./dist/client.js",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"src",
+		"dist",
+		"README.md",
+		"cordis.patch.yml",
+		"!src/**/*.spec.*",
+		"!src/**/*.test.*",
+		"!src/**/*.stories.*",
+		"!src/**/stories",
+		"!src/**/*.e2e.*",
+		"!src/**/__snapshots__",
+		"!src/**/fixtures"
+	],
+	"scripts": {
+		"build": "tsdown --config tsdown.config.ts --logLevel error",
+		"dev": "tsdown --config tsdown.config.ts --watch",
+		"check": "biome check --reporter=concise .",
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run --reporter=minimal",
+		"test:watch": "vitest",
+		"verify": "pnpm --silent run check && pnpm --silent run build && pnpm --silent run typecheck && pnpm --silent run test",
+		"prepack": "pnpm run build"
+	},
+	"dsh": {
+		"bundle": {
+			"patch": "./cordis.patch.yml"
+		},
+		"client": {
+			"platform": "web",
+			"immediately": true,
+			"inject": [
+				"@deepseek-ai/dsh-api-gateway",
+				"@deepseek-ai/dsh-api-remotes",
+				"@deepseek-ai/dsh-api-session-controller",
+				"@deepseek-ai/dsh-client-ui-chat",
+				"@deepseek-ai/dsh-client-ui-conversation"
+			]
+		}
+	},
+	"dependencies": {
+		"@lukstei/dsh-util": "workspace:*",
+		"zod": "catalog:"
+	},
+	"devDependencies": {
+		"@deepseek-ai/cordis": "catalog:",
+		"@deepseek-ai/dsh-api-gateway": "catalog:",
+		"@deepseek-ai/dsh-api-remote-access": "catalog:",
+		"@deepseek-ai/dsh-api-remotes": "catalog:",
+		"@deepseek-ai/dsh-api-session-controller": "catalog:",
+		"@deepseek-ai/dsh-client-ui-chat": "catalog:",
+		"@deepseek-ai/dsh-client-ui-conversation": "catalog:",
+		"@deepseek-ai/dsh-session": "catalog:",
+		"@deepseek-ai/dsh-session-persistence": "catalog:",
+		"@deepseek-ai/dsh-session-query": "catalog:",
+		"@deepseek-ai/dsh-typert-protocol": "catalog:",
+		"@deepseek-ai/dsh-typert-registry": "catalog:",
+		"@lukstei/dsh-client-session-tabs": "workspace:*",
+		"@types/node": "catalog:",
+		"happy-dom": "catalog:",
+		"tsdown": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
+	},
+	"peerDependencies": {
+		"@deepseek-ai/cordis": "*",
+		"@deepseek-ai/dsh-api-gateway": "*",
+		"@deepseek-ai/dsh-api-remote-access": "*",
+		"@deepseek-ai/dsh-api-remotes": "*",
+		"@deepseek-ai/dsh-api-session-controller": "*",
+		"@deepseek-ai/dsh-client-ui-chat": "*",
+		"@deepseek-ai/dsh-client-ui-conversation": "*",
+		"@deepseek-ai/dsh-session": "*",
+		"@deepseek-ai/dsh-session-persistence": "*",
+		"@deepseek-ai/dsh-session-query": "*",
+		"@deepseek-ai/dsh-typert-protocol": "*",
+		"@deepseek-ai/dsh-typert-registry": "*"
+	},
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/lukstei/dsh-plugins.git",
+		"directory": "packages/dsh-session-ref"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}

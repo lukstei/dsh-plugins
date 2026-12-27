@@ -63,7 +63,7 @@ Required services (`inject`): `commands`, `subagents`, `tools`, `skills`, `agent
 - A shortcut replaces the model token: `subagent: "fast"`, `subagent: "@reviewer/fast"`, `subagent: "fast:low"`, or `subagent: { model: fast }`. It supplies the LLM provider, model, and (when the value has one) the reasoning effort.
 - Values must name an LLM provider and a model. They cannot set an agent `preset` or use the reserved `inherit` route. Shortcut names use letters, digits, `.`, `_`, or `-`, and cannot be `inherit`, `fork`, or `spawn`.
 - A shortcut fills in the model route; the step's own `model` shorthand still supplies the preset (`@preset/…`) and an explicit reasoning effort (`:thinking`). The `provider` (`spawn`, `fork`, `acp`) and `with` stay on the step object.
-- An unknown short name is treated as a plain model id, so workflows that use no shortcuts behave as before.
+- An unknown short name is treated as a plain model id, so workflows that use no shortcuts behave as before. Explicit model ids are still checked against the provider's advertised catalog during validation and step start; see [Validation rules](#validation-rules).
 - Shortcuts resolve when a step starts, so a config edit affects paused and resumed runs.
 - Invalid config fails the plugin load with one error listing every bad entry: the plugin does not start, so its commands, tools, and skill are absent.
 
@@ -81,7 +81,7 @@ Server-side and client-side entries.
 | `agents` | Required | @deepseek-ai/dsh-agent | Plugin stays pending; never applies. |
 | `workingDirectory` | Required | @deepseek-ai/dsh-working-directory | Plugin stays pending; never applies. |
 | `agentPresets` | Optional | @deepseek-ai/dsh-agent-preset-registry | `ctx.get('agentPresets')` at validation and to derive subagent presets. Absent: a step whose `model` names a preset (`@preset/…`) fails validation (`'agentPresets' service is unavailable`), and subagents keep `AGENTS.md` and skills because nothing can be derived. Other steps run normally. |
-| `llm` | Optional | @deepseek-ai/dsh-llm | `ctx.get('llm')` at validation. Absent: a step whose `model` names an LLM provider or a reasoning effort fails validation (`'llm' service is unavailable`); other steps unaffected. |
+| `llm` | Optional | @deepseek-ai/dsh-llm | `ctx.get('llm')` at validation. Absent: a step whose `model` names an LLM provider, an explicit model, or a reasoning effort fails validation (`'llm' service is unavailable`); other steps unaffected. When present, explicit model/provider routes are also checked against the provider's advertised catalog (`llm.listModels`). |
 
 **Client-side** (`inject`: `slots`, `conversation`, `uiConversation`, `sessions`):
 
@@ -107,7 +107,7 @@ Used by: nothing.
 - **Path resolution**, first match wins: path relative to the session working directory (or absolute), `.agents/wf/<target>` in the session working directory, `~/.agents/wf/<target>`. `.yaml` and `.yml` are tried when the extension is omitted.
 - **Arguments:** `key=value`, quoted when the value has whitespace (`env=production tag="v1.0.0"`).
 - **Trailing text** after the path and arguments maps to the `instructions` argument. If the workflow declares no `instructions` argument, trailing text is an argument error.
-- **Validation up front:** file existence, YAML syntax, required arguments, choice options, and template coverage are checked before the command is accepted. Invalid requests return an error immediately.
+- **Validation up front:** file existence, YAML syntax, required arguments, choice options, template coverage, and subagent model routes are checked before the command is accepted. Invalid requests return an error immediately.
 - **One active run:** an accepted command returns "Workflow starting" and the run begins after the command finishes. While a workflow is running or paused, `/wf` returns an error; resume or discard the active run first.
 - **Queued while the agent is busy:** if the agent is running a turn, `/wf` validates immediately, returns "Workflow queued; starts when the current turn finishes", appends a `queued` presentation record, and shows a Queued card. The run waits for the agent to be idle before it records its definition and starts. A second `/wf` while one is validating or queued is rejected with "A workflow is already queued in this session".
 - **Queued snapshot and cancellation:** the queued run executes the document validated at `/wf` time, so editing or removing the YAML while it waits does not change or invalidate it; cancel and re-run `/wf` to pick up edits. `/wf-abort` or pressing Stop while `/wf` is validating or the queued run is waiting for idle cancels it with a Cancelled card and no run starts. The Queued card also has a Discard button that dispatches `/wf-abort` (no optimistic run event). A pre-start failure (for example a rejected idle wait) shows a Failed card with the error. After a restart, an orphan queued card becomes failed ("Workflow was not started before the harness restarted").
@@ -149,8 +149,8 @@ Scans `.agents/wf` and `~/.agents/wf` for `.yaml` and `.yml` files, parses each,
 
 Checks syntax, step schema, output wiring, and template bindings. It emits no session events, does not change the title, and does not need an idle runner.
 
-- **Static check** (no arguments): YAML syntax, schema, output wiring, unused outputs, subagent restrictions, and that every `{{args.<name>}}` matches a declared argument.
-- **Invocation check** (with arguments): static checks plus explicit values, required arguments, choice options, and interpolation.
+- **Static check** (no arguments): YAML syntax, schema, output wiring, unused outputs, subagent restrictions, concrete subagent model routes, and that every `{{args.<name>}}` matches a declared argument.
+- **Invocation check** (with arguments): static checks plus explicit values, required arguments, choice options, interpolation, and the model routes those values produce.
 - On success it prints a summary of steps, outputs, and parameters. On failure it prints the exact error, rendered as a code block to keep indentation.
 
 ```text
@@ -246,10 +246,10 @@ steps:
 ```
 
 - **Prompt step** (`prompt`, also accepts `kind: prompt`): sends the prompt and waits for the agent to be idle.
-- **Print step** (`print:`, or `kind: print` with `text:`): writes a message to the session without model inference. Long print output starts collapsed to about five lines in the chat; click it or **Show more** to expand, and click again or **Show less** to collapse it.
+- **Print step** (`print:`, or `kind: print` with `text:`): writes a message to the session without model inference. Long print output starts collapsed to about five lines in the chat; click the collapsed output or **Show more** to expand it, and use **Show less** to collapse it again. Print output is quotable: select its text for the app's Quote text pill, or use the F4 hint plugin to quote its sentences and blocks.
 - **Gate-only step** (`gate` without `prompt`): the gate string (or the step name when `gate: true`) is used as the prompt.
 - `name` is optional and defaults to `Step N` (1-based).
-- `if` skips the step when false. Forms: `"{{args.flag}}"`, `"!{{args.flag}}"`, `'{{args.mode}} == "review"'`, `'{{args.mode}} != "smell"'`. A bare value is true only when it equals `true`.
+- `if` skips the step when false. Forms: `"{{args.flag}}"`, `"!{{args.flag}}"`, `'{{args.mode}} == "review"'`, `'{{args.mode}} != "smell"'`, and compound `||` / `&&` expressions (`&&` binds tighter than `||`; parentheses are not supported; quote string operands that contain `||` or `&&`). A bare value is true only when it equals `true`.
 - `gate` is a boolean or string. After the step completes, the run pauses until `/wf-resume` or the Resume button. `false`, empty, or a template resolving to `"false"` means no pause; `true` pauses with the step name; a template can inject a flag, e.g. `gate: "{{args.wait}}"`.
 - `subagent`, `output`, `outputs`, `foreach`: see the details below.
 
@@ -381,12 +381,13 @@ Run by `/wf`, `/wf-validate` and `wf_validate`:
 - Choice mappings are exhaustive, reference valid choices, and do not collide.
 - A step cannot declare both `output` and `outputs`; `output` and `foreach` are subagent-only.
 - Configured `modelShortcuts` are validated when the plugin loads: every value must be `<llmProvider>/<model>[:thinking]`, without a preset and without `inherit`.
+- Explicit subagent model routes (a step-level `model` or `llmProvider`, after shortcut expansion) are checked at workflow validation and again when the step starts: the LLM provider must be registered; when `llm.listModels(provider)` returns a non-empty catalog, the effective model must be in it; and `resolveCallConfig` must accept the route and reasoning effort. If the provider advertises no models or the catalog lookup fails, validation falls back to `resolveCallConfig`. Inherited routes (`inherit`, an omitted model, or a `:thinking`-only shorthand) skip the catalog check.
 
 ### Outputs
 
 - **`output: <name>`** (subagent steps only): the subagent's last message is captured into `{{outputs.<name>}}`. No schema is enforced. Non-subagent prompt steps keep their context in the conversation and cannot use it.
 - **`outputs:`** typed outputs, `string`, `list`, or `file`:
-  - `string`: filled by the `save_output` tool (or the subagent's structured result).
+  - `string`: filled by the `save_output` tool. On subagent steps, requires a continuable subagent provider so `save_output` can be wired into the child session (non-continuable providers are rejected during route validation).
   - `list`: array of strings, validated at write time (valid JSON array, strings only). Optional `min` and `max` (`min <= max`). Not allowed on subagent steps.
   - `file`: `path` plus optional `base` (`scratch` default, or `workspace`). `scratch` resolves to `<cwd>/.agents/scratch/<sessionId>/<path>` (the scratch dir is created with a `.gitignore` of `*`); `workspace` resolves against the session working directory. The step prompt tells the agent the resolved path. The file must exist and be non-empty; other filesystem errors (for example permissions) stop the run with the original diagnostic.
 - Output verification retries the step up to 3 times (`Output Retry n/3`), then fails.
@@ -406,6 +407,7 @@ Run by `/wf`, `/wf-validate` and `wf_validate`:
   - templated: `"{{args.effort}}"`, `"@reviewer/{{args.model}}:{{args.thinking}}"`
 - Object: `{ provider?, model?, with? }`. `model` takes the same shorthand as the string form, including `@preset/…`, `provider/model`, `:thinking`, `inherit`, shortcut names and templates; there are no separate `llmProvider`, `preset` or `thinking` keys (unknown keys fail validation). `provider` (`spawn`, `fork`, `acp`) and `with` are not part of the shorthand and stay on the object. Omitting `model` inherits the parent's provider and model.
 - Shortcuts from the plugin config stand in for `[llmProvider/]model[:thinking]`: `subagent: "@reviewer/fast"`, `subagent: "fast"`, or `subagent: { model: fast }` expands to the configured provider, model, and reasoning effort.
+- An explicit model route must be advertised by its provider when the provider advertises models; see [Validation rules](#validation-rules).
 - Subagents run autonomously. Their output is not injected into later prompt steps unless referenced with `{{outputs.<name>}}`.
 - Every subagent prompt carries a `<rules>` block that forbids intermediate messages (no progress updates, partial results, questions, or acknowledgements) and tells the subagent to put the complete result in its final reply. The result is taken from that reply and the declared outputs only. This is an instruction, not enforcement.
 

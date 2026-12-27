@@ -11,7 +11,7 @@ import { StoryStyles } from "./fixtures.tsx";
 
 export default { title: "Session panel" };
 
-/** One section body standing in for the sidecar card a plugin registers. */
+/** One section body standing in for the status card a plugin registers. */
 function FakeSection() {
 	return (
 		<div>
@@ -20,7 +20,7 @@ function FakeSection() {
 					<span data-row-part="icon" aria-hidden="true">
 						◎
 					</span>
-					<span data-row-part="content">Build the sidecar plugin</span>
+					<span data-row-part="content">Build the status card</span>
 				</span>
 			</div>
 			<div data-session-panel-row="">
@@ -162,7 +162,7 @@ const STORY_CSS = `
 function Stage(props: Parameters<typeof PanelStage>[0]) {
 	useLayoutEffect(() => {
 		sessionPanelStore.clear();
-		sessionPanelStore.setSections([{ id: "sidecar", label: "Sidecar" }]);
+		sessionPanelStore.setSections([{ id: "status", label: "Status" }]);
 		return () => {
 			sessionPanelStore.clear();
 		};

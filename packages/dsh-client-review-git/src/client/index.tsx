@@ -82,7 +82,7 @@ export async function apply(ctx: Context): Promise<void> {
 		},
 	});
 
-	ctx.inject(["remote.workspaceReview"], (ctx) => {
+	ctx.inject(["remote:workspaceReview"], (ctx) => {
 		ctx.effect(() =>
 			ctx.slots.registerFactory(
 				{

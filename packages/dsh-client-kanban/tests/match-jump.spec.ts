@@ -91,7 +91,7 @@ describe("KanbanMatchJump", () => {
 		expect([result.notice, result.marked, result.highlighted]).toEqual([
 			undefined,
 			["reply"],
-			["pool teardown"],
+			["pool", "teardown"],
 		]);
 
 		act(() => unmount());

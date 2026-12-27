@@ -17,7 +17,7 @@ dsh plugin --profile <web|desktop> add \
   @lukstei/dsh-session-handoff
 ```
 
-Then start DSH (for example `dsh web`), switch the sidebar to the Kanban list, and start a task. Utilities and the [Sidecar card](/guide/dsh-sidecar) (`@lukstei/dsh-sidecar`) install the same way and work on their own.
+Then start DSH (for example `dsh web`), switch the sidebar to the Kanban list, and start a task. Utilities install the same way and work on their own. `@lukstei/dsh-session-ref` adds `dsh://ref` phrase navigation across a session and its [handoff parents](/guide/dsh-session-ref).
 
 ## DSH version compatibility
 

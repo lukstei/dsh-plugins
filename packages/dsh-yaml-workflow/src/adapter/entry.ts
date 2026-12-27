@@ -462,7 +462,12 @@ export async function requestNewResume(
 		if (prepared.state.status !== "running") {
 			// A gate on the last step resumes straight into completion: nothing is left to drive.
 			release();
-			return resultFor(prepared.state, prepared.request.doc, "resume");
+			return resultFor(
+				prepared.state,
+				prepared.request.doc,
+				prepared.request.invocation,
+				"resume",
+			);
 		}
 		void drive(effects, prepared.request, undefined, "resume")
 			.then((result) => {

@@ -289,7 +289,10 @@ beforeEach(() => {
 	vi.stubGlobal("window", new EventTarget());
 	search.mockReset();
 	searchEventsMock.mockReset();
-	searchEventsMock.mockResolvedValue({ ok: true, value: { items: [] } });
+	searchEventsMock.mockResolvedValue({
+		ok: true,
+		value: { items: [], complete: true },
+	});
 	vi.mocked(useKanban).mockReturnValue(
 		deriveKanbanBoard(list, [], new Map(), 1000),
 	);
@@ -333,6 +336,7 @@ test.each(["ungrouped", "no-workspace", "workspace"])(
 				created: true,
 				workspace: {
 					workspaceId: "workspace",
+					defaultEnvironmentId: "env-local",
 					path: "/project",
 					title: "Project",
 					sessionIds: [groupedId],
@@ -414,7 +418,10 @@ test("filters the board by title without a content search", async () => {
 });
 
 test("returns to the title filter without a further content search", async () => {
-	search.mockResolvedValue({ ok: true, value: { items: [], hasMore: false } });
+	search.mockResolvedValue({
+		ok: true,
+		value: { items: [], hasMore: false, complete: true },
+	});
 	searchMessages("message");
 	await vi.advanceTimersByTimeAsync(250);
 	clickMode("Title");
@@ -433,8 +440,9 @@ test("skips blank queries and debounces content searches without matching titles
 	search.mockResolvedValue({
 		ok: true,
 		value: {
-			items: [{ sessionId: id, snippet: "message content" }],
+			items: [{ sessionId: id, snippet: "message content", highlights: [] }],
 			hasMore: false,
+			complete: true,
 		},
 	});
 	searchMessages("  message content  ");
@@ -461,13 +469,20 @@ test("aborts superseded searches and ignores their late responses", async () => 
 	searchMessages("old query");
 	await vi.advanceTimersByTimeAsync(250);
 	const [, signal] = search.mock.calls[0];
-	search.mockResolvedValue({ ok: true, value: { items: [], hasMore: false } });
+	search.mockResolvedValue({
+		ok: true,
+		value: { items: [], hasMore: false, complete: true },
+	});
 	searchMessages("new query");
 	expect(signal.aborted).toBe(true);
 	await vi.advanceTimersByTimeAsync(250);
 	late.resolve({
 		ok: true,
-		value: { items: [{ sessionId: id, snippet: "old" }], hasMore: false },
+		value: {
+			items: [{ sessionId: id, snippet: "old", highlights: [] }],
+			hasMore: false,
+			complete: true,
+		},
 	});
 	await late.promise;
 	render(props);
@@ -480,7 +495,11 @@ test("offers the mode control only with a query and sends the chosen role", asyn
 
 	search.mockResolvedValue({
 		ok: true,
-		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
+		value: {
+			items: [{ sessionId: id, snippet: "match", highlights: [] }],
+			hasMore: false,
+			complete: true,
+		},
 	});
 	searchMessages("message");
 	expect(roleFilterOffered()).toBe(true);
@@ -518,7 +537,11 @@ test("offers the mode control only with a query and sends the chosen role", asyn
 test("does not reuse the previous role's result in the commit after a role click", async () => {
 	search.mockResolvedValue({
 		ok: true,
-		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
+		value: {
+			items: [{ sessionId: id, snippet: "match", highlights: [] }],
+			hasMore: false,
+			complete: true,
+		},
 	});
 	searchMessages("message");
 	await vi.advanceTimersByTimeAsync(250);
@@ -537,13 +560,26 @@ test("does not reuse the previous role's result in the commit after a role click
 test("drops a pending Show more page when the role changes", async () => {
 	search.mockResolvedValue({
 		ok: true,
-		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
+		value: {
+			items: [{ sessionId: id, snippet: "match", highlights: [] }],
+			hasMore: false,
+			complete: true,
+		},
 	});
 	searchEventsMock.mockResolvedValueOnce({
 		ok: true,
 		value: {
-			items: [{ seq: 2, type: "user/message", time: 600, snippet: "match 2" }],
+			items: [
+				{
+					seq: 2,
+					type: "user/message",
+					time: 600,
+					snippet: "match 2",
+					highlights: [],
+				},
+			],
 			nextCursor: 2,
+			complete: true,
 		},
 	});
 	const pending =
@@ -597,7 +633,10 @@ test("clearing restores the board and cancels the debounce or in-flight request"
 		await vi.advanceTimersByTimeAsync(delay);
 		searchMessages("");
 		expect(visibleIds()).toEqual([id]);
-		pending.resolve({ ok: true, value: { items: [], hasMore: false } });
+		pending.resolve({
+			ok: true,
+			value: { items: [], hasMore: false, complete: true },
+		});
 		await vi.advanceTimersByTimeAsync(300);
 		render(props);
 		expect(visibleIds()).toEqual([id]);
@@ -624,7 +663,10 @@ test("reports search failure without falling back to title matching", async () =
 });
 
 test("warns when the host truncates results within the selected workspace", async () => {
-	search.mockResolvedValue({ ok: true, value: { items: [], hasMore: true } });
+	search.mockResolvedValue({
+		ok: true,
+		value: { items: [], hasMore: true, complete: true },
+	});
 	searchMessages("common phrase");
 	await vi.advanceTimersByTimeAsync(250);
 	render(props);
@@ -636,7 +678,11 @@ test("warns when the host truncates results within the selected workspace", asyn
 test("membership changes invalidate old results and send only the new board IDs", async () => {
 	search.mockResolvedValue({
 		ok: true,
-		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
+		value: {
+			items: [{ sessionId: id, snippet: "match", highlights: [] }],
+			hasMore: false,
+			complete: true,
+		},
 	});
 	searchMessages("message");
 	await vi.advanceTimersByTimeAsync(250);
@@ -656,8 +702,9 @@ test("membership changes invalidate old results and send only the new board IDs"
 	search.mockResolvedValue({
 		ok: true,
 		value: {
-			items: [{ sessionId: otherId, snippet: "match" }],
+			items: [{ sessionId: otherId, snippet: "match", highlights: [] }],
 			hasMore: false,
+			complete: true,
 		},
 	});
 	await vi.advanceTimersByTimeAsync(250);
@@ -672,7 +719,11 @@ test("membership changes invalidate old results and send only the new board IDs"
 test("previews the focused result only after focus settles", async () => {
 	search.mockResolvedValue({
 		ok: true,
-		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
+		value: {
+			items: [{ sessionId: id, snippet: "match", highlights: [] }],
+			hasMore: false,
+			complete: true,
+		},
 	});
 	renderPreview.mockClear();
 	searchMessages("message");
@@ -687,7 +738,11 @@ test("previews the focused result only after focus settles", async () => {
 test("unrelated snapshots cannot restart the debounce or clear settled hits", async () => {
 	search.mockResolvedValue({
 		ok: true,
-		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
+		value: {
+			items: [{ sessionId: id, snippet: "match", highlights: [] }],
+			hasMore: false,
+			complete: true,
+		},
 	});
 	searchMessages("message");
 	for (let update = 0; update < 10; update++) {
@@ -719,7 +774,11 @@ test("unrelated snapshots preserve an in-flight request", async () => {
 	expect(signal.aborted).toBe(false);
 	pending.resolve({
 		ok: true,
-		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
+		value: {
+			items: [{ sessionId: id, snippet: "match", highlights: [] }],
+			hasMore: false,
+			complete: true,
+		},
 	});
 	await pending.promise;
 	render(props);
@@ -746,10 +805,11 @@ test("reordering and changing lanes preserve requests with identical membership"
 		ok: true,
 		value: {
 			items: [
-				{ sessionId: id, snippet: "match" },
-				{ sessionId: otherId, snippet: "match" },
+				{ sessionId: id, snippet: "match", highlights: [] },
+				{ sessionId: otherId, snippet: "match", highlights: [] },
 			],
 			hasMore: false,
+			complete: true,
 		},
 	});
 	searchMessages("message");
@@ -774,7 +834,11 @@ test("reordering and changing lanes preserve requests with identical membership"
 test("workspace identity changes cancel search even when membership is unchanged", async () => {
 	search.mockResolvedValue({
 		ok: true,
-		value: { items: [{ sessionId: id, snippet: "match" }], hasMore: false },
+		value: {
+			items: [{ sessionId: id, snippet: "match", highlights: [] }],
+			hasMore: false,
+			complete: true,
+		},
 	});
 	searchMessages("message");
 	await vi.advanceTimersByTimeAsync(250);
@@ -820,10 +884,11 @@ test("orders search results newest-first regardless of host ranking", async () =
 		ok: true,
 		value: {
 			items: [
-				{ sessionId: olderId, snippet: "short match" },
-				{ sessionId: newerId, snippet: "longer recent match" },
+				{ sessionId: olderId, snippet: "short match", highlights: [] },
+				{ sessionId: newerId, snippet: "longer recent match", highlights: [] },
 			],
 			hasMore: false,
+			complete: true,
 		},
 	});
 	searchMessages("match");
@@ -854,10 +919,11 @@ test("a match click pins its session against a later re-sort", async () => {
 		ok: true,
 		value: {
 			items: [
-				{ sessionId: firstId, snippet: "match" },
-				{ sessionId: secondId, snippet: "match" },
+				{ sessionId: firstId, snippet: "match", highlights: [] },
+				{ sessionId: secondId, snippet: "match", highlights: [] },
 			],
 			hasMore: false,
+			complete: true,
 		},
 	});
 	searchMessages("match");
@@ -872,26 +938,56 @@ test("a match click pins its session against a later re-sort", async () => {
 test("fetches per-session matches after focus settles and paginates with onLoadMore", async () => {
 	search.mockResolvedValue({
 		ok: true,
-		value: { items: [{ sessionId: id, snippet: "match 1" }], hasMore: false },
+		value: {
+			items: [{ sessionId: id, snippet: "match 1", highlights: [] }],
+			hasMore: false,
+			complete: true,
+		},
 	});
 	searchEventsMock
 		.mockResolvedValueOnce({
 			ok: true,
 			value: {
 				items: [
-					{ seq: 1, type: "user/message", time: 500, snippet: "match 1" },
-					{ seq: 2, type: "assistant/message", time: 600, snippet: "match 2" },
+					{
+						seq: 1,
+						type: "user/message",
+						time: 500,
+						snippet: "match 1",
+						highlights: [],
+					},
+					{
+						seq: 2,
+						type: "assistant/message",
+						time: 600,
+						snippet: "match 2",
+						highlights: [],
+					},
 				],
 				nextCursor: 2,
+				complete: true,
 			},
 		})
 		.mockResolvedValueOnce({
 			ok: true,
 			value: {
 				items: [
-					{ seq: 2, type: "assistant/message", time: 600, snippet: "match 2" },
-					{ seq: 3, type: "user/message", time: 700, snippet: "match 3" },
+					{
+						seq: 2,
+						type: "assistant/message",
+						time: 600,
+						snippet: "match 2",
+						highlights: [],
+					},
+					{
+						seq: 3,
+						type: "user/message",
+						time: 700,
+						snippet: "match 3",
+						highlights: [],
+					},
 				],
+				complete: true,
 			},
 		});
 
@@ -936,7 +1032,11 @@ test("aborts in-flight per-session match search when query changes", async () =>
 		>();
 	search.mockResolvedValue({
 		ok: true,
-		value: { items: [{ sessionId: id, snippet: "first" }], hasMore: false },
+		value: {
+			items: [{ sessionId: id, snippet: "first", highlights: [] }],
+			hasMore: false,
+			complete: true,
+		},
 	});
 	searchEventsMock.mockReturnValueOnce(pending.promise);
 
@@ -951,7 +1051,11 @@ test("aborts in-flight per-session match search when query changes", async () =>
 
 	search.mockResolvedValue({
 		ok: true,
-		value: { items: [{ sessionId: id, snippet: "second" }], hasMore: false },
+		value: {
+			items: [{ sessionId: id, snippet: "second", highlights: [] }],
+			hasMore: false,
+			complete: true,
+		},
 	});
 	searchMessages("second");
 	render(props);
@@ -961,7 +1065,16 @@ test("aborts in-flight per-session match search when query changes", async () =>
 	pending.resolve({
 		ok: true,
 		value: {
-			items: [{ seq: 1, type: "user/message", time: 500, snippet: "stale" }],
+			items: [
+				{
+					seq: 1,
+					type: "user/message",
+					time: 500,
+					snippet: "stale",
+					highlights: [],
+				},
+			],
+			complete: true,
 		},
 	});
 	await pending.promise;
@@ -993,8 +1106,9 @@ test("uses searchStore when provided instead of direct search callbacks", async 
 	search.mockResolvedValue({
 		ok: true,
 		value: {
-			items: [{ sessionId: id, snippet: "from store" }],
+			items: [{ sessionId: id, snippet: "from store", highlights: [] }],
 			hasMore: false,
+			complete: true,
 		},
 	});
 	const storeProps: KanbanPaneInjected = {
@@ -1027,29 +1141,151 @@ test("uses searchStore when provided instead of direct search callbacks", async 
 	);
 });
 
-test("flags only searches before the first success as the first one", async () => {
-	const fresh = vi.fn<KanbanSearchApi["searchSessions"]>().mockResolvedValue({
-		ok: true,
-		value: { items: [], hasMore: false },
-	});
+test("stays in loading state and retries while index progress is indexing", async () => {
+	const fresh = vi
+		.fn<KanbanSearchApi["searchSessions"]>()
+		.mockResolvedValueOnce({
+			ok: true,
+			value: {
+				items: [],
+				hasMore: false,
+				complete: false,
+				progress: { state: "indexing" },
+			},
+		})
+		.mockResolvedValueOnce({
+			ok: true,
+			value: {
+				items: [
+					{
+						sessionId: id,
+						snippet: "complete",
+						highlights: [{ start: 0, end: 8 }],
+					},
+				],
+				hasMore: false,
+				complete: true,
+			},
+		});
 	const injected = { ...props, searchSessions: fresh };
-	const type = (value: string) => {
-		const input = hooks.jsx.mock.calls.find(([tag]) => tag === "input");
-		assert(input);
-		const { onChange } = input[1] as ComponentProps<"input">;
-		assert(onChange);
-		onChange({ target: { value } } as ChangeEvent<HTMLInputElement>);
-		render(injected);
-		clickMode("Messages");
-		render(injected);
-	};
 	render(injected);
-	type("first");
-	expect(capturedSearchResultsProps().firstSearch).toBe(true);
+	const input = hooks.jsx.mock.calls.find(([tag]) => tag === "input");
+	assert(input);
+	const { onChange } = input[1] as ComponentProps<"input">;
+	assert(onChange);
+	onChange({ target: { value: "first" } } as ChangeEvent<HTMLInputElement>);
+	render(injected);
+	clickMode("Messages");
+	render(injected);
 	await vi.advanceTimersByTimeAsync(250);
 	render(injected);
-	type("second");
-	expect(capturedSearchResultsProps().firstSearch).toBe(false);
+	expect(fresh).toHaveBeenCalledTimes(1);
+	expect(capturedSearchResultsProps().searching).toBe(true);
+	expect(capturedSearchResultsProps().hits).toEqual([]);
+	expect(capturedSearchResultsProps().searchingLabel).toBe(
+		"Indexing sessions…",
+	);
+	await vi.advanceTimersByTimeAsync(500);
+	render(injected);
+	expect(fresh).toHaveBeenCalledTimes(2);
+	expect(fresh.mock.calls.map(([request]) => request.continuation)).toEqual([
+		undefined,
+		true,
+	]);
+	expect(capturedSearchResultsProps().searching).toBe(false);
+	expect(capturedSearchResultsProps().hits).toHaveLength(1);
+	expect(capturedSearchResultsProps().hits[0].snippet).toBe("complete");
+});
+
+test("clearing during indexing cancels the scheduled retry", async () => {
+	search.mockResolvedValue({
+		ok: true,
+		value: {
+			items: [],
+			hasMore: false,
+			complete: false,
+			progress: { state: "indexing" },
+		},
+	});
+	render(props);
+	searchMessages("message");
+	await vi.advanceTimersByTimeAsync(250);
+	render(props);
+	expect(capturedSearchResultsProps().searchingLabel).toBe(
+		"Indexing sessions…",
+	);
+
+	searchMessages("");
+	await vi.advanceTimersByTimeAsync(500);
+	expect(search).toHaveBeenCalledTimes(1);
+	expect(search.mock.calls[0][1].aborted).toBe(true);
+});
+
+test("shows the coverage notice and stops retrying after indexing fails", async () => {
+	search
+		.mockResolvedValueOnce({
+			ok: true,
+			value: {
+				items: [],
+				hasMore: false,
+				complete: false,
+				progress: { state: "indexing" },
+			},
+		})
+		.mockResolvedValue({
+			ok: true,
+			value: {
+				items: [],
+				hasMore: false,
+				complete: false,
+				progress: { state: "failed" },
+			},
+		});
+	render(props);
+	searchMessages("gap");
+	await vi.advanceTimersByTimeAsync(250);
+	render(props);
+	expect(capturedSearchResultsProps().searching).toBe(true);
+	await vi.advanceTimersByTimeAsync(500);
+	render(props);
+	expect(capturedSearchResultsProps().searching).toBe(false);
+	expect(capturedSearchResultsProps().hits).toEqual([]);
+	expect(capturedSearchResultsProps().hasError).toBe(true);
+	const status = hooks.jsx.mock.calls.find(
+		([tag, value]) =>
+			tag === "div" &&
+			typeof value === "object" &&
+			value !== null &&
+			"role" in value &&
+			value.role === "status",
+	);
+	assert(status);
+	expect(JSON.stringify(status[1])).toContain("session index is incomplete");
+	await vi.advanceTimersByTimeAsync(5000);
+	expect(search).toHaveBeenCalledTimes(2);
+});
+
+test("reports incomplete coverage without explicit provider progress", async () => {
+	search.mockResolvedValue({
+		ok: true,
+		value: { items: [], hasMore: false, complete: false },
+	});
+	render(props);
+	searchMessages("many");
+	await vi.advanceTimersByTimeAsync(250);
+	render(props);
+	const status = hooks.jsx.mock.calls.find(
+		([tag, value]) =>
+			tag === "div" &&
+			typeof value === "object" &&
+			value !== null &&
+			"role" in value &&
+			value.role === "status",
+	);
+	assert(status);
+	const text = JSON.stringify(status[1]);
+	expect(text).toContain("session index is incomplete");
+	expect(text).not.toContain("limited to");
 });
 
 test("restores the remembered query and its focused session after a remount", async () => {
@@ -1061,8 +1297,9 @@ test("restores the remembered query and its focused session after a remount", as
 	search.mockResolvedValue({
 		ok: true,
 		value: {
-			items: [{ sessionId: id, snippet: "from store" }],
+			items: [{ sessionId: id, snippet: "from store", highlights: [] }],
 			hasMore: false,
+			complete: true,
 		},
 	});
 
@@ -1087,8 +1324,9 @@ test("remembers the implicitly focused first hit without an explicit focus event
 	search.mockResolvedValue({
 		ok: true,
 		value: {
-			items: [{ sessionId: id, snippet: "from store" }],
+			items: [{ sessionId: id, snippet: "from store", highlights: [] }],
 			hasMore: false,
+			complete: true,
 		},
 	});
 

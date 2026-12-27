@@ -145,7 +145,13 @@ test("renders a labeled card whose body is the Markdown factory's output", () =>
 		props: {
 			"data-handoff-parent-message": boolean;
 			role: string;
-			children: { props: { children: unknown } }[];
+			children: {
+				props: {
+					children: unknown;
+					"data-quote"?: string;
+					"data-text-interaction-source"?: string;
+				};
+			}[];
 		};
 	};
 
@@ -154,6 +160,8 @@ test("renders a labeled card whose body is the Markdown factory's output", () =>
 	const [label, body] = tree.props.children;
 	assert.equal(label.props.children, "Last message from parent session");
 	assert.equal(body.props.children, "MARKDOWN");
+	assert.equal(body.props["data-quote"], "markdown");
+	assert.equal(body.props["data-text-interaction-source"], "");
 	assert.deepEqual(calls, [
 		{
 			name: "conversation.chat.reasoning.content",

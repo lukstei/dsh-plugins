@@ -69,7 +69,7 @@ test("fills missing statuses of sidebar-relevant sessions in one request, then r
 		],
 	]);
 
-	ctx.provide("uiSession.sessionStatus", {
+	ctx.provide("uiSession:sessionStatus", {
 		getSnapshot: () => sessionStatusMap,
 		subscribe: () => () => {},
 	});
@@ -101,7 +101,7 @@ test("fills missing statuses of sidebar-relevant sessions in one request, then r
 	}));
 	ctx.provide("remote", {
 		$mount: async () => {
-			ctx.provide("remote.kanban", {
+			ctx.provide("remote:kanban", {
 				search: remoteSearch,
 				searchEvents: remoteSearchEvents,
 				fillStatus,
@@ -114,7 +114,7 @@ test("fills missing statuses of sidebar-relevant sessions in one request, then r
 		},
 		workspaceFiles: {},
 	});
-	ctx.provide("remote.workspaceFiles", {});
+	ctx.provide("remote:workspaceFiles", {});
 
 	const now = Date.now();
 	const sessionsById: Record<string, SessionSummary> = {
@@ -175,6 +175,7 @@ test("fills missing statuses of sidebar-relevant sessions in one request, then r
 		create: async () => "session-created" as SessionId,
 		using: async () => undefined,
 		retain: () => ({ release: () => {} }),
+		binding: () => undefined,
 		refreshProjections: async () => {},
 		search: async () => ({
 			ok: true as const,
@@ -251,7 +252,7 @@ function createClientHarness(options: {
 	ctx.provide("uiWorkspace", { openSession: () => {}, startSession: () => {} });
 	ctx.provide("sidebarRight", { openResource: () => {} });
 	const statusMap = new Map<SessionId, SessionStatus>();
-	ctx.provide("uiSession.sessionStatus", {
+	ctx.provide("uiSession:sessionStatus", {
 		getSnapshot: () => statusMap,
 		subscribe: () => () => {},
 	});
@@ -298,18 +299,19 @@ function createClientHarness(options: {
 		remoteObj.kanban = kanban;
 		remoteFork = ctx.plugin({
 			apply(subCtx) {
-				subCtx.provide("remote.kanban", kanban);
+				subCtx.provide("remote:kanban", kanban);
 			},
 		});
 		await remoteFork.await();
 	};
 	ctx.provide("remote", remoteObj);
-	ctx.provide("remote.workspaceFiles", {});
+	ctx.provide("remote:workspaceFiles", {});
 	const listeners = new Set<() => void>();
 	ctx.provide("sessions", {
 		create: async () => "session-created" as SessionId,
 		using: async () => undefined,
 		retain: () => ({ release: () => {} }),
+		binding: () => undefined,
 		refreshProjections: async () => {},
 		search: async () => ({
 			ok: true as const,

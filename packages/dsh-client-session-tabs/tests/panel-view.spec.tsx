@@ -68,7 +68,7 @@ interface RenderCalls {
 
 function renderPanel({
 	width,
-	sections = [{ id: "sidecar", label: "Sidecar" }],
+	sections = [{ id: "status", label: "Status" }],
 }: {
 	width: number;
 	sections?: readonly { id: string; label: string }[];
@@ -111,7 +111,7 @@ const outside = (): void => {
 describe("SessionSidePanel", () => {
 	it("measures the workspace on first mount, when the panel is the ref's own child", () => {
 		vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
-		sessionPanelStore.setSections([{ id: "sidecar", label: "Sidecar" }]);
+		sessionPanelStore.setSections([{ id: "status", label: "Status" }]);
 		function Workspace() {
 			const ref = useRef<HTMLDivElement>(null);
 			return (
@@ -129,7 +129,7 @@ describe("SessionSidePanel", () => {
 	});
 
 	it("draws no card before the pane was measured", () => {
-		sessionPanelStore.setSections([{ id: "sidecar", label: "Sidecar" }]);
+		sessionPanelStore.setSections([{ id: "status", label: "Status" }]);
 		act(() =>
 			root.render(
 				<SessionSidePanel
@@ -171,11 +171,11 @@ describe("SessionSidePanel", () => {
 		expect(card?.getAttribute("aria-label")).toBe("Session panel");
 		expect(card?.getAttribute("data-presentation")).toBe("overlay");
 		expect(card?.querySelector(".dsh-tabs-panel-title")?.textContent).toBe(
-			"Sidecar",
+			"Status",
 		);
-		expect(card?.textContent).toContain("Body of sidecar");
+		expect(card?.textContent).toContain("Body of status");
 		// The section receives its id and the panel's owner values.
-		expect(new Set(calls.only)).toEqual(new Set(["sidecar"]));
+		expect(new Set(calls.only)).toEqual(new Set(["status"]));
 		expect(calls.owners.at(-1)).toMatchObject({ presentation: "overlay" });
 
 		// A section in the floating card can dismiss it.
@@ -303,7 +303,7 @@ describe("SessionPanelToggle", () => {
 		expect(toggle()).toBeNull();
 
 		act(() =>
-			sessionPanelStore.setSections([{ id: "sidecar", label: "Sidecar" }]),
+			sessionPanelStore.setSections([{ id: "status", label: "Status" }]),
 		);
 		expect(toggle()).toBeNull();
 
@@ -313,7 +313,7 @@ describe("SessionPanelToggle", () => {
 
 	it("is one pressed icon button, and docked it stores the choice", () => {
 		sessionPanelStore.setDocked(true);
-		sessionPanelStore.setSections([{ id: "sidecar", label: "Sidecar" }]);
+		sessionPanelStore.setSections([{ id: "status", label: "Status" }]);
 		act(() => {
 			root.render(<SessionPanelToggle />);
 		});
@@ -332,7 +332,7 @@ describe("SessionPanelToggle", () => {
 
 	it("is a toggle button that stays pressed while the card floats", () => {
 		sessionPanelStore.setDocked(false);
-		sessionPanelStore.setSections([{ id: "sidecar", label: "Sidecar" }]);
+		sessionPanelStore.setSections([{ id: "status", label: "Status" }]);
 		act(() => {
 			root.render(<SessionPanelToggle />);
 		});

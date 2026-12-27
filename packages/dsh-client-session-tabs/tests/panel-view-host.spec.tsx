@@ -48,7 +48,7 @@ beforeEach(() => {
 	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
 	vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1200);
 	showSessionForTest(HOST);
-	sessionPanelStore.setSections([{ id: "sidecar", label: "Sidecar" }]);
+	sessionPanelStore.setSections([{ id: "status", label: "Status" }]);
 });
 
 afterEach(() => {

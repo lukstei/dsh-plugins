@@ -610,7 +610,7 @@ describe("new runner subagent retry on the effects layer", () => {
 	const yaml =
 		"name: S\nsteps:\n  - name: a\n    subagent: true\n    prompt: research it\n    output: found\n  - print: '{{outputs.found}}'";
 
-	test("a retry continues the failed child with the continuation prompt", async () => {
+	test("a retry starts a fresh subagent with the original prompt (R2b)", async () => {
 		const runner = new WorkflowTestRunner({
 			sessionId: "s-sub-continue",
 			behavior: {
@@ -634,13 +634,11 @@ describe("new runner subagent retry on the effects layer", () => {
 		await settle();
 		assert.equal(stateOf(runner)?.status, "completed");
 		const retry = runner.dispatchedSubagents[1].effect;
-		assert.equal(retry.resumeChildId, "mock-child-0");
-		assert.match(retry.promptText, /<workflow-continuation>/);
-		assert.match(retry.promptText, /max-tokens/);
-		assert.match(retry.promptText, /cut off/);
+		assert.equal(retry.resumeChildId, undefined);
+		assert.match(retry.promptText, /research it/);
 	});
 
-	test("a child that cannot be resumed falls back to a fresh subagent with the original prompt", async () => {
+	test("a failed subagent retry does not invoke continuation fallback (R2b)", async () => {
 		const runner = new WorkflowTestRunner({
 			sessionId: "s-sub-fallback",
 			behavior: {
@@ -661,8 +659,8 @@ describe("new runner subagent retry on the effects layer", () => {
 		await settle();
 		assert.equal(stateOf(runner)?.status, "completed");
 		const efforts = runner.dispatchedSubagents.map((d) => d.effect);
-		assert.equal(efforts.length, 3);
-		assert.equal(efforts[2].resumeChildId, undefined);
-		assert.match(efforts[2].promptText, /research it/);
+		assert.equal(efforts.length, 2);
+		assert.equal(efforts[1].resumeChildId, undefined);
+		assert.match(efforts[1].promptText, /research it/);
 	});
 });

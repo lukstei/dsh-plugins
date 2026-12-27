@@ -7,8 +7,8 @@
 import type { RunEvent, RunState } from "../state/index.ts";
 import type {
 	FileOutputBase,
+	FileSnapshot,
 	ModelShortcutMap,
-	ObjectJsonSchema,
 	SubagentConfig,
 	SubagentDispatchResult,
 	WorkflowStepOutputsMap,
@@ -36,7 +36,6 @@ export interface SubagentRequest {
 	readonly stepLabel: string;
 	readonly promptText: string;
 	readonly config: SubagentConfig;
-	readonly outputSchema: ObjectJsonSchema | undefined;
 	readonly outputs: WorkflowStepOutputsMap | undefined;
 	readonly output: string | undefined;
 	readonly resolvedOutputPaths: Readonly<Record<string, string>>;
@@ -83,8 +82,13 @@ export interface RunPorts {
 		request: SubagentRequest,
 		signal: AbortSignal,
 	): Promise<SubagentDispatchResult>;
-	/** Whether a declared file output exists and is non-empty. */
-	checkFileWritten(resolvedPath: string): Promise<boolean>;
+	/** Captures freshness metadata for a file output before dispatch (undefined if absent or not a regular file). */
+	snapshotFile?(resolvedPath: string): Promise<FileSnapshot | undefined>;
+	/** Whether a declared file output exists, is non-empty, and (when `since` is provided) changed since that snapshot. */
+	checkFileWritten(
+		resolvedPath: string,
+		since?: FileSnapshot,
+	): Promise<boolean>;
 	/** Resolves a declared output path against its base. */
 	resolveOutputPath(path: string, base: FileOutputBase): string;
 	/** Ensures the scratch directory exists. */

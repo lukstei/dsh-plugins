@@ -65,6 +65,7 @@ export function createMockWorkspace(
 ): WorkspaceView {
 	return {
 		workspaceId: workspaceId as WorkspaceId,
+		defaultEnvironmentId: "env-local" as WorkspaceView["defaultEnvironmentId"],
 		title,
 		path,
 		sessionIds: sessionIds as SessionId[],

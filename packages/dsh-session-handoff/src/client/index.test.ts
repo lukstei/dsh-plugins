@@ -477,6 +477,20 @@ test("hides the carried approvals record from the transcript", () => {
 	);
 });
 
+test("hides legacy sidecar handoff seed rows from the transcript", () => {
+	const harness = setup();
+
+	const record = harness.registrations.find(
+		({ def }) =>
+			def.name === "conversation.chat.commandview" &&
+			def.key === "sidecar-handoff",
+	);
+	assert.ok(record !== undefined);
+	const view = (record.component as () => { props: Record<string, unknown> })();
+	assert.equal(view.props.hidden, true);
+	assert.equal(view.props["data-handoff-record"], "");
+});
+
 test("registers the parent message node definition and its card renderer", () => {
 	const harness = setup();
 
@@ -760,7 +774,7 @@ test("remote.dshAcp streams live contextUsage updates and aborts cleanly", async
 		},
 	};
 	harness.ctx.provide("remote", { dshAcp } as never);
-	harness.ctx.provide("remote.dshAcp", dshAcp as never);
+	harness.ctx.provide("remote:dshAcp", dshAcp as never);
 
 	try {
 		await new Promise((resolve) => setImmediate(resolve));
@@ -810,7 +824,7 @@ test("remote.dshAcp absorbs stream failures without unhandled rejections", async
 		}),
 	};
 	harness.ctx.provide("remote", { dshAcp } as never);
-	harness.ctx.provide("remote.dshAcp", dshAcp as never);
+	harness.ctx.provide("remote:dshAcp", dshAcp as never);
 
 	try {
 		await new Promise((resolve) => setImmediate(resolve));

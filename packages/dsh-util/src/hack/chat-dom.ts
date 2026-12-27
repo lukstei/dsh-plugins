@@ -21,6 +21,9 @@ export const ASSISTANT_STEP_SELECTOR = '[data-chat-flow-kind="assistant-step"]';
 /** The flow key Chat puts on a message row; target identity uses it so relabels do not collide. */
 export const CHAT_FLOW_KEY_ATTRIBUTE = "data-chat-flow-key";
 
+/** The stable Chat Node key a message row carries; links map it to their message seq. */
+export const CHAT_NODE_KEY_ATTRIBUTE = "data-chat-node-key";
+
 /** A reasoning row nested in a step; its text is not quotable prose. */
 export const REASONING_SELECTOR = "[data-variant]";
 

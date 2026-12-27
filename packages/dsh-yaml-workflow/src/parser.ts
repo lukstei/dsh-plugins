@@ -5,21 +5,23 @@
  */
 
 import { parse } from "yaml";
-import { interpolateTemplate, parseBoolean } from "./boolean.ts";
+import { interpolateTemplate, parseBoolean, unquote } from "./boolean.ts";
 
 export {
+	evaluateStepCondition,
 	interpolateTemplate,
+	nextReachableStepIndex,
 	parseBoolean,
+	reachableStepIndices,
 	resolveGate,
+	stepDisplayPosition,
 } from "./boolean.ts";
 
 import {
 	type ChoiceMapping,
 	type FormatStepPromptOptions,
 	type FormatStepPromptOutputRequirement,
-	type JsonSchemaNode,
 	type ModelShortcutMap,
-	type ObjectJsonSchema,
 	type ParsedInvocation,
 	type StepOutputDef,
 	type StepOutputsMap,
@@ -602,13 +604,6 @@ export function parseListOutput(
 }
 
 /**
- * Strips surrounding single or double quotes from a string.
- */
-function unquote(text: string): string {
-	return text.replace(/^(['"])(.*)\1$/, "$2");
-}
-
-/**
  * Parses a CLI command invocation string into a target path, key-value args, and implicit instructions.
  * CONTRACT:
  * - Input: rawInput string (e.g., "build.yaml target=prod optimize=true please run tests").
@@ -770,47 +765,6 @@ export function resolveWorkflowArgs({
 	}
 
 	return resolved;
-}
-
-/**
- * Purpose: Evaluates a step condition string against resolved arguments and outputs.
- * CONTRACT:
- * - Inputs: condition template string, resolved args dictionary, and optional outputs dictionary.
- * - Outputs: boolean indicating whether the step condition is satisfied.
- * - Supported patterns:
- *   - Equality / inequality comparison: `<left> == <right>` or `<left> != <right>`
- *   - Negated boolean: `!<expr>`
- *   - Direct boolean: `<expr>` (truthy strictly if "true")
- */
-export function evaluateStepCondition(
-	condition: string,
-	args: Record<string, string>,
-	outputs?: Record<string, string | readonly string[]>,
-): boolean {
-	const trimmed = condition.trim();
-	if (trimmed.length === 0) return false;
-
-	const cmpMatch = trimmed.match(/^(.*?)\s*(==|!=)\s*(.*?)$/);
-	if (cmpMatch) {
-		const left = unquote(
-			interpolateTemplate(cmpMatch[1].trim(), args, outputs).trim(),
-		);
-		const op = cmpMatch[2];
-		const right = unquote(
-			interpolateTemplate(cmpMatch[3].trim(), args, outputs).trim(),
-		);
-		return op === "==" ? left === right : left !== right;
-	}
-
-	if (trimmed.startsWith("!")) {
-		const val = unquote(
-			interpolateTemplate(trimmed.slice(1).trim(), args, outputs).trim(),
-		);
-		return parseBoolean(val) !== true;
-	}
-
-	const val = unquote(interpolateTemplate(trimmed, args, outputs).trim());
-	return parseBoolean(val) === true;
 }
 
 /**
@@ -1155,44 +1109,6 @@ export function formatValidationSummary(
 	return lines.join("\n");
 }
 
-/**
- * Purpose: Constructs an ObjectJsonSchema enforcing structured JSON output for a subagent step.
- * Contract:
- * - Inputs: outputs map and resolvedOutputPaths dictionary mapping file output names to absolute paths.
- * - Outputs: ObjectJsonSchema with string properties and required keys matching all declared outputs.
- * - Invariant: File outputs become synthetic string parameters requiring the absolute file path.
- */
-export function buildSubagentOutputSchema(
-	outputs: WorkflowStepOutputsMap,
-	resolvedOutputPaths: Record<string, string>,
-): ObjectJsonSchema {
-	const properties: Record<string, JsonSchemaNode> = {};
-	const required: string[] = [];
-
-	for (const [name, def] of Object.entries(outputs)) {
-		required.push(name);
-		if (def.type === "string") {
-			properties[name] = {
-				type: "string",
-				description: def.description ?? `Output string value for '${name}'`,
-			};
-		} else {
-			const resolvedPath = resolvedOutputPaths[name];
-			properties[name] = {
-				type: "string",
-				description: `Absolute filesystem path of the written file for '${name}'. Must be written to: ${resolvedPath}`,
-			};
-		}
-	}
-
-	return {
-		type: "object",
-		properties,
-		required,
-		additionalProperties: false,
-	};
-}
-
 const SUBAGENT_DELEGATION_RULES = [
 	"<rules>",
 	"- You are an autonomous workflow step. Do not send messages to the delegating agent or the user while you work: no progress updates, partial results, clarifying questions, or acknowledgements.",
@@ -1202,7 +1118,7 @@ const SUBAGENT_DELEGATION_RULES = [
 ].join("\n");
 
 /**
- * Purpose: Formats instructions for a subagent step: the prompt, the delegation rules, and structured output requirements when declared.
+ * Purpose: Formats instructions for a subagent step: the prompt, the delegation rules, and declared output requirements when present.
  * Contract:
  * - Inputs: interpolated prompt string and optional output requirements array.
  * - Outputs: prompt, then the `<rules>` block, then optional `<output-requirements>`, separated by blank lines.
@@ -1218,17 +1134,17 @@ export function formatSubagentPrompt({
 	if (outputRequirements && outputRequirements.length > 0) {
 		const reqLines = [
 			"<output-requirements>",
-			"This step requires structured outputs adhering to the requested JSON schema:",
+			"This step requires the following declared outputs before completing:",
 		];
 		for (const req of outputRequirements) {
 			if (req.type === "file") {
 				reqLines.push(
-					`- File output '${req.name}': write the complete file content to '${req.resolvedPath}'. In the returned JSON object, set property '${req.name}' to the exact absolute file path '${req.resolvedPath}'.`,
+					`- File output '${req.name}': write the complete file content to '${req.resolvedPath}'.`,
 				);
 			} else {
 				const desc = req.description ? ` (${req.description})` : "";
 				reqLines.push(
-					`- String output '${req.name}'${desc}: in the returned JSON object, set property '${req.name}' to the output string value.`,
+					`- String output '${req.name}'${desc}: call tool 'save_output' with name="${req.name}" and value=<your_value>.`,
 				);
 			}
 		}

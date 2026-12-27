@@ -5,6 +5,7 @@ import type {
 import type {
 	WorkspaceId,
 	WorkspaceSnapshot,
+	WorkspaceView,
 } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { ISessionTabs } from "@lukstei/dsh-client-session-tabs/client-contract";
@@ -238,6 +239,8 @@ describe("opened sessions", () => {
 	it("never names the closed session when two workspaces list it", () => {
 		const workspace = (id: string, path: string, members: SessionId[]) => ({
 			workspaceId: id as WorkspaceId,
+			defaultEnvironmentId:
+				"env-local" as WorkspaceView["defaultEnvironmentId"],
 			path,
 			title: id,
 			sessionIds: members,

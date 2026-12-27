@@ -21,7 +21,7 @@ description: Continue a long session in a fresh one.
 - Adds an up-arrow button before the new session's title that opens the old session in a window.
 - Disables the old session's message box, which then reads "Handed off, continue in the new session".
 - Renders a successful `/handoff` command row as a clickable card that opens the launched session in a window.
-- Shows the parent session's last agent message at the top of the new transcript as a labeled, display-only card.
+- Shows the parent session's last agent message at the top of the new transcript as a labeled card you can quote from.
 
 ### Compaction vs. handoff {#compaction-and-handoff}
 
@@ -79,7 +79,7 @@ DeepSeek Harness includes compaction. This plugin adds handoff. Use compaction t
 2. Wait for the current turn to finish, then click the gauge. A new session replaces the old one on the same model.
 3. Or type `/handoff` in the composer and pick a model from the list to continue on another model.
 4. Read the summary (`Goal:`, `State:`, `Next:`) and confirm or correct the next step.
-5. Read the labeled last message from the parent session at the top of the new transcript if you want the exact previous reply; it is there for reference and is never sent to the model.
+5. Read the labeled last message from the parent session at the top of the new transcript if you want the exact previous reply; select its text or use F4 to quote it into the composer, and note that it is never sent to the model on its own.
 
 ```text
 /handoff
@@ -140,9 +140,8 @@ See the [README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-s
 ## Good to know
 
 - The brief summarizes the session log (original goal, every user message, recent replies, the commits you presented) and links each session's scratch directory without listing its files. Earlier sessions keep their last 5 replies; tool output and reasoning are not included.
-- The new transcript starts with the parent session's last text-bearing agent message as a labeled Markdown card, kept in full with no length cap; the message is never added to the brief, follow-up, system prompt or model request. A parent with no text reply shows no card.
-- The commit cards the old session showed (from the Git review plugin) appear again in the new session, so you see which commits already happened; the [Sidecar card](/guide/dsh-sidecar) keeps each of those commits at the turn it was presented on.
-- With the [Sidecar card](/guide/dsh-sidecar) plugin installed, the new session starts with the old session's card; the turn that reads the brief does not count as work there.
+- The new transcript starts with the parent session's last text-bearing agent message as a labeled Markdown card, kept in full with no length cap; selecting its text shows the Quote text pill and F4 labels its sentences, while the message itself is never added to the brief, follow-up, system prompt or model request. A parent with no text reply shows no card.
+- The commit cards the old session showed (from the Git review plugin) appear again in the new session, so you see which commits already happened.
 - Unsent text, `@` references, and quotes in the source composer move to the new session automatically when you hand off the session you are looking at; a session that is not on screen keeps its draft. File and image attachments cannot be carried over; if your draft had attachments, the new session notes that they were left behind.
 - After 5 idle minutes the bars drop to 70k and 100k, and they are also capped at 60% and 80% of the model's context window.
 - Handoff works when the session chain has at least one work turn; the brief-reading handoff turn does not count, so a chain without work turns returns an error.

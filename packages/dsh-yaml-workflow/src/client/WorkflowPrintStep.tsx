@@ -6,6 +6,10 @@
 
 import type { ChatNodeViewProps } from "@deepseek-ai/dsh-client-ui-chat/client";
 import type { PropsRenderFactories } from "@deepseek-ai/dsh-client-ui-slots";
+import {
+	QUOTE_SOURCE_ATTRIBUTE,
+	TEXT_INTERACTION_SOURCE_ATTRIBUTE,
+} from "@lukstei/dsh-util/hack/chat-dom";
 import type React from "react";
 import { type MouseEvent, useEffect, useState } from "react";
 import { WorkflowMarkdown } from "./WorkflowMarkdown.tsx";
@@ -41,7 +45,7 @@ function selectionClearOf(element: Element): boolean {
  * Purpose: Render the print output row with its collapsed or expanded presentation.
  * Contract:
  * - Inputs: text, expanded and overflowing flags, content ref callback, toggle callback, and factory renderer.
- * - Outputs: Markdown output clipped to five lines while collapsed; a Show more/Show less control when content overflows or is expanded.
+ * - Outputs: Quotable Markdown output clipped to five lines while collapsed; clicking a collapsed overflowing row expands it; an expanded row collapses only through the Show less control.
  * - Throws: None.
  */
 export function WorkflowPrintStepView({
@@ -54,7 +58,8 @@ export function WorkflowPrintStepView({
 }: WorkflowPrintStepViewProps): React.JSX.Element {
 	const showToggle = overflowing || expanded;
 	const handleStepClick = (event: MouseEvent<HTMLDivElement>): void => {
-		if (!showToggle) return;
+		// edge case: editing or re-reading expanded output must not collapse it by accident
+		if (expanded || !overflowing) return;
 		if (
 			event.target instanceof Element &&
 			event.target.closest("a, button") !== null
@@ -74,7 +79,14 @@ export function WorkflowPrintStepView({
 				data-collapsible={showToggle ? "true" : "false"}
 				onClick={handleStepClick}
 			>
-				<div ref={contentRef} className="dsh-wf-print-content">
+				<div
+					ref={contentRef}
+					className="dsh-wf-print-content"
+					{...{
+						[QUOTE_SOURCE_ATTRIBUTE]: "markdown",
+						[TEXT_INTERACTION_SOURCE_ATTRIBUTE]: "",
+					}}
+				>
 					<WorkflowMarkdown text={text} renderFactorySlot={renderFactorySlot} />
 				</div>
 				{showToggle && (

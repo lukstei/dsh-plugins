@@ -98,7 +98,14 @@ describe("KanbanSearchResults UI", () => {
 		matches: ComponentProps<typeof KanbanSearchResults>["matches"],
 		onJump = vi.fn(),
 	): ComponentProps<typeof KanbanSearchResults> => ({
-		hits: [{ session, lane: "review", snippet: "first\n  line\tmatch" }],
+		hits: [
+			{
+				session,
+				lane: "review",
+				snippet: "first\n  line\tmatch",
+				highlights: [{ start: 13, end: 18 }],
+			},
+		],
 		query: "match",
 		focusedId: sessionId,
 		matches,
@@ -113,6 +120,7 @@ describe("KanbanSearchResults UI", () => {
 		loading: false,
 		loadingMore: false,
 		hasMore: true,
+		complete: true,
 		onLoadMore: vi.fn(),
 		items: [
 			{
@@ -120,6 +128,7 @@ describe("KanbanSearchResults UI", () => {
 				type: "assistant/message" as const,
 				time: 1_700_000_000_000,
 				snippet: "line one\n  line two match",
+				highlights: [{ start: 20, end: 25 }],
 			},
 		],
 	};
@@ -146,6 +155,98 @@ describe("KanbanSearchResults UI", () => {
 		render(props(loaded));
 		expect(hasElementWithClass("dsh-kanban-result-snippet")).toBe(false);
 		expect(hasElementWithClass("dsh-kanban-preview-matches-list")).toBe(true);
+	});
+
+	test("highlights provider UTF-16 spans directly without shifting offsets", () => {
+		render(props({ ...loaded, loading: true, items: [], hasMore: false }));
+		const marks = hooks.jsx.mock.calls.filter(([type]) => type === "mark");
+		expect(marks.map(([, p]) => (p as { children: string }).children)).toEqual([
+			"match",
+		]);
+	});
+
+	test("passes searchingLabel while loading", () => {
+		render({
+			hits: [],
+			query: "match",
+			searching: true,
+			searchingLabel: "Indexing sessions (12 / 40)…",
+			preview: null,
+			onFocus: vi.fn(),
+			onOpen: vi.fn(),
+			onJump: vi.fn(),
+			onClear: vi.fn(),
+			initialScrollTop: 0,
+			onResultsScroll: vi.fn(),
+		});
+		const loading = hooks.jsx.mock.calls.find(
+			([, p]) =>
+				typeof p === "object" &&
+				p !== null &&
+				"label" in p &&
+				p.label === "Indexing sessions (12 / 40)…",
+		);
+		expect(loading).toBeDefined();
+	});
+
+	test("shows empty-state guidance without duplicating the pane status banner", () => {
+		render({
+			hits: [],
+			query: "match",
+			searching: false,
+			preview: null,
+			onFocus: vi.fn(),
+			onOpen: vi.fn(),
+			onJump: vi.fn(),
+			onClear: vi.fn(),
+			initialScrollTop: 0,
+			onResultsScroll: vi.fn(),
+		});
+		const hint = hooks.jsx.mock.calls.find(
+			([, p]) =>
+				typeof p === "object" &&
+				p !== null &&
+				"className" in p &&
+				p.className === "dsh-kanban-results-empty-hint",
+		);
+		assert(hint);
+		expect((hint[1] as { children: string }).children).toContain(
+			"Try another keyword",
+		);
+	});
+
+	test("shows a coverage notice and hides incomplete matching messages", () => {
+		render(props({ ...loaded, complete: false }));
+		expect(
+			hooks.jsx.mock.calls.some(([, p]) =>
+				JSON.stringify(p).includes("dsh-kanban-preview-match-item"),
+			),
+		).toBe(false);
+		const notices = hooks.jsx.mock.calls.filter(
+			([, p]) =>
+				typeof p === "object" &&
+				p !== null &&
+				"className" in p &&
+				p.className === "dsh-kanban-preview-matches-error",
+		);
+		expect(
+			notices.some(([, p]) =>
+				String((p as { children: string }).children).includes(
+					"index is incomplete",
+				),
+			),
+		).toBe(true);
+	});
+
+	test("keeps the coverage notice visible after the matching messages collapse", () => {
+		render(props({ ...loaded, loadingMore: true }));
+		const toggle = findButton("dsh-kanban-preview-matches-toggle").onClick;
+		assert(toggle);
+		toggle({} as never);
+
+		render(props({ ...loaded, items: [], hasMore: false, complete: false }));
+		expect(hasElementWithClass("dsh-kanban-preview-matches-list")).toBe(false);
+		expect(hasElementWithClass("dsh-kanban-preview-matches-error")).toBe(true);
 	});
 
 	test("a match click only jumps; the toggle collapses the list", () => {

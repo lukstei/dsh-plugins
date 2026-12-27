@@ -471,39 +471,77 @@ describe("subagent waves", () => {
 		assert.equal(finalState(h)?.outputs.verdict, "ok");
 	});
 
-	test("a file output must be the expected path and exist on disk", async () => {
+	test("a file output is verified directly on disk without structured output", async () => {
 		const yaml = wf(
 			sub(
 				"a",
 				"    outputs:\n      doc:\n        type: file\n        path: r.md\n",
 			),
 		);
-		const wrong = harness(1, () => ok, new Set(["/base/r.md"]));
-		wrong.agent = () => ({
-			outputText: "t",
-			structured: { doc: "/elsewhere.md" },
-		});
-		assert.match(
-			(await run(wrong, yaml)).text,
-			/returned path '\/elsewhere.md'/,
-		);
-
 		const missing = harness(1, () => ok);
-		missing.agent = () => ({
-			outputText: "t",
-			structured: { doc: "/base/r.md" },
-		});
+		missing.agent = () => ({ outputText: "t" });
 		assert.match((await run(missing, yaml)).text, /missing or unwritten/);
 		const state = finalState(missing);
 		assert.equal(
-			state?.status === "paused" && state.wave?.done["0:_"] !== undefined,
+			state?.status === "paused" &&
+				state.wave?.done["0:_"] === undefined &&
+				state.wave?.failed["0:_"] !== undefined,
 			true,
 		);
 
 		const good = harness(1, () => ok, new Set(["/base/r.md"]));
-		good.agent = () => ({ outputText: "t", structured: { doc: "/base/r.md" } });
+		good.agent = () => ({ outputText: "t" });
 		await run(good, yaml);
 		assert.equal(finalState(good)?.outputs.doc, "/base/r.md");
+	});
+
+	test("a pre-existing untouched file fails initial verification (R10a)", async () => {
+		const yaml = wf(
+			sub(
+				"a",
+				"    outputs:\n      doc:\n        type: file\n        path: r.md\n",
+			),
+		);
+		const versions = new Map<string, number>([["/base/r.md", 1]]);
+		const stale = harness(1, () => ok, new Set(["/base/r.md"]));
+		stale.ports.snapshotFile = async (p) => {
+			const v = versions.get(p);
+			return v === undefined ? undefined : { size: 10, mtimeMs: v, ino: 1 };
+		};
+		stale.ports.checkFileWritten = async (p, since) => {
+			const v = versions.get(p);
+			if (v === undefined) return false;
+			if (since === undefined) return true;
+			return v !== since.mtimeMs;
+		};
+		stale.agent = () => ({ outputText: "untouched" });
+		assert.match((await run(stale, yaml)).text, /missing or unwritten/);
+		const state = finalState(stale);
+		assert.equal(
+			state?.status === "paused" &&
+				state.wave?.done["0:_"] === undefined &&
+				state.wave?.failed["0:_"] !== undefined,
+			true,
+		);
+
+		const fresh = harness(1, () => ok, new Set(["/base/r.md"]));
+		const freshVersions = new Map<string, number>([["/base/r.md", 1]]);
+		fresh.ports.snapshotFile = async (p) => {
+			const v = freshVersions.get(p);
+			return v === undefined ? undefined : { size: 10, mtimeMs: v, ino: 1 };
+		};
+		fresh.ports.checkFileWritten = async (p, since) => {
+			const v = freshVersions.get(p);
+			if (v === undefined) return false;
+			if (since === undefined) return true;
+			return v !== since.mtimeMs;
+		};
+		fresh.agent = () => {
+			freshVersions.set("/base/r.md", 2);
+			return { outputText: "rewritten" };
+		};
+		await run(fresh, yaml);
+		assert.equal(finalState(fresh)?.outputs.doc, "/base/r.md");
 	});
 
 	test("a step whose if: is false is skipped without dispatching", async () => {

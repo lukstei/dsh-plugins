@@ -3,20 +3,17 @@ import { setTimeout } from "node:timers/promises";
 import type { Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-api-remote-access";
 import type {} from "@deepseek-ai/dsh-api-session-controller";
-import {
-	isAppendSurfaceEvent,
-	type SessionEvent,
-	type SessionId,
-	type SessionSeq,
-} from "@deepseek-ai/dsh-session";
-import type { SessionPersistenceRevision } from "@deepseek-ai/dsh-session-persistence";
+import { type SessionId, SessionSeq } from "@deepseek-ai/dsh-session";
 import type {} from "@deepseek-ai/dsh-session-projection-cache";
-import type { SessionEventMetadataFilter } from "@deepseek-ai/dsh-session-query";
+import type {} from "@deepseek-ai/dsh-session-query";
+import {
+	SessionSearchError,
+	type SessionSearchField,
+} from "@deepseek-ai/dsh-session-search";
 import { Session } from "@deepseek-ai/dsh-session-store";
 import { TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import type {} from "@deepseek-ai/dsh-typert-registry";
 import type { z } from "zod";
-import { findPhrase } from "./phrase.ts";
 import {
 	type fillStatusRequestSchema,
 	type fillStatusResultSchema,
@@ -36,97 +33,22 @@ declare module "@deepseek-ai/cordis" {
 	}
 }
 
-// edge case: compacted messages are shadowed in model history but stay in the transcript
-const SEARCH_SURFACE_FILTER = {
-	kind: "surface",
-	values: ["current", "shadowed"],
-} as const;
-
-// edge case: the largest page the search provider accepts by default
-const CANDIDATE_PAGE = 100;
-const EXCERPT_LEAD = 80;
-const EXCERPT_LENGTH = 240;
 const FILL_CONCURRENCY = 8;
 const WRITE_POLL_MS = 10;
 const WRITE_WAIT_ATTEMPTS = 100;
 
-interface Message {
-	readonly seq: SessionSeq;
-	readonly type: "user/message" | "assistant/message";
-	readonly time: number;
-	readonly text: string;
-}
-
-const messageType = (role: KanbanSearchRole): Message["type"] =>
-	`${role}/message`;
-
-/** Event predicates that keep only the selected role's messages, or both roles. */
-function searchEventFilters(
+/** Semantic fields that keep only the selected role's messages, or both roles. */
+function searchFields(
 	role: KanbanSearchRole | undefined,
-): readonly SessionEventMetadataFilter[] {
-	return [
-		{
-			kind: "type",
-			values:
-				role === undefined
-					? (["user/message", "assistant/message"] as const)
-					: [messageType(role)],
-		},
-		SEARCH_SURFACE_FILTER,
-	];
-}
-
-/** What the user typed or was told: injected context, tool calls and reasoning are left out. */
-function conversationMessages(events: readonly SessionEvent[]): Message[] {
-	return events.flatMap((event) => {
-		if (!isAppendSurfaceEvent(event)) return [];
-		if (event.type !== "user/message" && event.type !== "assistant/message")
-			return [];
-		if (event.type === "user/message" && event.data.source.kind !== "user")
-			return [];
-		const content =
-			event.type === "user/message"
-				? event.data.content
-				: event.data.message.content;
-		const text = content
-			.flatMap((block) => (block.type === "text" ? [block.text] : []))
-			.join("\n");
-		return [{ seq: event.seq, type: event.type, time: event.time, text }];
-	});
-}
-
-/** Messages of the selected role containing the query, newest first, each with an excerpt around its first occurrence. */
-function* matching(
-	messages: readonly Message[],
-	query: string,
-	role: KanbanSearchRole | undefined,
-) {
-	for (let index = messages.length - 1; index >= 0; index -= 1) {
-		const { seq, type, time, text } = messages[index];
-		if (role !== undefined && type !== messageType(role)) continue;
-		const [first] = findPhrase(text, query);
-		if (first === undefined) continue;
-		const from = Math.max(0, first[0] - EXCERPT_LEAD);
-		// edge case: a phrase longer than the excerpt must stay whole, or it cannot be highlighted
-		const to = Math.max(from + EXCERPT_LENGTH, first[1]);
-		const snippet = `${from > 0 ? "…" : ""}${text.slice(from, to)}${to < text.length ? "…" : ""}`;
-		yield { seq, type, time, snippet };
-	}
-}
-
-function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-	return new Promise((resolve, reject) => {
-		const abort = () => reject(signal.reason);
-		if (signal.aborted) abort();
-		else signal.addEventListener("abort", abort, { once: true });
-		promise
-			.then(resolve, reject)
-			.finally(() => signal.removeEventListener("abort", abort));
-	});
+): readonly SessionSearchField[] {
+	if (role === "user") return ["prompt"];
+	if (role === "assistant") return ["response"];
+	return ["prompt", "response"];
 }
 
 export class KanbanSearch extends TypertRemoteService {
 	static inject = [
+		"sessionSearch",
 		"sessionQuery",
 		"sessionPersistence",
 		"sessionProjectionCache",
@@ -136,16 +58,6 @@ export class KanbanSearch extends TypertRemoteService {
 		"remoteAccess",
 		"typert",
 	];
-
-	private index: Promise<unknown> | undefined;
-	// smell: keeps the text of every searched session in memory; evict if the corpus outgrows it
-	private readonly cache = new Map<
-		SessionId,
-		{
-			readonly revision: SessionPersistenceRevision;
-			readonly messages: readonly Message[];
-		}
-	>();
 
 	constructor(ctx: Context) {
 		super(ctx, "kanbanSearch", { namespace: "kanban" });
@@ -161,8 +73,8 @@ export class KanbanSearch extends TypertRemoteService {
 	/**
 	 * Purpose: Search only authorized sessions from the selected Kanban board.
 	 * Contract:
-	 * - Inputs: Strict Remote request containing query, board session IDs, an optional message role, and cancellation signal.
-	 * - Outputs: At most 50 sessions whose typed prompts or reply text of that role contain the query, and whether more exist.
+	 * - Inputs: Strict Remote request containing query, board session IDs, optional message role and continuation flag, plus a cancellation signal.
+	 * - Outputs: Up to 50 authorized sessions with highlighted excerpts from a complete index, or the provider's progress state while coverage is incomplete.
 	 * - Throws / Errors: Propagates cancellation and provider errors to the Gateway.
 	 */
 	async search(
@@ -170,60 +82,73 @@ export class KanbanSearch extends TypertRemoteService {
 		signal: AbortSignal,
 	): Promise<z.output<typeof searchResultSchema>> {
 		signal.throwIfAborted();
-		let remaining = request.sessionIds.filter((id) =>
+		const allowedIds = request.sessionIds.filter((id) =>
 			this.ctx.remoteAccess.allows({ kind: "session", id }),
 		);
-		if (remaining.length === 0) return { items: [], hasMore: false };
-		await this.buildIndex(request.query, signal);
-		const revisions = new Map(
-			(await this.ctx.sessionPersistence.list({ signal })).map((stored) => [
-				stored.header.id,
-				stored.revision,
-			]),
-		);
-		const items: { sessionId: SessionId; snippet: string }[] = [];
-		while (items.length <= SEARCH_RESULT_LIMIT && remaining.length > 0) {
-			const page = await this.ctx.sessionQuery.searchSessions(
-				{
-					query: request.query,
-					sessionFilters: [{ kind: "id", values: remaining }],
-					eventFilters: [...searchEventFilters(request.role)],
-					limit: CANDIDATE_PAGE,
-				},
-				{ signal },
-			);
-			for (const { header } of page.items) {
-				signal.throwIfAborted();
-				const messages = await this.messages(
-					header.id,
-					revisions.get(header.id),
-					signal,
-				);
-				const [match] = matching(messages, request.query, request.role);
-				if (match !== undefined)
-					items.push({ sessionId: header.id, snippet: match.snippet });
-				if (items.length > SEARCH_RESULT_LIMIT) break;
+		if (allowedIds.length === 0) {
+			return { items: [], hasMore: false, complete: true };
+		}
+		const hits = new Map<
+			SessionId,
+			{
+				sessionId: SessionId;
+				snippet: string;
+				highlights: { start: number; end: number }[];
 			}
-			if (page.nextCursor === undefined) break;
-			// edge case: a running session moves the index on and invalidates cursors, so drop the seen IDs instead
-			const seen = new Set(page.items.map((hit) => hit.header.id));
-			remaining = remaining.filter((id) => !seen.has(id));
+		>();
+		for await (const frame of this.ctx.sessionSearch.stream(
+			{
+				query: request.query,
+				includeSessionIds: allowedIds,
+				fields: searchFields(request.role),
+				limit: Math.min(
+					SEARCH_RESULT_LIMIT,
+					this.ctx.sessionSearch.capabilities().maxLimit,
+				),
+			},
+			{ signal, ...(request.continuation ? { continuation: true } : {}) },
+		)) {
+			if (frame.type === "matches") {
+				for (const hit of frame.items) {
+					hits.set(hit.sessionId, {
+						sessionId: hit.sessionId,
+						snippet: hit.match.snippet,
+						highlights: [...hit.match.highlights],
+					});
+				}
+				continue;
+			}
+			signal.throwIfAborted();
+			if (!frame.complete) {
+				return {
+					items: [],
+					hasMore: false,
+					complete: false,
+					...(frame.progress === undefined
+						? {}
+						: { progress: { state: frame.progress.state } }),
+				};
+			}
+			return {
+				items: [...hits.values()].filter((hit) =>
+					this.ctx.remoteAccess.allows({ kind: "session", id: hit.sessionId }),
+				),
+				hasMore: frame.hasMore,
+				complete: true,
+			};
 		}
 		signal.throwIfAborted();
-		const allowed = items.filter((item) =>
-			this.ctx.remoteAccess.allows({ kind: "session", id: item.sessionId }),
+		throw new SessionSearchError(
+			"session search stream ended without a terminal done frame",
+			"SESSION_SEARCH_INDEX_FAILED",
 		);
-		return {
-			items: allowed.slice(0, SEARCH_RESULT_LIMIT),
-			hasMore: allowed.length > SEARCH_RESULT_LIMIT,
-		};
 	}
 
 	/**
 	 * Purpose: Search matching messages within a single authorized Kanban session.
 	 * Contract:
 	 * - Inputs: Strict Remote request containing query, session ID, optional role, optional cursor, and cancellation signal.
-	 * - Outputs: Up to 5 matching typed prompts or replies of that role, newest first, and a cursor when older ones exist.
+	 * - Outputs: Up to 5 matching typed prompts or replies from a fully indexed session, newest first, and a cursor when older ones exist.
 	 * - Throws / Errors: Propagates cancellation and provider errors to the Gateway.
 	 */
 	async searchEvents(
@@ -232,27 +157,55 @@ export class KanbanSearch extends TypertRemoteService {
 	): Promise<z.output<typeof searchEventsResultSchema>> {
 		signal.throwIfAborted();
 		const resource = { kind: "session", id: request.sessionId } as const;
-		if (!this.ctx.remoteAccess.allows(resource)) return { items: [] };
-		const stored = await this.ctx.sessionPersistence.stat(request.sessionId, {
-			signal,
-		});
-		const messages = await this.messages(
-			request.sessionId,
-			stored?.revision,
-			signal,
+		if (!this.ctx.remoteAccess.allows(resource))
+			return { items: [], complete: true };
+		// edge case: no event sequence is below 0
+		if (request.cursor === 0) return { items: [], complete: true };
+		const result = await this.ctx.sessionSearch.searchSession(
+			{
+				sessionId: request.sessionId,
+				query: request.query,
+				fields: searchFields(request.role),
+				...(request.cursor !== undefined
+					? { seq: { to: SessionSeq(request.cursor - 1) } }
+					: {}),
+				limit: this.ctx.sessionSearch.capabilities().maxLimit,
+			},
+			{ signal },
 		);
 		signal.throwIfAborted();
-		if (!this.ctx.remoteAccess.allows(resource)) return { items: [] };
-		const found = [];
-		for (const match of matching(messages, request.query, request.role)) {
-			if (request.cursor !== undefined && match.seq >= request.cursor) continue;
-			found.push(match);
-			if (found.length > PER_SESSION_EVENT_LIMIT) break;
-		}
-		const items = found.slice(0, PER_SESSION_EVENT_LIMIT);
+		if (!this.ctx.remoteAccess.allows(resource))
+			return { items: [], complete: true };
+		if (!result.complete) return { items: [], complete: false };
+		// R1a: provider ranks by relevance score; sort newest-first to preserve cursor pagination
+		const sorted = result.items
+			.flatMap((match) => {
+				if (
+					match.seq === null ||
+					(match.field !== "prompt" && match.field !== "response")
+				) {
+					return [];
+				}
+				return [
+					{
+						seq: match.seq,
+						type:
+							match.field === "prompt"
+								? ("user/message" as const)
+								: ("assistant/message" as const),
+						time: match.time,
+						snippet: match.snippet,
+						highlights: [...match.highlights],
+					},
+				];
+			})
+			.sort((left, right) => right.seq - left.seq);
+		const items = sorted.slice(0, PER_SESSION_EVENT_LIMIT);
+		const hasMore = sorted.length > items.length || result.hasMore;
 		return {
 			items,
-			...(found.length > items.length
+			complete: true,
+			...(hasMore && items.length > 0
 				? { nextCursor: items[items.length - 1].seq }
 				: {}),
 		};
@@ -335,39 +288,5 @@ export class KanbanSearch extends TypertRemoteService {
 				throw new Error("checkpoint write did not land");
 			await setTimeout(WRITE_POLL_MS, undefined, { signal });
 		}
-	}
-
-	// edge case: cancelling a search discards the provider's unfinished index, so the first build gets no signal
-	private async buildIndex(query: string, signal: AbortSignal): Promise<void> {
-		this.index ??= this.ctx.sessionQuery
-			.searchSessions({ query, limit: 1 })
-			.catch((error: unknown) => {
-				this.index = undefined;
-				throw error;
-			});
-		await abortable(this.index, signal);
-	}
-
-	private async messages(
-		id: SessionId,
-		revision: SessionPersistenceRevision | undefined,
-		signal: AbortSignal,
-	): Promise<readonly Message[]> {
-		const cached = this.cache.get(id);
-		// edge case: a live session can be ahead of its stored revision
-		if (
-			cached !== undefined &&
-			cached.revision === revision &&
-			this.ctx.sessions.get(id) === undefined
-		)
-			return cached.messages;
-		using observation = await this.ctx.sessionQuery.observeSession(id, {
-			signal,
-			projectionMode: "none",
-		});
-		const messages = conversationMessages(observation.events);
-		if (observation.revision !== undefined)
-			this.cache.set(id, { revision: observation.revision, messages });
-		return messages;
 	}
 }

@@ -1,75 +1,22 @@
 import assert from "node:assert/strict";
 import { Context } from "@deepseek-ai/cordis";
-import { TypertGatewayService } from "@deepseek-ai/dsh-api-gateway";
-import * as clientGateway from "@deepseek-ai/dsh-api-gateway/client";
-import { RemoteAccessService } from "@deepseek-ai/dsh-api-remote-access";
-import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import type { SessionId, SessionSeq } from "@deepseek-ai/dsh-session/types";
+import type { SessionQueryEngine } from "@deepseek-ai/dsh-session-query";
 import type {
-	SessionQueryEngine,
-	SessionSearchCursor,
-	SessionSearchHit,
-} from "@deepseek-ai/dsh-session-query";
-import type {
-	PeerScope,
-	RemoteAccessResourceOf,
-} from "@deepseek-ai/dsh-typert-protocol";
-import { TypertRegistry } from "@deepseek-ai/dsh-typert-registry";
+	SessionSearchMatch,
+	SessionSearchService,
+	SessionSearchSessionHit,
+} from "@deepseek-ai/dsh-session-search";
+import type { RemoteAccessResourceOf } from "@deepseek-ai/dsh-typert-protocol";
 import { expect, test, vi } from "vitest";
 import {
 	searchEventsRequestSchema,
+	searchEventsResultSchema,
 	searchRemote,
 	searchRequestSchema,
+	searchResultSchema,
 } from "../src/search.ts";
 import { KanbanSearch } from "../src/search-host.ts";
-
-type Observation = Awaited<ReturnType<SessionQueryEngine["observeSession"]>>;
-
-const prompt = (seq: number, text: string, kind = "user") => ({
-	type: "user/message",
-	seq,
-	time: seq * 100,
-	surfaceOp: "append",
-	data: { source: { kind }, content: [{ type: "text", text }] },
-});
-
-const reply = (seq: number, ...content: object[]) => ({
-	type: "assistant/message",
-	seq,
-	time: seq * 100,
-	surfaceOp: "append",
-	data: { message: { content } },
-});
-
-/** Provide cold session logs, keyed by ID, the way DSH reads and lists them. */
-function provideLogs(
-	ctx: Context,
-	logs: Record<string, readonly object[]> = {},
-) {
-	const revisions = new Map(Object.keys(logs).map((id) => [id, "r1"]));
-	const observeSession = vi.fn(
-		async (id: SessionId) =>
-			// edge case: the search reads only events and revision from the lease
-			({
-				events: logs[id],
-				revision: revisions.get(id),
-				[Symbol.dispose]: () => {},
-			}) as unknown as Observation,
-	);
-	const snapshot = (id: string) => ({
-		header: { id },
-		revision: revisions.get(id),
-	});
-	ctx.provide("sessionPersistence", {
-		list: async () => [...revisions.keys()].map(snapshot),
-		stat: async (id: string) => snapshot(id),
-	});
-	ctx.provide("sessions", { get: () => undefined });
-	return { observeSession, revisions };
-}
-
-// edge case: only the header ID of a candidate hit is read
-const candidates = (...ids: string[]) =>
-	ids.map((id) => ({ header: { id } }) as unknown as SessionSearchHit);
 
 declare module "@deepseek-ai/dsh-typert-protocol" {
 	interface PrincipalMap {
@@ -77,481 +24,513 @@ declare module "@deepseek-ai/dsh-typert-protocol" {
 	}
 }
 
-test("restricts the query to authorized board sessions before ranking and limiting", async () => {
-	// edge case: fixture IDs use DSH's branded string type
-	const sessionIds = ["workspace-session", "forbidden-session"] as SessionId[];
-	const ctx = new Context();
-	const searchSessions = vi
-		.fn<SessionQueryEngine["searchSessions"]>()
-		.mockResolvedValue({ items: [] });
-	const allows = vi.fn(
-		(resource: RemoteAccessResourceOf<"session">) =>
-			resource.id === sessionIds[0],
-	);
-	ctx.provide("sessionQuery", { searchSessions });
-	ctx.provide("remoteAccess", { allows });
-	ctx.provide("typert", { register: vi.fn() });
-	provideLogs(ctx);
-	const search = new KanbanSearch(ctx);
-	expect(
-		await search.search(
-			{ query: "phrase", sessionIds },
-			new AbortController().signal,
-		),
-	).toEqual({ items: [], hasMore: false });
-	expect(searchSessions.mock.calls.at(-1)?.[0]).toMatchInlineSnapshot(`
-		{
-		  "eventFilters": [
-		    {
-		      "kind": "type",
-		      "values": [
-		        "user/message",
-		        "assistant/message",
-		      ],
-		    },
-		    {
-		      "kind": "surface",
-		      "values": [
-		        "current",
-		        "shadowed",
-		      ],
-		    },
-		  ],
-		  "limit": 100,
-		  "query": "phrase",
-		  "sessionFilters": [
-		    {
-		      "kind": "id",
-		      "values": [
-		        "workspace-session",
-		      ],
-		    },
-		  ],
-		}
-	`);
-});
-
-test("an empty or wholly unauthorized scope never becomes a global query", async () => {
-	const ctx = new Context();
-	const searchSessions = vi.fn();
-	ctx.provide("sessionQuery", { searchSessions });
-	ctx.provide("remoteAccess", { allows: () => false });
-	ctx.provide("typert", { register: vi.fn() });
-	provideLogs(ctx);
-	const search = new KanbanSearch(ctx);
-	for (const sessionIds of [[], ["forbidden"]]) {
-		expect(
-			await search.search(
-				searchRequestSchema.parse({ query: "phrase", sessionIds }),
-				new AbortController().signal,
-			),
-		).toEqual({ items: [], hasMore: false });
-	}
-	expect(searchSessions).not.toHaveBeenCalled();
-});
-
-test("the real Gateway validates the contract and enforces caller access before ranking", async () => {
-	const ctx = new Context();
-	new TypertRegistry(ctx);
-	const access = new RemoteAccessService(ctx);
-	const searchSessions = vi
-		.fn<SessionQueryEngine["searchSessions"]>()
-		.mockResolvedValue({ items: [] });
-	ctx.provide("sessionQuery", { searchSessions });
-	provideLogs(ctx);
-	new KanbanSearch(ctx);
-	const gateway = new TypertGatewayService(ctx, {});
-	const peer: PeerScope = {
-		// edge case: fixture peer IDs use DSH's branded string type
-		id: "kanban-test-peer" as PeerScope["id"],
-		ctx,
-		principal: { kind: "kanban-test" },
-		signal: new AbortController().signal,
-		interactions: "none",
-		dispose: async () => {
-			await ctx.fiber.dispose();
+function makeHit(
+	id: string,
+	snippet: string,
+	highlights: readonly { start: number; end: number }[] = [],
+	field: SessionSearchMatch["field"] = "prompt",
+	seq = 1,
+	time = 1000,
+): SessionSearchSessionHit {
+	return {
+		sessionId: id as SessionId,
+		createdAt: time,
+		match: {
+			field,
+			seq: seq as SessionSeq,
+			time,
+			snippet,
+			highlights,
 		},
 	};
-	const call = {
-		namespace: "kanban",
-		method: "search",
-		args: { request: { query: "phrase", sessionIds: ["allowed", "denied"] } },
-		peer,
-	};
-	await expect(gateway.invoke(call)).rejects.toMatchObject({
-		code: "remote-access/denied",
-	});
-	expect(searchSessions).not.toHaveBeenCalled();
-	access.registerPolicy("kanban-test", {
-		bindings: () => [
-			{
-				role: {
-					name: "search",
-					resource: "global",
-					actions: ["kanban/search"],
-				},
-				resource: { kind: "global" },
-			},
-			{
-				role: {
-					name: "search",
-					resource: "session",
-					actions: ["kanban/search"],
-				},
-				// edge case: fixture IDs use DSH's branded string type
-				resource: { kind: "session", id: "allowed" as SessionId },
-			},
-		],
-	});
-	expect(await gateway.invoke(call)).toEqual({ items: [], hasMore: false });
-	expect(searchSessions.mock.calls.at(-1)?.[0].sessionFilters).toEqual([
-		{ kind: "id", values: ["allowed"] },
-	]);
-	await expect(
-		gateway.invoke({
-			...call,
-			args: { request: { query: " ", sessionIds: [] } },
-		}),
-	).rejects.toMatchObject({ code: "gateway/input-invalid" });
-	await expect(
-		gateway.invoke({
-			...call,
-			args: { request: { ...call.args.request, extra: true } },
-		}),
-	).rejects.toMatchObject({ code: "gateway/input-invalid" });
-	await ctx.fiber.dispose();
-});
-
-test("the real Client Remote mounts the contract and sends the scoped wire request", async () => {
-	const ctx = new Context();
-	new TypertRegistry(ctx);
-	const value = { items: [], hasMore: false };
-	const call = vi.fn().mockResolvedValue({ ok: true, value });
-	ctx.provide("connection", {
-		interactions: "none",
-		rpc: { call, open: () => {} },
-	});
-	clientGateway.apply(ctx);
-	await ctx.remote.$mount(searchRemote);
-	const request = { query: "phrase", sessionIds: ["board-session"] };
-	expect(
-		await ctx.remote.kanban.search(request, new AbortController().signal),
-	).toEqual({ ok: true, value });
-	expect(call).toHaveBeenCalledWith(
-		"/api",
-		"kanban/search",
-		{ args: { request } },
-		expect.any(AbortSignal),
-	);
-	await ctx.fiber.dispose();
-});
-
-function host(
-	logs: Record<string, readonly object[]>,
-	searchSessions: SessionQueryEngine["searchSessions"],
-	allows: () => boolean = () => true,
-) {
-	const ctx = new Context();
-	const provided = provideLogs(ctx, logs);
-	ctx.provide("sessionQuery", {
-		searchSessions,
-		observeSession: provided.observeSession,
-	});
-	ctx.provide("remoteAccess", { allows });
-	ctx.provide("typert", { register: vi.fn() });
-	return { ctx, search: new KanbanSearch(ctx), ...provided };
 }
 
-const parse = (sessionIds: string[], role?: "user" | "assistant") =>
-	searchRequestSchema.parse({
-		query: "pool teardown",
-		sessionIds,
-		...(role === undefined ? {} : { role }),
-	});
-
-test("keeps only typed prompts and reply text, paging past false candidates", async () => {
-	const logs = {
-		injected: [
-			prompt(1, "AGENTS.md: pool teardown", "agent-instructions"),
-			reply(2, { type: "tool-call", arguments: "pool teardown" }),
-			reply(3, { type: "reasoning", text: "pool teardown" }),
-			{ ...prompt(4, "pool teardown"), surfaceOp: { op: "replace" } },
-		],
-		typed: [prompt(1, "please fix the pool teardown")],
-		answered: [reply(1, { type: "text", text: "Pool teardown is fixed." })],
+function makeMatch(
+	seq: number,
+	field: SessionSearchMatch["field"],
+	snippet: string,
+	highlights: readonly { start: number; end: number }[] = [],
+	time = seq * 100,
+): SessionSearchMatch {
+	return {
+		field,
+		seq: seq as SessionSeq,
+		time,
+		snippet,
+		highlights,
 	};
-	const searchSessions = vi
-		.fn<SessionQueryEngine["searchSessions"]>()
-		.mockImplementation(async (request) => {
-			if (request.sessionFilters === undefined) return { items: [] };
-			const [filter] = request.sessionFilters;
-			assert(filter.kind === "id");
-			return filter.values.includes("injected" as SessionId)
-				? {
-						items: candidates("injected", "typed"),
-						// edge case: fixture continuation values use DSH's branded cursor type
-						nextCursor: "more" as SessionSearchCursor,
-					}
-				: { items: candidates("answered") };
-		});
-	const { ctx, search } = host(logs, searchSessions);
-	expect(
-		await search.search(
-			parse(["injected", "typed", "answered"]),
-			new AbortController().signal,
-		),
-	).toEqual({
-		items: [
-			{ sessionId: "typed", snippet: "please fix the pool teardown" },
-			{ sessionId: "answered", snippet: "Pool teardown is fixed." },
-		],
-		hasMore: false,
-	});
-	await ctx.fiber.dispose();
-});
+}
 
-test("reads an unchanged log once and a changed one again", async () => {
-	const { ctx, search, observeSession, revisions } = host(
-		{ one: [prompt(1, "pool teardown")] },
-		async () => ({ items: candidates("one") }),
+function setupHost(options: {
+	readonly search?: SessionSearchService["search"];
+	readonly stream?: SessionSearchService["stream"];
+	readonly searchSession?: SessionSearchService["searchSession"];
+	readonly maxLimit?: number;
+	readonly allows?: (resource: RemoteAccessResourceOf<"session">) => boolean;
+	readonly observeSession?: SessionQueryEngine["observeSession"];
+}) {
+	const ctx = new Context();
+	const search = vi.fn<SessionSearchService["search"]>(
+		options.search ??
+			(async () => ({ items: [], hasMore: false, complete: true })),
 	);
-	const run = () => search.search(parse(["one"]), new AbortController().signal);
-	await run();
-	await run();
-	expect(observeSession).toHaveBeenCalledTimes(1);
-	revisions.set("one", "r2");
-	await run();
-	expect(observeSession).toHaveBeenCalledTimes(2);
-	await ctx.fiber.dispose();
-});
-
-test("keeps only messages of the selected role and narrows the index candidates", async () => {
-	const logs = {
-		both: [
-			prompt(1, "please fix the pool teardown"),
-			reply(2, { type: "text", text: "pool teardown is fixed" }),
-		],
-	};
-	const searchSessions = vi
-		.fn<SessionQueryEngine["searchSessions"]>()
-		.mockResolvedValue({ items: candidates("both") });
-	const { ctx, search } = host(logs, searchSessions);
-	const run = (role?: "user" | "assistant") =>
-		search.search(parse(["both"], role), new AbortController().signal);
-	expect((await run("user")).items).toEqual([
-		{ sessionId: "both", snippet: "please fix the pool teardown" },
-	]);
-	expect(searchSessions.mock.calls.at(-1)?.[0].eventFilters).toEqual([
-		{ kind: "type", values: ["user/message"] },
-		{ kind: "surface", values: ["current", "shadowed"] },
-	]);
-	expect((await run("assistant")).items).toEqual([
-		{ sessionId: "both", snippet: "pool teardown is fixed" },
-	]);
-	expect(searchSessions.mock.calls.at(-1)?.[0].eventFilters).toEqual([
-		{ kind: "type", values: ["assistant/message"] },
-		{ kind: "surface", values: ["current", "shadowed"] },
-	]);
-	await ctx.fiber.dispose();
-});
-
-test("a cancelled search leaves the first index build running", async () => {
-	const build =
-		Promise.withResolvers<
-			Awaited<ReturnType<SessionQueryEngine["searchSessions"]>>
-		>();
-	const searchSessions = vi
-		.fn<SessionQueryEngine["searchSessions"]>()
-		.mockReturnValueOnce(build.promise)
-		.mockResolvedValue({ items: [] });
-	const { ctx, search } = host({}, searchSessions);
-	const controller = new AbortController();
-	const cancelled = search.search(parse(["one"]), controller.signal);
-	controller.abort();
-	await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
-	const next = search.search(parse(["one"]), new AbortController().signal);
-	build.resolve({ items: [] });
-	await next;
-	expect(searchSessions.mock.calls.map(([, exec]) => exec?.signal)).toEqual([
-		undefined,
-		expect.any(AbortSignal),
-	]);
-	await ctx.fiber.dispose();
-});
-
-test("a failed index build is retried by the next search", async () => {
-	const searchSessions = vi
-		.fn<SessionQueryEngine["searchSessions"]>()
-		.mockRejectedValueOnce(new Error("index failed"))
-		.mockResolvedValue({ items: [] });
-	const { ctx, search } = host({}, searchSessions);
-	const run = () => search.search(parse(["one"]), new AbortController().signal);
-	await expect(run()).rejects.toThrow("index failed");
-	expect(await run()).toEqual({ items: [], hasMore: false });
-	await ctx.fiber.dispose();
-});
-
-test("searchEvents lists matches newest first, five at a time, and hides revoked sessions", async () => {
-	const sessionId = "one" as SessionId;
-	const allows = vi.fn(() => true);
-	const { ctx, search } = host(
-		{
-			one: [1, 2, 3, 4, 5, 6].map((seq) => prompt(seq, `pool teardown ${seq}`)),
-		},
-		async () => ({ items: [] }),
+	const stream = vi.fn<SessionSearchService["stream"]>(
+		options.stream ??
+			async function* (query, callOptions) {
+				const res = await search(query, callOptions);
+				if (res.items.length > 0) {
+					yield { type: "matches", items: res.items };
+				}
+				yield {
+					type: "done",
+					hasMore: res.hasMore,
+					complete: res.complete,
+				};
+			},
+	);
+	const searchSession = vi.fn<SessionSearchService["searchSession"]>(
+		options.searchSession ??
+			(async (query) => ({
+				sessionId: query.sessionId,
+				items: [],
+				hasMore: false,
+				complete: true,
+			})),
+	);
+	const allows = vi.fn(options.allows ?? (() => true));
+	ctx.provide("sessionSearch", {
+		capabilities: () => ({
+			enabled: true,
+			indexedFields: ["title", "prompt", "response", "thinking", "tool-call"],
+			maxLimit: options.maxLimit ?? 100,
+		}),
+		search,
+		stream,
+		searchSession,
+	});
+	ctx.provide("sessionQuery", {
+		observeSession: options.observeSession ?? vi.fn(),
+	});
+	ctx.provide("sessionPersistence", {
+		list: async () => [],
+		stat: async () => undefined,
+	});
+	ctx.provide("sessionProjectionCache", { write: async () => {} });
+	ctx.provide("sessionProjections", {
+		getProjectionsFromCache: () => undefined,
+	});
+	ctx.provide("sessionData", { open: vi.fn() });
+	ctx.provide("sessions", { get: () => undefined });
+	ctx.provide("remoteAccess", { allows });
+	ctx.provide("typert", { register: vi.fn() });
+	return {
+		ctx,
+		service: new KanbanSearch(ctx),
+		search,
+		stream,
+		searchSession,
 		allows,
-	);
-	const run = (cursor?: number) =>
-		search.searchEvents(
-			searchEventsRequestSchema.parse({
-				query: "pool teardown",
-				sessionId,
-				...(cursor === undefined ? {} : { cursor }),
-			}),
-			new AbortController().signal,
-		);
-	const first = await run();
-	expect([first.items.map((item) => item.seq), first.nextCursor]).toEqual([
-		[6, 5, 4, 3, 2],
-		2,
-	]);
-	expect(await run(first.nextCursor)).toEqual({
-		items: [
-			{ seq: 1, type: "user/message", time: 100, snippet: "pool teardown 1" },
-		],
-	});
-	allows.mockReturnValue(false);
-	expect(await run()).toEqual({ items: [] });
-	await ctx.fiber.dispose();
-});
+	};
+}
 
-test("an excerpt covers a matched phrase longer than the usual excerpt", async () => {
-	const phrase = "word ".repeat(80).trim();
-	const { ctx, search } = host(
-		{ one: [prompt(1, `${phrase} and the rest`)] },
-		async () => ({ items: [] }),
-		() => true,
-	);
-	const { items } = await search.searchEvents(
-		searchEventsRequestSchema.parse({ query: phrase, sessionId: "one" }),
+test("restricts cross-session search to authorized board sessions before ranking and limiting", async () => {
+	const sessionIds = ["workspace-session", "forbidden-session"] as SessionId[];
+	const { service, search } = setupHost({
+		allows: (resource) => resource.id === sessionIds[0],
+		search: async () => ({
+			items: [makeHit(sessionIds[0], "hello needle", [{ start: 6, end: 12 }])],
+			hasMore: false,
+			complete: true,
+		}),
+	});
+	const result = await service.search(
+		searchRequestSchema.parse({ query: "needle", sessionIds }),
 		new AbortController().signal,
 	);
-	expect(items.map((item) => item.snippet)).toEqual([`${phrase}…`]);
-	await ctx.fiber.dispose();
-});
-
-test("searchEvents lists only the selected role's matches", async () => {
-	const { ctx, search } = host(
+	expect(search).toHaveBeenCalledWith(
 		{
-			one: [
-				prompt(1, "pool teardown 1"),
-				reply(2, { type: "text", text: "pool teardown 2" }),
-			],
+			query: "needle",
+			includeSessionIds: [sessionIds[0]],
+			fields: ["prompt", "response"],
+			limit: 50,
 		},
-		async () => ({ items: [] }),
+		{ signal: expect.any(AbortSignal) },
 	);
-	const run = (role: "user" | "assistant") =>
-		search.searchEvents(
-			searchEventsRequestSchema.parse({
-				query: "pool teardown",
-				sessionId: "one",
-				role,
-			}),
-			new AbortController().signal,
-		);
-	expect(await run("assistant")).toEqual({
+	expect(result).toEqual({
 		items: [
 			{
-				seq: 2,
-				type: "assistant/message",
-				time: 200,
-				snippet: "pool teardown 2",
+				sessionId: sessionIds[0],
+				snippet: "hello needle",
+				highlights: [{ start: 6, end: 12 }],
 			},
 		],
+		hasMore: false,
+		complete: true,
 	});
-	expect((await run("user")).items.map((item) => item.seq)).toEqual([1]);
-	await ctx.fiber.dispose();
 });
 
-test("Gateway validates kanban/searchEvents and Client Remote sends the request", async () => {
-	const ctx = new Context();
-	new TypertRegistry(ctx);
-	const access = new RemoteAccessService(ctx);
-	const { observeSession } = provideLogs(ctx, { allowed: [] });
-	ctx.provide("sessionQuery", { observeSession });
-	new KanbanSearch(ctx);
-	const gateway = new TypertGatewayService(ctx, {});
-	const peer: PeerScope = {
-		id: "kanban-events-peer" as PeerScope["id"],
-		ctx,
-		principal: { kind: "kanban-test" },
-		signal: new AbortController().signal,
-		interactions: "none",
-		dispose: async () => {
-			await ctx.fiber.dispose();
-		},
-	};
-	const call = {
-		namespace: "kanban",
-		method: "searchEvents",
-		args: { request: { query: "phrase", sessionId: "allowed" } },
-		peer,
-	};
-	await expect(gateway.invoke(call)).rejects.toMatchObject({
-		code: "remote-access/denied",
-	});
-	access.registerPolicy("kanban-test", {
-		bindings: () => [
-			{
-				role: {
-					name: "search",
-					resource: "global",
-					actions: ["kanban/searchEvents"],
-				},
-				resource: { kind: "global" },
-			},
-			{
-				role: {
-					name: "search",
-					resource: "session",
-					actions: ["kanban/searchEvents"],
-				},
-				resource: { kind: "session", id: "allowed" as SessionId },
-			},
-		],
-	});
-	expect(await gateway.invoke(call)).toEqual({ items: [] });
-	await expect(
-		gateway.invoke({
-			...call,
-			args: { request: { query: "phrase", sessionId: "allowed", extra: true } },
+test("clamps cross-session search limit to provider capabilities().maxLimit (R1)", async () => {
+	const sessionIds = ["s1"] as SessionId[];
+	const { service, search } = setupHost({
+		maxLimit: 20,
+		search: async () => ({
+			items: [makeHit("s1", "hello", [{ start: 0, end: 5 }])],
+			hasMore: true,
+			complete: true,
 		}),
-	).rejects.toMatchObject({ code: "gateway/input-invalid" });
-
-	const clientCtx = new Context();
-	new TypertRegistry(clientCtx);
-	const rpcCall = vi
-		.fn()
-		.mockResolvedValue({ ok: true, value: { items: [], nextCursor: 1 } });
-	clientCtx.provide("connection", {
-		interactions: "none",
-		rpc: { call: rpcCall, open: () => {} },
 	});
-	clientGateway.apply(clientCtx);
-	await clientCtx.remote.$mount(searchRemote);
-	const request = { query: "phrase", sessionId: "allowed", cursor: 2 };
+	const result = await service.search(
+		searchRequestSchema.parse({ query: "hello", sessionIds }),
+		new AbortController().signal,
+	);
+	expect(search).toHaveBeenCalledWith(
+		expect.objectContaining({ limit: 20 }),
+		expect.anything(),
+	);
+	expect(result.hasMore).toBe(true);
+});
+
+test("passes the continuation option to the provider on retry", async () => {
+	const { service, stream } = setupHost({});
+	const signal = new AbortController().signal;
+	await service.search(
+		searchRequestSchema.parse({
+			query: "hit",
+			sessionIds: ["s1"],
+			continuation: true,
+		}),
+		signal,
+	);
+	expect(stream).toHaveBeenCalledWith(expect.anything(), {
+		signal,
+		continuation: true,
+	});
+});
+
+test("rejects contradictory board search responses", () => {
+	const incomplete = { complete: false, items: [], hasMore: false };
+	const progress = { state: "indexing" };
 	expect(
-		await clientCtx.remote.kanban.searchEvents(
-			request,
+		searchResultSchema.safeParse({ ...incomplete, progress }).success,
+	).toBe(true);
+	for (const result of [
+		{
+			...incomplete,
+			items: [{ sessionId: "s1", snippet: "hit", highlights: [] }],
+		},
+		{ ...incomplete, hasMore: true },
+		{ ...incomplete, complete: true, progress },
+	]) {
+		expect(searchResultSchema.safeParse(result).success).toBe(false);
+	}
+});
+
+test("rejects event matches and cursors when coverage is incomplete", () => {
+	const incomplete = { complete: false, items: [] };
+	const match = {
+		seq: 1,
+		type: "user/message",
+		time: 100,
+		snippet: "hit",
+		highlights: [],
+	};
+	const complete = { complete: true, items: [match], nextCursor: 1 };
+	expect(searchEventsResultSchema.safeParse(incomplete).success).toBe(true);
+	expect(searchEventsResultSchema.safeParse(complete).success).toBe(true);
+	expect(
+		searchEventsResultSchema.safeParse({ ...incomplete, items: [match] })
+			.success,
+	).toBe(false);
+	expect(
+		searchEventsResultSchema.safeParse({ ...incomplete, nextCursor: 1 })
+			.success,
+	).toBe(false);
+});
+
+test("searchEvents withholds matches and pagination for an incomplete session", async () => {
+	const sessionId = "s1" as SessionId;
+	const { service } = setupHost({
+		searchSession: async (query) => ({
+			sessionId: query.sessionId,
+			items: [makeMatch(3, "prompt", "hit", [{ start: 0, end: 3 }])],
+			hasMore: true,
+			complete: false,
+		}),
+	});
+	const result = await service.searchEvents(
+		searchEventsRequestSchema.parse({ query: "hit", sessionId }),
+		new AbortController().signal,
+	);
+	expect(result).toEqual({
+		items: [],
+		complete: false,
+	});
+});
+
+test("reports indexing without returning partial hits or store-wide counts", async () => {
+	const sessionIds = ["s1"] as SessionId[];
+	const { service } = setupHost({
+		stream: async function* () {
+			yield {
+				type: "matches",
+				items: [makeHit("s1", "partial", [{ start: 0, end: 7 }])],
+			};
+			yield {
+				type: "done",
+				hasMore: true,
+				complete: false,
+				progress: { state: "indexing", counts: { indexed: 4, total: 12 } },
+			};
+		},
+	});
+	const result = await service.search(
+		searchRequestSchema.parse({ query: "partial", sessionIds }),
+		new AbortController().signal,
+	);
+	expect(result).toEqual({
+		items: [],
+		hasMore: false,
+		complete: false,
+		progress: { state: "indexing" },
+	});
+});
+
+test("rejects a search stream that ends before its done frame", async () => {
+	const { service } = setupHost({
+		stream: async function* () {
+			yield { type: "matches", items: [makeHit("s1", "hit")] };
+		},
+	});
+	await expect(
+		service.search(
+			searchRequestSchema.parse({ query: "hit", sessionIds: ["s1"] }),
 			new AbortController().signal,
 		),
-	).toEqual({ ok: true, value: { items: [], nextCursor: 1 } });
-	expect(rpcCall).toHaveBeenCalledWith(
-		"/api",
-		"kanban/searchEvents",
-		{ args: { request } },
-		expect.any(AbortSignal),
+	).rejects.toThrow(
+		"session search stream ended without a terminal done frame",
 	);
-	await clientCtx.fiber.dispose();
-	await ctx.fiber.dispose();
+});
+
+test("re-checks authorization after search returns and short-circuits empty allowlists", async () => {
+	const sessionIds = ["allowed", "revoked"] as SessionId[];
+	let after = false;
+	const { service, search } = setupHost({
+		allows: (resource) => !after || resource.id === sessionIds[0],
+		search: async () => {
+			after = true;
+			return {
+				items: [makeHit("allowed", "ok"), makeHit("revoked", "secret")],
+				hasMore: true,
+				complete: true,
+			};
+		},
+	});
+	const result = await service.search(
+		searchRequestSchema.parse({ query: "ok", sessionIds }),
+		new AbortController().signal,
+	);
+	expect(result).toEqual({
+		items: [{ sessionId: "allowed", snippet: "ok", highlights: [] }],
+		hasMore: true,
+		complete: true,
+	});
+
+	search.mockClear();
+	const empty = await service.search(
+		searchRequestSchema.parse({ query: "ok", sessionIds: [] }),
+		new AbortController().signal,
+	);
+	expect(empty).toEqual({ items: [], hasMore: false, complete: true });
+	expect(search).not.toHaveBeenCalled();
+});
+
+test("maps role filter to sessionSearch semantic fields", async () => {
+	const sessionIds = ["s1"] as SessionId[];
+	const { service, search } = setupHost({});
+	const signal = new AbortController().signal;
+
+	await service.search(
+		searchRequestSchema.parse({ query: "q", sessionIds, role: "user" }),
+		signal,
+	);
+	await service.search(
+		searchRequestSchema.parse({ query: "q", sessionIds, role: "assistant" }),
+		signal,
+	);
+	expect(search.mock.calls.map(([req]) => req.fields)).toEqual([
+		["prompt"],
+		["response"],
+	]);
+});
+
+test("propagates AbortSignal and rejects when already aborted", async () => {
+	const controller = new AbortController();
+	const sessionIds = ["s1"] as SessionId[];
+	const { service, search } = setupHost({
+		search: async (_query, options) => {
+			options?.signal?.throwIfAborted();
+			return { items: [], hasMore: false, complete: true };
+		},
+	});
+	controller.abort(new Error("cancelled"));
+	await expect(
+		service.search(
+			searchRequestSchema.parse({ query: "q", sessionIds }),
+			controller.signal,
+		),
+	).rejects.toThrow("cancelled");
+	expect(search).not.toHaveBeenCalled();
+});
+
+test("searchEvents sorts relevance-ranked provider matches newest-first and paginates with seq cursor (R1a)", async () => {
+	const sessionId = "s1" as SessionId;
+	const { service, searchSession } = setupHost({
+		maxLimit: 80,
+		searchSession: async (query) => {
+			// Return intentionally out-of-order seqs (as relevance scoring does)
+			const all = [
+				makeMatch(12, "prompt", "hit 12", [{ start: 0, end: 3 }]),
+				makeMatch(2, "response", "hit 2"),
+				makeMatch(30, "response", "hit 30"),
+				makeMatch(18, "prompt", "hit 18"),
+				makeMatch(7, "prompt", "hit 7"),
+				makeMatch(25, "response", "hit 25"),
+				makeMatch(1, "prompt", "hit 1"),
+			];
+			const maxSeq = query.seq?.to;
+			const filtered =
+				maxSeq === undefined ? all : all.filter((m) => (m.seq ?? 0) <= maxSeq);
+			return {
+				sessionId,
+				items: filtered,
+				hasMore: false,
+				complete: true,
+			};
+		},
+	});
+
+	const first = await service.searchEvents(
+		searchEventsRequestSchema.parse({ query: "hit", sessionId }),
+		new AbortController().signal,
+	);
+	assert(first.complete);
+	expect(searchSession).toHaveBeenCalledWith(
+		{
+			sessionId,
+			query: "hit",
+			fields: ["prompt", "response"],
+			limit: 80,
+		},
+		{ signal: expect.any(AbortSignal) },
+	);
+	expect(first.items.map((i) => i.seq)).toEqual([30, 25, 18, 12, 7]);
+	expect(first.items.map((i) => i.type)).toEqual([
+		"assistant/message",
+		"assistant/message",
+		"user/message",
+		"user/message",
+		"user/message",
+	]);
+	expect(first.nextCursor).toBe(7);
+
+	const second = await service.searchEvents(
+		searchEventsRequestSchema.parse({
+			query: "hit",
+			sessionId,
+			cursor: first.nextCursor,
+		}),
+		new AbortController().signal,
+	);
+	assert(second.complete);
+	expect(searchSession).toHaveBeenLastCalledWith(
+		{
+			sessionId,
+			query: "hit",
+			fields: ["prompt", "response"],
+			seq: { to: 6 },
+			limit: 80,
+		},
+		{ signal: expect.any(AbortSignal) },
+	);
+	expect(second.items.map((i) => i.seq)).toEqual([2, 1]);
+	expect(second.nextCursor).toBeUndefined();
+
+	// cursor === 0 short-circuits without calling provider
+	searchSession.mockClear();
+	const zero = await service.searchEvents(
+		searchEventsRequestSchema.parse({ query: "hit", sessionId, cursor: 0 }),
+		new AbortController().signal,
+	);
+	expect(zero).toEqual({ items: [], complete: true });
+	expect(searchSession).not.toHaveBeenCalled();
+});
+
+test("searchEvents filters by role and rejects unauthorized sessions", async () => {
+	const sessionId = "s1" as SessionId;
+	const { service, searchSession } = setupHost({
+		allows: () => false,
+	});
+	const denied = await service.searchEvents(
+		searchEventsRequestSchema.parse({ query: "hit", sessionId, role: "user" }),
+		new AbortController().signal,
+	);
+	expect(denied).toEqual({ items: [], complete: true });
+	expect(searchSession).not.toHaveBeenCalled();
+
+	const allowed = setupHost({
+		searchSession: async (query) => ({
+			sessionId: query.sessionId,
+			items: [makeMatch(3, "prompt", "user hit")],
+			hasMore: false,
+			complete: true,
+		}),
+	});
+	const res = await allowed.service.searchEvents(
+		searchEventsRequestSchema.parse({ query: "hit", sessionId, role: "user" }),
+		new AbortController().signal,
+	);
+	expect(allowed.searchSession).toHaveBeenCalledWith(
+		expect.objectContaining({ fields: ["prompt"] }),
+		expect.anything(),
+	);
+	expect(res.items).toHaveLength(1);
+});
+
+test("registers remote contract descriptors on typert", () => {
+	const host = new Context();
+	const register = vi.fn();
+	host.provide("typert", { register });
+	host.provide("remoteAccess", { allows: () => true });
+	host.provide("sessionSearch", {
+		capabilities: () => ({
+			enabled: true,
+			indexedFields: ["prompt", "response"],
+			maxLimit: 100,
+		}),
+		search: vi.fn(),
+		stream: vi.fn(),
+		searchSession: vi.fn(),
+	});
+	host.provide("sessionQuery", { observeSession: vi.fn() });
+	host.provide("sessionPersistence", {
+		list: async () => [],
+		stat: async () => undefined,
+	});
+	host.provide("sessionProjectionCache", { write: async () => {} });
+	host.provide("sessionProjections", {
+		getProjectionsFromCache: () => undefined,
+	});
+	host.provide("sessionData", { open: vi.fn() });
+	host.provide("sessions", { get: () => undefined });
+
+	new KanbanSearch(host);
+
+	assert.equal(searchRemote.package, "dsh-client-kanban");
+	expect(register).toHaveBeenCalledWith(
+		expect.objectContaining({
+			package: "dsh-client-kanban",
+			face: "host",
+			invocations: searchRemote.descriptors,
+		}),
+	);
 });

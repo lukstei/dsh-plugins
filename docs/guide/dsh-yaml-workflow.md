@@ -63,7 +63,7 @@ Step types at a glance (full schema in the [README](https://github.com/lukstei/d
 | Gate-only | `gate: "..."` | The gate text is the prompt, then the run pauses |
 | Subagent | `subagent: true` or a model string, plus `output` | Runs the prompt in a subagent and stores its final reply; the subagent is told not to send interim messages |
 | Foreach | `subagent` plus `foreach: "{{outputs.list}}"` | One subagent per list item, run concurrently |
-| Conditional | `if: "{{args.flag}}"` on any step | Skips the step when the condition is false |
+| Conditional | `if: "{{args.flag}}"` on any step | Skips the step when false; supports `==`, `!=`, `!`, `&&`, and `||` (no parentheses; quote values containing `||` or `&&`) |
 
 Run states shown on the workflow card:
 
@@ -99,8 +99,10 @@ Run states shown on the workflow card:
 | Composer toolbar **Retry** button (only after a failure) | click | Sends `/wf-resume` to re-run the failed step; any text in the prompt box is sent as feedback |
 | Composer toolbar **Retry** button | hover | Tooltip names the failed step and the last error |
 | Workflow card, command path | hover | Tooltip shows the full path |
-| Print step output in the chat (long output) | click | Expands the output; click again to collapse it to about five lines |
-| Print step **Show more** / **Show less** button | click | Expands or collapses the print output |
+| Print step output in the chat (collapsed, long output) | click anywhere on it | Expands the output to full height; clicking the expanded output does not collapse it |
+| Print step **Show more** / **Show less** button | click | Expands the output, or collapses it when expanded |
+| Print step output | select text | A floating **Quote text** button appears and inserts the selection into the composer |
+| Print step output | press `F4` | Labels its sentences and blocks for fast quoting (with the keyboard quote hints plugin) |
 
 :::
 
@@ -115,12 +117,12 @@ config:
     smart: acp-codex-acp/gpt-6.1-sol:high
 ```
 
-A subagent step can then write `subagent: "@reviewer/fast"` or `subagent: "fast"`; the shortcut supplies the LLM provider, model and optional reasoning effort, while the step's own `model` shorthand can still add a preset (`@preset/…`) or an explicit `:thinking`, and `provider` and `with` stay on the object form. Values need a provider (`<llmProvider>/<model>[:thinking]`) and cannot set a preset or `inherit`; an invalid entry stops the plugin from loading. The full workflow schema (arguments, outputs, subagent shorthand, `foreach`) is in the [package README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-yaml-workflow#readme).
+A subagent step can then write `subagent: "@reviewer/fast"` or `subagent: "fast"`; the shortcut supplies the LLM provider, model and optional reasoning effort, while the step's own `model` shorthand can still add a preset (`@preset/…`) or an explicit `:thinking`, and `provider` and `with` stay on the object form. Values need a provider (`<llmProvider>/<model>[:thinking]`) and cannot set a preset or `inherit`; an invalid entry stops the plugin from loading. Explicit model routes are checked when a workflow is validated and when the step starts: if the provider advertises a model catalog, the selected model must be in it; if the catalog is empty or unavailable, validation falls back to `resolveCallConfig`, which may still accept an unlisted model. Inherited routes are not checked against the catalog. The full workflow schema (arguments, outputs, subagent shorthand, `foreach`) is in the [package README](https://github.com/lukstei/dsh-plugins/tree/main/packages/dsh-yaml-workflow#readme).
 
 ## Works with
 
 - Requires the standard DSH commands, subagent, tools and skills services; without them the plugin does not load.
-- Steps whose `model` names a preset or LLM provider need the agent preset registry or LLM service, and fail validation if it is missing.
+- Steps whose `model` names a preset, an explicit model, or an LLM provider need the agent preset registry or LLM service, and fail validation if it is missing or if the provider advertises models and does not include the selected one.
 
 ## Subagent context
 
@@ -148,7 +150,8 @@ steps:
 - **Restart recovery** pauses a run the Host process left mid-step and resumes it at that step, never past it. A subagent wave interrupted by the restart is dispatched again on resume; its earlier subagent sessions are not reused. A session you only read keeps showing Running... until you resume, stop, or send a message.
 - **Discard is terminal.** `/wf-abort` or **Discard** drops the failure and the stored progress, so the **Retry** button disappears. An aborted run cannot be resumed.
 - Arguments are validated before a run is accepted. An unresolved `{{args.*}}` fails validation before any step runs.
-- Long print output starts collapsed to about five lines. Click the output or **Show more** to expand it, and click again or **Show less** to collapse it; short output is shown in full without a toggle.
+- Subagent model routes are checked at validation and step start. An explicit model missing from the provider's advertised catalog fails `/wf-validate` and `/wf` before the run starts.
+- Long print output starts collapsed to about five lines. Click the collapsed output or **Show more** to expand it, and use **Show less** to collapse it; clicking the expanded output does not collapse it, and short output is shown in full without a toggle. Print output is also quotable: selecting its text shows the Quote text pill and F4 labels its sentences and blocks.
 - Model Experience: each prompt step is one message with step instructions and rules; print steps and gates cost no tokens. A skill catalog entry and two tools (`wf_validate`, `save_output`) are added while relevant; a queued `/wf` does not add `wf_validate` before its run starts.
 
 ## Install

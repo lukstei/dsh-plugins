@@ -148,7 +148,7 @@ test("file windows read through a remote that a sibling plugin provides", async 
 	await ctx.plugin({
 		name: "api-workspace-files",
 		apply: (filesCtx: Context) => {
-			filesCtx.provide("remote.workspaceFiles", { read });
+			filesCtx.provide("remote:workspaceFiles", { read });
 		},
 	});
 	ctx.provide("sidebarRight", {

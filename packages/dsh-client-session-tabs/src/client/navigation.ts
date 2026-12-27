@@ -307,12 +307,12 @@ export function installNavigation(
 		"openTabIn",
 		(originalOpenTabIn) => (targetId, kind, options) => {
 			if (!tabsShown()) {
-				originalOpenTabIn.call(sidebarRight, targetId, kind, options);
-				return;
+				return originalOpenTabIn.call(sidebarRight, targetId, kind, options);
 			}
 			handOffToSidebar(sidebarRight, targetId, () =>
 				originalOpenTab.call(sidebarRight, kind, options),
 			);
+			return undefined;
 		},
 	);
 

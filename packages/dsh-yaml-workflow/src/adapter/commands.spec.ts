@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { WorkflowTestRunner } from "../e2e/test-runner.ts";
+import type { SubagentConfig } from "../types.ts";
 import {
 	listWorkflows,
 	validateWorkflowInvocation,
@@ -86,6 +87,67 @@ test("validateWorkflowInvocation resolves args and records the original input", 
 	);
 	assert.equal(noSession.kind, "error");
 	assert.match(noSession.text ?? "", /agent session ID is required/);
+});
+
+test("workflow validation rejects an unknown model and accepts a resolved shortcut", async () => {
+	const validatedConfigs: SubagentConfig[] = [];
+	const runner = new WorkflowTestRunner({
+		modelShortcuts: { known: "deepseek/deepseek-chat" },
+		behavior: {
+			subagentRouteValidation(config) {
+				validatedConfigs.push(config);
+				if (config.model === "wf") {
+					return "Model 'wf' is not available on LLM provider 'deepseek'; available models: deepseek-chat";
+				}
+				return undefined;
+			},
+		},
+	});
+	runner.registerWorkflow(
+		"review.yaml",
+		`name: Review
+args:
+  model:
+    type: string
+    default: inherit
+steps:
+  - name: Check
+    prompt: "Review the change"
+    subagent: "{{args.model}}"
+    output: found
+  - print: "{{outputs.found}}"
+`,
+	);
+
+	const inherited = await validateWorkflowTarget("review.yaml", runner);
+	assert.equal(inherited.kind, "success", inherited.text ?? "");
+	assert.equal(validatedConfigs.length, 1);
+	assert.equal(validatedConfigs[0].model, undefined);
+
+	validatedConfigs.length = 0;
+	const unknown = await validateWorkflowTarget("review.yaml model=wf", runner);
+	assert.equal(unknown.kind, "error");
+	assert.match(
+		unknown.text ?? "",
+		/Model 'wf' is not available on LLM provider 'deepseek'; available models: deepseek-chat/,
+	);
+
+	const invocation = await validateWorkflowInvocation(
+		"review.yaml model=wf",
+		runner,
+	);
+	assert.equal(invocation.kind, "error");
+	assert.match(invocation.text ?? "", /Model 'wf' is not available/);
+
+	validatedConfigs.length = 0;
+	const shortcut = await validateWorkflowTarget(
+		"review.yaml model=known",
+		runner,
+	);
+	assert.equal(shortcut.kind, "success");
+	assert.equal(validatedConfigs.length, 1);
+	assert.equal(validatedConfigs[0].llmProvider, "deepseek");
+	assert.equal(validatedConfigs[0].model, "deepseek-chat");
 });
 
 test("listWorkflows lists local and common workflows and skips invalid ones", async () => {

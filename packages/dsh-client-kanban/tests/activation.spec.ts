@@ -9,8 +9,8 @@ import type { ISessionTabs } from "@lukstei/dsh-client-session-tabs/client-contr
 import { afterEach, expect, test, vi } from "vitest";
 import * as zod from "zod";
 import { renderFaviconBadgeUri } from "../../dsh-client-favicon/src/client/favicon.ts";
-
 import * as faviconPlugin from "../../dsh-client-favicon/src/client/index.tsx";
+import type { ScratchLoad } from "../src/client/scratch-files.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -211,6 +211,7 @@ test("client activation follows split slot declaration lifetimes", async () => {
 			return {
 				id,
 				displayTitle: name,
+				cwd: "/project",
 				running: name === "running",
 				blank: false,
 				updatedAt: 1000,
@@ -231,12 +232,18 @@ test("client activation follows split slot declaration lifetimes", async () => {
 		ok: true,
 		value: { items: [] },
 	});
+	const workspaceFileList = vi.fn(
+		async (_sessionId: SessionId, location: { path: string }) => ({
+			ok: true as const,
+			value: { path: location.path, entries: [], truncated: false },
+		}),
+	);
 	ctx.provide("remote", {
 		$mount: async () => {},
 		kanban: { search: remoteSearch, searchEvents: remoteSearchEvents },
-		workspaceFiles: {},
+		workspaceFiles: { list: workspaceFileList },
 	});
-	ctx.provide("remote.kanban", {
+	ctx.provide("remote:kanban", {
 		search: remoteSearch,
 		searchEvents: remoteSearchEvents,
 	});
@@ -282,12 +289,13 @@ test("client activation follows split slot declaration lifetimes", async () => {
 				provider.provide("sessionTabs", sessionTabsMock);
 			},
 		});
-	ctx.provide("remote.workspaceFiles", {});
+	ctx.provide("remote:workspaceFiles", {});
 	let createdSessionCount = 0;
 	const retain = vi.fn((id: SessionId) => ({
 		release: vi.fn(),
 		sessionId: id,
 	}));
+	let bindingOf = (_id: SessionId): unknown => undefined;
 	const promptMock = vi.fn(
 		async (): Promise<
 			{ ok: true; value: { accepted: true } } | { ok: false; error: Error }
@@ -327,6 +335,7 @@ test("client activation follows split slot declaration lifetimes", async () => {
 				});
 			},
 		),
+		binding: (id: SessionId) => bindingOf(id),
 		retain,
 		search: async () => ({ ok: true, value: { items: [], hasMore: false } }),
 		searchResultLimit: 20,
@@ -353,7 +362,7 @@ test("client activation follows split slot declaration lifetimes", async () => {
 			subscribe: () => () => {},
 		},
 	});
-	ctx.provide("uiSession.sessionStatus", {
+	ctx.provide("uiSession:sessionStatus", {
 		getSnapshot: () => new Map(),
 		subscribe: () => () => {},
 	});
@@ -495,21 +504,63 @@ test("client activation follows split slot declaration lifetimes", async () => {
 	const scratch = (
 		scratchSlot as unknown as {
 			inject: (shownId: SessionId) => {
+				loadScratch: (
+					ownerId: SessionId,
+					signal: AbortSignal,
+				) => Promise<ScratchLoad>;
 				openFile: (ownerId: SessionId, path: string) => void;
 			};
 		}
 	).inject(review.id);
-	scratch.openFile(running.id, ".agents/scratch/running/plan.md");
+	const scratchPath = "/project/.agents/scratch/running/plan.md";
+	scratch.openFile(running.id, scratchPath);
 	expect(sessionTabsMock.open).toHaveBeenCalledWith(review.id, {
 		kind: "file",
-		address: fileAddressFor(
-			running.id,
-			undefined,
-			".agents/scratch/running/plan.md",
-		),
+		address: fileAddressFor(running.id, undefined, scratchPath),
 		ownerSessionId: running.id,
-		path: ".agents/scratch/running/plan.md",
+		path: scratchPath,
 	});
+	visibleSessions = [running, review];
+	const scratchSignal = new AbortController().signal;
+	workspaceFileList.mockClear();
+	expect(await scratch.loadScratch(running.id, scratchSignal)).toEqual({
+		status: "ready",
+		files: [],
+		truncated: false,
+	});
+	expect(workspaceFileList).toHaveBeenCalledWith(
+		running.id,
+		{ path: "/project/.agents/scratch/running" },
+		scratchSignal,
+	);
+	bindingOf = (id) =>
+		id === review.id
+			? {
+					session: {
+						executionWorkingDirectory: () => "/srv/repo",
+						projections: {
+							faceOf: (key: string) => ({
+								getSnapshot: () =>
+									key === "workingDirectoryHost"
+										? { id: "dev-01", cwd: "/srv/repo" }
+										: undefined,
+							}),
+						},
+					},
+				}
+			: undefined;
+	workspaceFileList.mockClear();
+	expect(await scratch.loadScratch(review.id, scratchSignal)).toEqual({
+		status: "ready",
+		files: [],
+		truncated: false,
+	});
+	expect(workspaceFileList).toHaveBeenCalledWith(
+		review.id,
+		{ hostId: "dev-01", path: "/srv/repo/.agents/scratch/review" },
+		scratchSignal,
+	);
+	bindingOf = () => undefined;
 
 	// 2 is FiberState.ACTIVE
 	expect(fiber.state).toBe(2);
@@ -982,6 +1033,7 @@ test("activates Kanban board and sidebar without remote.kanban and enables searc
 		create: vi.fn(),
 		using: vi.fn(),
 		retain: vi.fn(),
+		binding: () => undefined,
 		refresh: async () => {},
 		refreshProjections: async () => {},
 		list: {
@@ -1003,7 +1055,7 @@ test("activates Kanban board and sidebar without remote.kanban and enables searc
 			subscribe: () => () => {},
 		},
 	});
-	ctx.provide("uiSession.sessionStatus", {
+	ctx.provide("uiSession:sessionStatus", {
 		getSnapshot: () => new Map(),
 		subscribe: () => () => {},
 	});
@@ -1058,7 +1110,7 @@ test("activates Kanban board and sidebar without remote.kanban and enables searc
 	} = {
 		$mount: async () => {
 			remoteMock.kanban = kanbanRemote;
-			ctx.provide("remote.kanban", kanbanRemote);
+			ctx.provide("remote:kanban", kanbanRemote);
 		},
 	};
 	ctx.provide("remote", remoteMock);

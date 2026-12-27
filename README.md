@@ -7,8 +7,6 @@
 
 **Run several coding agents in parallel in [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), spot which one needs you, and review their changes in the browser.**
 
-![Sidecar card in the session workspace, showing the timeline and current turn](assets/screenshots/sidecar-card.webp)
-
 **[Starter setup](#starter-setup)** · [User guide & demos](https://lukstei.github.io/dsh-plugins/) · [Standalone utilities](#standalone-utilities) · [Plugin catalog](#plugin-catalog)
 
 ## How it works
@@ -80,7 +78,7 @@ To remove a plugin, run `dsh plugin --profile <web|desktop> remove <package>`. T
 
 These packages work without the Kanban workspace suite. Install any of them with `dsh plugin --profile <profile> add <package>`; each ships a default `cordis.patch.yml`, so it mounts with working defaults. Usage, examples and overrides are in the [user guide](https://lukstei.github.io/dsh-plugins/).
 
-- **[Sidecar card](https://lukstei.github.io/dsh-plugins/guide/dsh-sidecar)** (`@lukstei/dsh-sidecar`): a cheap model keeps a status card per session. Sends nothing until you set its `model`.
+- **[Session references](https://lukstei.github.io/dsh-plugins/guide/dsh-session-ref)** (`@lukstei/dsh-session-ref`): open `dsh://ref` phrase links across a session and its handoff parents.
 - **[YAML workflows](https://lukstei.github.io/dsh-plugins/guide/dsh-yaml-workflow)** (`@lukstei/dsh-yaml-workflow`): run multi-step prompt routines from YAML with `/wf <file>`, with subagent fan-out, conditionals and approval gates. Includes example review, socratic and writing workflows.
 - **[Scheduled background scripts](https://lukstei.github.io/dsh-plugins/guide/dsh-schedule-script)** (`@lukstei/dsh-schedule-script`): poll a condition on an interval without spending tokens; the agent wakes only when the script returns a prompt. Scripts run in the same sandbox as the agent's shell.
 - **[Per-session scratch folders](https://lukstei.github.io/dsh-plugins/guide/dsh-scratch-dir)** (`@lukstei/dsh-scratch-dir`): a git-ignored `.agents/scratch/<session-id>` folder for plans, notes and throwaway scripts.
@@ -97,7 +95,7 @@ These packages work without the Kanban workspace suite. Install any of them with
 | [`@lukstei/dsh-client-favicon`](packages/dsh-client-favicon/README.md)<br>Read agent status from a pinned tab | • **Optional:** `dsh-client-kanban` (orange review ticks) |
 | [`@lukstei/dsh-client-hint-quote`](packages/dsh-client-hint-quote/README.md)<br>Quote a visible sentence into the composer with keyboard hints | |
 | [`@lukstei/dsh-session-handoff`](packages/dsh-session-handoff/README.md)<br>Continue a long session in a fresh one | • **Optional:** `dsh-client-session-tabs` (handoff ring, model picker UI, the new session opens in place; `/handoff` works on host without it) |
-| [`@lukstei/dsh-sidecar`](packages/dsh-sidecar/README.md)<br>See each session's goal, current request and problems at a glance | • **Required:** a model set in its config<br>• **Optional:** `dsh-client-session-tabs` (side panel; otherwise the native Session panel)<br>• **Optional:** `dsh-client-review-git` (opens presented commit diffs)<br>• **Optional:** `dsh-client-kanban` (Turn activity dot lane)<br>• **Optional:** `dsh-session-handoff` (carries timeline across handoffs) |
+| [`@lukstei/dsh-session-ref`](packages/dsh-session-ref/README.md)<br>Open phrase references across a session and its handoff parents | • **Optional:** `dsh-client-session-tabs` (opens a parent-session match in a window; matches in the current session still jump) |
 | [`@lukstei/dsh-yaml-workflow`](packages/dsh-yaml-workflow/README.md)<br>Rerun a multi-step routine from a YAML file | |
 | [`@lukstei/dsh-schedule-script`](packages/dsh-schedule-script/README.md)<br>Poll something in the background without spending tokens | |
 | [`@lukstei/dsh-scratch-dir`](packages/dsh-scratch-dir/README.md)<br>Give each session a git-ignored folder for notes and scripts | |

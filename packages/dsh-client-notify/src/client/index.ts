@@ -1,9 +1,12 @@
 import type { Context as ClientContext } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-api-remotes/client";
 import type {} from "@deepseek-ai/dsh-api-session-controller/remote";
+import type { SyncedConfig } from "@deepseek-ai/dsh-client-config/types";
 import type { SessionPendingInteraction } from "@deepseek-ai/dsh-client-ui-session/client";
 import type {} from "@deepseek-ai/dsh-client-ui-session-status/client";
+import type {} from "@deepseek-ai/dsh-client-ui-workspace/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
+import type {} from "@lukstei/dsh-client-session-tabs/client-contract";
 import { isAcpPermissionInteraction } from "@lukstei/dsh-util/hack/acp-permission";
 import {
 	activeSubagentParentIds,
@@ -11,13 +14,20 @@ import {
 } from "@lukstei/dsh-util/hack/subagent-hierarchy";
 import { createTurnIdleTracker } from "@lukstei/dsh-util/hack/turn-idle-debounce";
 import {
+	DEFAULT_NOTIFY_EVENTS,
+	type NotifyConfig,
+	type NotifyEventsConfig,
+} from "../config.ts";
+import {
 	APPROVAL_ACTIONS,
 	approvalOutcome,
 	isAnswerableApproval,
 	isApprovalActionMessage,
+	isFocusSessionMessage,
 } from "./approval-actions.ts";
 import { countInProgressSessions, syncAppBadge } from "./badge.ts";
 import {
+	type NotificationDeliveryOptions,
 	type NotificationPresentation,
 	requestNotificationPermission,
 	showBrowserNotification,
@@ -25,10 +35,11 @@ import {
 
 export const inject = [
 	"remote",
-	"remote.session",
+	"remote:session",
 	"sessions",
 	"uiSession",
-	"uiSession.sessionStatus",
+	"uiSession:sessionStatus",
+	"uiWorkspace",
 ] as const;
 
 export const STOP_NOTIFICATION_DEBOUNCE_MS = 3000;
@@ -109,8 +120,43 @@ export function getSessionAlert(
 	return undefined;
 }
 
-export function apply(ctx: ClientContext): void {
+export function apply(
+	ctx: ClientContext,
+	config?: SyncedConfig<NotifyConfig>,
+): void {
 	requestNotificationPermission();
+
+	const deliveryFor = (
+		event: keyof NotifyEventsConfig,
+		sessionId: SessionId,
+	): NotificationDeliveryOptions => ({
+		notification:
+			config?.notifications.get()?.[event] ?? DEFAULT_NOTIFY_EVENTS[event],
+		sound: config?.sound.get()?.[event] ?? DEFAULT_NOTIFY_EVENTS[event],
+		onClick: () => {
+			focusSession(sessionId);
+		},
+	});
+
+	let focusSession = (sessionId: SessionId): void => {
+		ctx.uiWorkspace.openSession(sessionId);
+	};
+	// edge case: dsh-client-session-tabs intercepts uiWorkspace.openSession() to open a side window
+	// over the current tab instead of switching tabs; call sessionTabs.select() when it is mounted.
+	ctx.plugin({
+		inject: ["sessionTabs"],
+		apply(tabsCtx) {
+			const tabs = tabsCtx.sessionTabs;
+			focusSession = (sessionId) => {
+				tabs.select(sessionId);
+			};
+			return () => {
+				focusSession = (sessionId) => {
+					ctx.uiWorkspace.openSession(sessionId);
+				};
+			};
+		},
+	});
 
 	const sessions = ctx.sessions;
 	const remote = ctx.remote;
@@ -147,9 +193,11 @@ export function apply(ctx: ClientContext): void {
 				"Agent stopped",
 				hasOtherRunningSession(sessionId) ? "sessionDone" : "allDone",
 				{
+					data: { sessionId },
 					tag: `stop:${sessionId}`,
 					renotify: true,
 				},
+				deliveryFor("stop", sessionId),
 			),
 	});
 
@@ -177,6 +225,10 @@ export function apply(ctx: ClientContext): void {
 		if (typeof navigator === "undefined" || !("serviceWorker" in navigator))
 			return () => {};
 		const onMessage = (event: MessageEvent): void => {
+			if (isFocusSessionMessage(event.data)) {
+				focusSession(event.data.sessionId);
+				return;
+			}
 			if (!isApprovalActionMessage(event.data)) return;
 			const interaction = sessionStatus
 				.getSnapshot()
@@ -249,9 +301,21 @@ export function apply(ctx: ClientContext): void {
 							renotify: true,
 							requireInteraction: true,
 						};
-						showBrowserNotification(title, message, "attention", presentation);
+						showBrowserNotification(
+							title,
+							message,
+							"attention",
+							presentation,
+							deliveryFor("permission", interaction.sessionId),
+						);
 					} else {
-						showBrowserNotification(title, message, "attention");
+						showBrowserNotification(
+							title,
+							message,
+							"attention",
+							{ data: { sessionId: interaction.sessionId } },
+							deliveryFor("permission", interaction.sessionId),
+						);
 					}
 				} else if (alertKind === "question") {
 					const questions =
@@ -270,12 +334,16 @@ export function apply(ctx: ClientContext): void {
 						title,
 						`Question: ${questionText}`,
 						"attention",
+						{ data: { sessionId: interaction.sessionId } },
+						deliveryFor("question", interaction.sessionId),
 					);
 				} else if (alertKind === "error") {
 					showBrowserNotification(
 						title,
 						`Action required: ${interaction.kind}`,
 						"attention",
+						{ data: { sessionId: interaction.sessionId } },
+						deliveryFor("error", interaction.sessionId),
 					);
 				}
 			}

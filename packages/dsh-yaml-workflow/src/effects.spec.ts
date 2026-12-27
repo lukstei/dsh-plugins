@@ -360,19 +360,38 @@ test("dispatchSubagent passes provider to agentOptions when llmProvider is confi
 	assert.equal(args.agentOptions?.reasoningEffort, "medium");
 });
 
-test("dispatchSubagent passes outputSchema and returns structured data", async () => {
-	let startActivationArgs: unknown;
+test("dispatchSubagent opens durable save_output contract, collects saved string outputs, and closes contract", async () => {
+	let startActivationArgs: { childId?: string } | undefined;
+	const parentEvents: { type: string; data: unknown }[] = [];
 	const mockSubagents = {
-		startActivation(args: unknown) {
+		getProvider() {
+			return { continuable: true, capabilities: { agentPreset: true } };
+		},
+		startActivation(args: { childId?: string }) {
 			startActivationArgs = args;
+			// Simulate child calling save_output during its turn
+			if (args.childId) {
+				parentEvents.push({
+					type: "command/run",
+					data: {
+						commandId: "cmd-save-1",
+						name: "wf-subagent-output",
+						args: JSON.stringify({
+							kind: "value",
+							childId: args.childId,
+							runId: "run-1",
+							stepKey: "step-0",
+							name: "findings",
+							value: "No smells found",
+						}),
+						source: { kind: "user" },
+					},
+				});
+			}
 			return Promise.resolve({
 				result: Promise.resolve({
 					stopReason: "completed",
 					output: [{ type: "text", text: "Scan complete" }],
-					structured: {
-						findings: "No smells found",
-						report: "/workspace/report.md",
-					},
 				}),
 			});
 		},
@@ -380,6 +399,14 @@ test("dispatchSubagent passes outputSchema and returns structured data", async (
 
 	const mockCtx = { subagents: mockSubagents };
 	const { agent } = createMockDshAgent("/tmp");
+	const session = agent.session as unknown as {
+		append: (type: string, data: unknown) => void;
+		snapshotEvents: () => typeof parentEvents;
+	};
+	session.append = (type: string, data: unknown) => {
+		parentEvents.push({ type, data });
+	};
+	session.snapshotEvents = () => parentEvents;
 	const effects = new DshWorkflowEffectContext({
 		ctx: mockCtx as unknown as Context,
 		agent: agent as unknown as Agent,
@@ -387,31 +414,35 @@ test("dispatchSubagent passes outputSchema and returns structured data", async (
 		subagentWith: ["agents-md", "skills"],
 	});
 
-	const schema = {
-		type: "object" as const,
-		properties: {
-			findings: { type: "string" as const },
-			report: { type: "string" as const },
-		},
-		required: ["findings", "report"],
-		additionalProperties: false,
-	};
-
 	const output = await effects.dispatchSubagent({
 		type: "subagent",
 		stepLabel: "Step 1 of 1: Scan",
 		promptText: "Scan antipatterns",
 		config: {},
-		outputSchema: schema,
+		outputs: {
+			findings: { type: "string" },
+			report: { type: "file", path: "report.md", base: "workspace" },
+		},
+		outputContract: { runId: "run-1", stepKey: "step-0" },
 	});
 
+	assert.ok(startActivationArgs?.childId);
 	assert.equal(output.outputText, "Scan complete");
 	assert.deepEqual(output.structured, {
 		findings: "No smells found",
-		report: "/workspace/report.md",
 	});
-	const args = startActivationArgs as SubagentActivationSpec;
-	assert.deepEqual(args.outputSchema, schema);
+	const contracts = parentEvents
+		.filter(
+			(e) =>
+				e.type === "command/run" &&
+				(e.data as { name?: string }).name === "wf-subagent-output",
+		)
+		.map((e) => JSON.parse((e.data as { args: string }).args));
+	assert.equal(contracts[0]?.kind, "contract");
+	assert.equal(contracts[0]?.active, true);
+	assert.deepEqual(contracts[0]?.allowedNames, ["findings"]);
+	assert.equal(contracts.at(-1)?.kind, "contract");
+	assert.equal(contracts.at(-1)?.active, false);
 });
 
 test("dispatchSubagent pauses workflow when subagent is aborted", async () => {
@@ -545,7 +576,13 @@ test("resolveOutputPath and checkFileWritten validation", async () => {
 		// 5. checkFileWritten: non-empty file returns true
 		await writeFile(wsPath, "Some content", "utf8");
 		assert.equal(await effects.checkFileWritten(wsPath), true);
+		const snap = await effects.snapshotFile(wsPath);
+		assert.ok(snap !== undefined);
+		assert.equal(await effects.checkFileWritten(wsPath, snap), false);
+		await writeFile(wsPath, "Updated content with more bytes", "utf8");
+		assert.equal(await effects.checkFileWritten(wsPath, snap), true);
 		assert.equal(await effects.checkFileWritten(testDir), false);
+		assert.equal(await effects.snapshotFile(testDir), undefined);
 		assert.equal(
 			await effects.checkFileWritten(path.join(wsPath, "child")),
 			false,
@@ -647,17 +684,42 @@ test("validateSubagentRoute validates subagent provider, agentOptions, presets, 
 		acp: { capabilities: { agentOptions: false, agentPreset: false } },
 	};
 	const mockLlm = {
+		catalogLookups: 0,
 		listProviders() {
 			return [
 				{ id: "acp-codex-acp", name: "Codex ACP" },
 				{ id: "deepseek", name: "DeepSeek" },
+				{ id: "empty-catalog", name: "Empty Catalog" },
+				{ id: "failing-catalog", name: "Failing Catalog" },
+				{ id: "slow-catalog", name: "Slow Catalog" },
 			];
 		},
-		resolveCallConfig(config: {
-			provider: string;
-			model: string;
-			reasoningEffort?: string;
-		}) {
+		async listModels(provider: string) {
+			mockLlm.catalogLookups += 1;
+			if (provider === "slow-catalog") {
+				return new Promise<never>(() => {});
+			}
+			if (provider === "failing-catalog") {
+				throw new Error("catalog probe failed");
+			}
+			if (provider === "empty-catalog") return [];
+			if (provider === "deepseek") {
+				return [{ id: "deepseek-chat", name: "DeepSeek Chat" }];
+			}
+			if (provider === "acp-codex-acp") {
+				return [{ id: "gpt-6.1-sol", name: "GPT 6.1 Sol" }];
+			}
+			return [];
+		},
+		resolveCallConfig(
+			config: {
+				provider: string;
+				model: string;
+				reasoningEffort?: string;
+			},
+			signal?: AbortSignal,
+		) {
+			if (signal !== undefined) signal.throwIfAborted();
 			if (config.model === "unknown-model") {
 				throw new Error(
 					`Model '${config.model}' not found on provider '${config.provider}'`,
@@ -698,7 +760,7 @@ test("validateSubagentRoute validates subagent provider, agentOptions, presets, 
 			...agent,
 			options: {},
 			model: {
-				current: () => ({ provider: "deepseek", model: "deepseek-chat" }),
+				current: () => ({ provider: "deepseek", model: "parent-unlisted" }),
 			},
 		} as unknown as Agent,
 		modelShortcuts: {},
@@ -773,7 +835,63 @@ test("validateSubagentRoute validates subagent provider, agentOptions, presets, 
 		model: "unknown-model",
 	});
 	assert.equal(unregModel.valid, false);
-	assert.match(unregModel.message, /Model 'unknown-model' not found/);
+	assert.match(
+		unregModel.message,
+		/Model 'unknown-model' is not available on LLM provider 'acp-codex-acp'; available models: gpt-6\.1-sol/,
+	);
+
+	// 7b. An unlisted model on the inherited provider is rejected by the catalog
+	const unlistedInherited = await effects.validateSubagentRoute({
+		provider: "spawn",
+		model: "wf",
+	});
+	assert.equal(unlistedInherited.valid, false);
+	assert.match(
+		unlistedInherited.message,
+		/Model 'wf' is not available on LLM provider 'deepseek'; available models: deepseek-chat/,
+	);
+
+	// 7c. Empty or failing catalogs fall back to resolveCallConfig
+	const emptyCatalog = await effects.validateSubagentRoute({
+		provider: "spawn",
+		llmProvider: "empty-catalog",
+		model: "pass-through",
+	});
+	assert.deepEqual(emptyCatalog, { valid: true });
+	const failingCatalog = await effects.validateSubagentRoute({
+		provider: "spawn",
+		llmProvider: "failing-catalog",
+		model: "pass-through",
+	});
+	assert.deepEqual(failingCatalog, { valid: true });
+	const emptyCatalogRejected = await effects.validateSubagentRoute({
+		provider: "spawn",
+		llmProvider: "empty-catalog",
+		model: "pass-through",
+		thinking: "ultra",
+	});
+	assert.equal(emptyCatalogRejected.valid, false);
+	assert.match(
+		emptyCatalogRejected.message,
+		/Reasoning effort 'ultra' unsupported/,
+	);
+	const failingCatalogRejected = await effects.validateSubagentRoute({
+		provider: "spawn",
+		llmProvider: "failing-catalog",
+		model: "unknown-model",
+	});
+	assert.equal(failingCatalogRejected.valid, false);
+	assert.match(
+		failingCatalogRejected.message,
+		/Model 'unknown-model' not found/,
+	);
+
+	// 7d. A thinking-only override inherits the parent route and skips the catalog check
+	const inheritedThinking = await effects.validateSubagentRoute({
+		provider: "spawn",
+		thinking: "high",
+	});
+	assert.deepEqual(inheritedThinking, { valid: true });
 
 	// 8. Unsupported reasoning effort
 	const unregThinking = await effects.validateSubagentRoute({
@@ -784,6 +902,48 @@ test("validateSubagentRoute validates subagent provider, agentOptions, presets, 
 	});
 	assert.equal(unregThinking.valid, false);
 	assert.match(unregThinking.message, /Reasoning effort 'ultra' unsupported/);
+
+	// 9. Cancellation stops waiting for a slow catalog lookup
+	const abortedBefore = new AbortController();
+	abortedBefore.abort();
+	const lookupsBefore = mockLlm.catalogLookups;
+	const preAborted = await Promise.race([
+		effects.validateSubagentRoute(
+			{
+				provider: "spawn",
+				llmProvider: "slow-catalog",
+				model: "pass-through",
+			},
+			abortedBefore.signal,
+		),
+		new Promise<"timeout">((resolve) => setImmediate(() => resolve("timeout"))),
+	]);
+	assert.ok(
+		preAborted !== "timeout",
+		"validation started a lookup after abort",
+	);
+	assert.equal(preAborted.valid, false);
+	assert.equal(mockLlm.catalogLookups, lookupsBefore);
+
+	const controller = new AbortController();
+	const pendingValidation = effects.validateSubagentRoute(
+		{
+			provider: "spawn",
+			llmProvider: "slow-catalog",
+			model: "pass-through",
+		},
+		controller.signal,
+	);
+	controller.abort();
+	const settled = await Promise.race([
+		pendingValidation,
+		new Promise<"timeout">((resolve) => setImmediate(() => resolve("timeout"))),
+	]);
+	assert.ok(
+		settled !== "timeout",
+		"validation waited for the slow catalog lookup",
+	);
+	assert.equal(settled.valid, false);
 });
 
 test("uses ctx.workingDirectory.get instead of stale session.header.cwd after directory change", async () => {
@@ -999,28 +1159,35 @@ test.each(["error", "max-tokens", "refusal"] as const)(
 	},
 );
 
-test("dispatchSubagent continues a stored child session", async () => {
-	let startActivationArgs: unknown;
-	const mockSubagents = {
-		startActivation(args: unknown) {
-			startActivationArgs = args;
-			return Promise.resolve({
-				childId: "child-7",
-				result: Promise.resolve({
-					stopReason: "completed",
-					output: [{ type: "text", text: "done" }],
-				}),
-			});
+test("dispatchSubagent starts a fresh activation even when resumeChildId is passed (R2b)", async () => {
+	let startActivationArgs: SubagentActivationSpec | undefined;
+	let sendMessageCalled = false;
+	const mockCtx = {
+		subagents: {
+			startActivation(args: SubagentActivationSpec) {
+				startActivationArgs = args;
+				return Promise.resolve({
+					childId: "fresh-child",
+					result: Promise.resolve({
+						stopReason: "completed",
+						output: [{ type: "text", text: "fresh ok" }],
+					}),
+				});
+			},
+			async sendMessage() {
+				sendMessageCalled = true;
+				throw new Error("should not call sendMessage");
+			},
 		},
 	};
 	const effects = new DshWorkflowEffectContext({
-		ctx: { subagents: mockSubagents } as unknown as Context,
+		ctx: mockCtx as unknown as Context,
 		agent: createMockDshAgent("/tmp").agent as unknown as Agent,
 		modelShortcuts: {},
 		subagentWith: ["agents-md", "skills"],
 	});
 
-	await effects.dispatchSubagent({
+	const result = await effects.dispatchSubagent({
 		type: "subagent",
 		stepLabel: "Step 1 of 1: Sub",
 		promptText: "Continue",
@@ -1028,9 +1195,10 @@ test("dispatchSubagent continues a stored child session", async () => {
 		resumeChildId: "child-7",
 	});
 
-	const args = startActivationArgs as SubagentActivationSpec;
-	assert.equal(args.childId, "child-7");
-	assert.deepEqual(args.prompt, [{ type: "text", text: "Continue" }]);
+	assert.equal(sendMessageCalled, false);
+	assert.equal(startActivationArgs?.childId, undefined);
+	assert.equal(startActivationArgs?.delivery, "caller");
+	assert.equal(result.outputText, "fresh ok");
 });
 
 test("canContinueSubagent follows the provider's continuable support", () => {
@@ -1108,6 +1276,12 @@ describe("dispatchSubagent capability defaults", () => {
 		} = {},
 	) {
 		let started: SubagentActivationSpec | undefined;
+		let sentTo: string | undefined;
+		const childEvents: { type: string; data: unknown }[] = [];
+		const childAgent = {
+			session: { snapshotEvents: () => childEvents },
+			whenIdle: async () => {},
+		};
 		const registered: Array<{
 			id: string;
 			plugins: Array<{ name: string }>;
@@ -1149,9 +1323,28 @@ describe("dispatchSubagent capability defaults", () => {
 						}),
 					});
 				},
+				sendMessage: async (_sender: unknown, targetId: string) => {
+					sentTo = targetId;
+					childEvents.push(
+						{ type: "turn/start", data: {} },
+						{ type: "user/message", data: { id: "msg-1" } },
+						{
+							type: "assistant/message",
+							data: { message: { content: [{ type: "text", text: "ok" }] } },
+						},
+						{ type: "turn/end", data: { reason: { kind: "completed" } } },
+					);
+					return "msg-1";
+				},
 			},
 			get: (name: string) =>
-				name === "agentPresets" && registry ? presets : undefined,
+				name === "agentPresets" && registry
+					? presets
+					: name === "agents"
+						? {
+								get: (id: string) => (sentTo === id ? childAgent : undefined),
+							}
+						: undefined,
 		};
 		const { agent } = createMockDshAgent("/tmp");
 		const logger = {
@@ -1185,7 +1378,7 @@ describe("dispatchSubagent capability defaults", () => {
 							: { resumePresetDropped: resume.presetDropped }),
 					}),
 		});
-		return { started, registered, warnings, readIds };
+		return { started, sentTo, registered, warnings, readIds };
 	}
 
 	it("starts on a preset without agents-md and skills by default", async () => {
@@ -1293,19 +1486,20 @@ describe("dispatchSubagent capability defaults", () => {
 	});
 
 	it("restores the recorded derived preset id instead of deriving a new one", async () => {
-		const { started, registered } = await run(
+		const { started, sentTo, registered } = await run(
 			[],
 			{ provider: "spawn" },
 			{ resume: { childId: "child-1", presetId: "base~old-1" } },
 		);
-		assert.equal(started?.childId, "child-1");
 		assert.equal(started?.agentPreset, "base~old-1");
+		assert.equal(started?.childId, undefined);
+		assert.equal(sentTo, undefined);
 		assert.equal(registered.length, 1);
 		assert.equal(registered[0].id, "base~old-1");
 	});
 
 	it("restores on the recorded base and capability set, not the step's", async () => {
-		const { started, registered, readIds } = await run(
+		const { started, sentTo, registered, readIds } = await run(
 			[],
 			{ provider: "spawn" },
 			{
@@ -1317,8 +1511,10 @@ describe("dispatchSubagent capability defaults", () => {
 				},
 			},
 		);
-		assert.equal(started?.childId, "child-1");
 		assert.equal(started?.agentPreset, "session~old-1");
+		assert.equal(started?.childId, undefined);
+		assert.equal(sentTo, undefined);
+		assert.equal(registered[0].id, "session~old-1");
 		assert.deepEqual(readIds, ["session"]);
 		assert.deepEqual(
 			registered[0].plugins.map((plugin) => plugin.name),

@@ -14,7 +14,7 @@ description: One session in a left-aligned, capped-width workspace, with files, 
 ## What it does
 
 - Shows one conversation in a left-aligned, capped-width workspace with a toolbar row above it: status dot, workspace and title with plugin buttons beside it, subagents, background jobs, plugin actions. The frame caps at 1385px and is left aligned in the available space, with a right hairline matching the app's sidebar and header borders and the unused space right of it on the sidebar's light gray fill. Inside it the conversation pane fills the room left of the side panel, so the 860px transcript and 892px composer card center together with comfortable gutters while the side panel stays bound to the frame's right side.
-- Draws the cards plugins register in a side panel beside the conversation: on a wide window the panel has its own column, so the transcript and the composer keep their room; on a narrow one the same card is a pop-up over the conversation that takes no room from it. One toolbar button, shown pressed while the card is visible, turns it on and off. The sidecar plugin adds its status card there.
+- Draws the cards plugins register in a side panel beside the conversation: on a wide window the panel has its own column, so the transcript and the composer keep their room; on a narrow one the same card is a pop-up over the conversation that takes no room from it. One toolbar button, shown pressed while the card is visible, turns it on and off.
 - Reports the session's background tool calls in the toolbar: a layers pill shows and lists live jobs only once they have been running for at least half a second, so short commands never flicker it, and its menu lists settled jobs at once with their state, command, kind, elapsed time and progress.
 - Opens a Markdown file, image, text file, review or related session as a window stacked over that conversation, with the composer still docked below — or, when at least 700px of free space remains right of the frame border, as a column beside the frame while the host conversation keeps its transcript and composer.
 - Lets a regular session window take over the workspace: one click closes the current session and its windows and shows that window's session as the root.
@@ -83,7 +83,7 @@ None needed; defaults work. See the [package README](https://github.com/lukstei/
 - [**dsh-client-kanban**](/guide/dsh-client-kanban) (optional but expected): the session list, the status dot, and the hand-off to the next session when one leaves the board.
 - [**dsh-client-review-git**](/guide/dsh-client-review-git) (optional): opens review cards as a window.
 - [**dsh-session-handoff**](/guide/dsh-session-handoff) (required there): needs this plugin on the client side; a handoff lands on the new session by itself.
-- Plugins with a status card: any plugin that registers a `sessionTabs.panel.section` section draws it in the side panel (the sidecar plugin adds its session card this way).
+- Plugins with a status card: any plugin that registers a `sessionTabs.panel.section` section draws it in the side panel.
 - The web app's job controller (built in): supplies the background-jobs pill.
 - Needs the web client and the workspace file service for file windows.
 

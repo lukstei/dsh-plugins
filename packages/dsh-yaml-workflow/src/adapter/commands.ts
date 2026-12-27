@@ -166,6 +166,11 @@ async function validateWorkflowSubagents(
 		const routeResult = await effects.validateSubagentRoute(
 			resolveModelShortcut(configToValidate, effects.modelShortcuts),
 			signal,
+			{
+				hasStringOutputs: Object.values(step.outputs ?? {}).some(
+					(def) => def.type === "string",
+				),
+			},
 		);
 		if (!routeResult.valid) {
 			return `Validation error in workflow '${targetPath}': Subagent step ${i + 1} ('${step.name}'): ${routeResult.message}`;

@@ -10,6 +10,10 @@ import type {
 import type { WorkspaceDirectoryListing } from "@deepseek-ai/dsh-api-workspace-files/types";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { RemoteResult } from "@deepseek-ai/dsh-typert-protocol";
+import {
+	resolveWorkingDirectory,
+	resolveWorkspacePath,
+} from "@deepseek-ai/dsh-util-workspace-path";
 import { SCRATCH_ROOT, scratchDirectory } from "@lukstei/dsh-util/scratch";
 import { handoffParentOf } from "./store.ts";
 
@@ -20,7 +24,7 @@ const MAX_FILES = 100;
 
 /** One file below a session's scratch directory. */
 export interface ScratchFile {
-	/** Workspace-relative path, usable as a file address path for the owning session. */
+	/** Absolute path on the owning session's working directory, usable as a file address and listing path. */
 	readonly path: string;
 	/** Path below the session's scratch directory, for the menu row. */
 	readonly displayPath: string;
@@ -32,6 +36,12 @@ export interface ScratchChainEntry {
 	readonly sessionId: SessionId;
 	/** 0 for the shown session, 1 for its handoff parent, and so on. */
 	readonly depth: number;
+}
+
+/** The directory fields one session list row carries. */
+export interface SessionWorkspaceSummary {
+	readonly cwd?: string;
+	readonly projectionValues?: unknown;
 }
 
 /** One session's scratch listing outcome. */
@@ -82,25 +92,60 @@ export function handoffChain(
 }
 
 /**
+ * Purpose: Read the workspace directory recorded for one listed session.
+ * Contract:
+ * - Inputs: The session list row, or undefined when the row is absent.
+ * - Outputs: Its projected `workingDirectory` when that is a string, otherwise
+ *   the row's recorded project directory.
+ * - Throws / Errors: Never throws.
+ */
+export function sessionWorkspaceDirectory(
+	summary: SessionWorkspaceSummary | undefined,
+): string | undefined {
+	if (summary === undefined) return undefined;
+	// upstream `listedWorkingDirectory` cannot be used here: the published
+	// `@deepseek-ai/dsh-working-directory/types` declaration drops its import of
+	// `@deepseek-ai/dsh-session-projection/types`, so TypeScript does not merge
+	// `workingDirectory` into the summary projection value type.
+	const values: unknown = summary.projectionValues;
+	const projected: unknown =
+		typeof values === "object" && values !== null
+			? Reflect.get(values, "workingDirectory")
+			: undefined;
+	return resolveWorkingDirectory(projected, summary.cwd);
+}
+
+/**
  * Purpose: List every file below one session's scratch directory.
  * Contract:
- * - Inputs: The owning session, a directory lister bound to that session, and a
- *   cancellation signal forwarded to every read.
+ * - Inputs: The owning session, its absolute workspace directory, a directory
+ *   lister bound to that session, and a cancellation signal forwarded to every
+ *   read.
  * - Outputs: The sorted files (depth-first, path order), `truncated` when the
  *   depth or file cap left some out, `missing` when the session has no scratch
  *   directory (a nested directory removed between listing and read is skipped),
- *   and `failed` with the Remote's code and message on any other read failure.
+ *   `failed` when the workspace directory is unknown, and `failed` with the
+ *   Remote's code and message on any other read failure.
  * - Throws / Errors: Never throws; read failures become the `failed` outcome.
  */
 export async function loadScratchFiles(
 	sessionId: SessionId,
+	workspaceRoot: string | undefined,
 	list: ListScratchDirectory,
 	signal: AbortSignal,
 ): Promise<ScratchLoad> {
-	const root = scratchDirectory(SCRATCH_ROOT, sessionId);
+	const relativeRoot = scratchDirectory(SCRATCH_ROOT, sessionId);
 	// edge case: the id comes from a projection that only checks "is a string", so the
 	// shared guard decides; an unsafe id has no addressable directory.
-	if (root === undefined) return { status: "missing" };
+	if (relativeRoot === undefined) return { status: "missing" };
+	// edge case: a listed session without a recorded directory has no absolute scratch path
+	if (workspaceRoot === undefined || workspaceRoot === "") {
+		return {
+			status: "failed",
+			message: "session workspace directory is unknown",
+		};
+	}
+	const root = resolveWorkspacePath(workspaceRoot, relativeRoot);
 	const files: ScratchFile[] = [];
 	const queue: Array<{ readonly path: string; readonly depth: number }> = [
 		{ path: root, depth: 0 },

@@ -1,5 +1,8 @@
 import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/client";
-import type { WorkspaceId } from "@deepseek-ai/dsh-api-workspace-controller/client";
+import type {
+	WorkspaceId,
+	WorkspaceView,
+} from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type {
 	SessionStatus,
 	SessionStatusSnapshot,
@@ -220,6 +223,8 @@ describe("workspace order", () => {
 	it("keeps the registry order and lists the flat sidebar in group order", () => {
 		const workspaces = ["w1", "w2"].map((id) => ({
 			workspaceId: id as WorkspaceId,
+			defaultEnvironmentId:
+				"env-local" as WorkspaceView["defaultEnvironmentId"],
 			sessionIds: [],
 			path: `/${id}`,
 			title: id,
@@ -918,6 +923,8 @@ describe("deriveKanbanBoard", () => {
 	it("partitions by workspace and ungrouped correctly", () => {
 		const ws1 = {
 			workspaceId: "w1" as WorkspaceId,
+			defaultEnvironmentId:
+				"env-local" as WorkspaceView["defaultEnvironmentId"],
 			title: "Workspace 1",
 			path: "/dev/project-1",
 			sessionIds: ["s1" as SessionId],
@@ -965,6 +972,8 @@ describe("deriveKanbanBoard", () => {
 	it("computes workspace counts and total counts accurately", () => {
 		const ws1 = {
 			workspaceId: "ws-1" as WorkspaceId,
+			defaultEnvironmentId:
+				"env-local" as WorkspaceView["defaultEnvironmentId"],
 			path: "/repo-1",
 			title: "Repo 1",
 			sessionIds: ["s-active-1" as SessionId, "s-review-1" as SessionId],
@@ -973,6 +982,8 @@ describe("deriveKanbanBoard", () => {
 		};
 		const ws2 = {
 			workspaceId: "ws-2" as WorkspaceId,
+			defaultEnvironmentId:
+				"env-local" as WorkspaceView["defaultEnvironmentId"],
 			path: "/repo-2",
 			title: "Repo 2",
 			sessionIds: ["s-active-2" as SessionId],
@@ -1063,6 +1074,8 @@ describe("deriveKanbanBoard", () => {
 	it("does not double-count alert sessions as inReview in workspaceCounts and totalCounts", () => {
 		const ws = {
 			workspaceId: "ws-1" as WorkspaceId,
+			defaultEnvironmentId:
+				"env-local" as WorkspaceView["defaultEnvironmentId"],
 			path: "/repo",
 			title: "Repo",
 			sessionIds: ["s-alert" as SessionId],
@@ -1136,6 +1149,8 @@ describe("deriveKanbanBoard", () => {
 	it("keeps the shown session in sidebarSessions even past the done TTL", () => {
 		const ws = {
 			workspaceId: "ws-1" as WorkspaceId,
+			defaultEnvironmentId:
+				"env-local" as WorkspaceView["defaultEnvironmentId"],
 			path: "/repo",
 			title: "Repo",
 			sessionIds: ["s-active" as SessionId, "s-done" as SessionId],
@@ -1324,6 +1339,8 @@ describe("groupSessionsByWorkspace", () => {
 	it("groups sessions by workspace path and includes unclaimed sessions under ungrouped", () => {
 		const ws1 = {
 			workspaceId: "w1" as WorkspaceId,
+			defaultEnvironmentId:
+				"env-local" as WorkspaceView["defaultEnvironmentId"],
 			title: "Workspace 1",
 			path: "/dev/project-1",
 			sessionIds: ["s1" as SessionId],
@@ -1332,6 +1349,8 @@ describe("groupSessionsByWorkspace", () => {
 		};
 		const ws2 = {
 			workspaceId: "w2" as WorkspaceId,
+			defaultEnvironmentId:
+				"env-local" as WorkspaceView["defaultEnvironmentId"],
 			title: "Workspace 2",
 			path: "/dev/project-2",
 			sessionIds: [],
@@ -1378,6 +1397,8 @@ describe("groupSessionsByWorkspace", () => {
 	it("does not create ungrouped section if all sessions are claimed", () => {
 		const ws = {
 			workspaceId: "w1" as WorkspaceId,
+			defaultEnvironmentId:
+				"env-local" as WorkspaceView["defaultEnvironmentId"],
 			title: "Project",
 			path: "/dev/project",
 			sessionIds: ["s1" as SessionId],
@@ -1481,6 +1502,7 @@ describe("getKanbanSessionTitle", () => {
 describe("resolveKanbanStartSession", () => {
 	const ws1 = {
 		workspaceId: "ws-1" as WorkspaceId,
+		defaultEnvironmentId: "env-local" as WorkspaceView["defaultEnvironmentId"],
 		path: "/ws-1",
 		sessionIds: ["s-blank", "s-active"] as SessionId[],
 		title: "Workspace 1",
@@ -1489,6 +1511,7 @@ describe("resolveKanbanStartSession", () => {
 	};
 	const ws2 = {
 		workspaceId: "ws-2" as WorkspaceId,
+		defaultEnvironmentId: "env-local" as WorkspaceView["defaultEnvironmentId"],
 		path: "/ws-2",
 		sessionIds: ["s-recent"] as SessionId[],
 		title: "Workspace 2",

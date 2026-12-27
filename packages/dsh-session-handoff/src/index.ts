@@ -1,5 +1,4 @@
 import { Buffer } from "node:buffer";
-import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
@@ -7,7 +6,6 @@ import type { Agent, ModelSelection } from "@deepseek-ai/dsh-agent";
 import type {} from "@deepseek-ai/dsh-agent-preset-registry";
 import type { SessionCreateValue } from "@deepseek-ai/dsh-api-session-controller";
 import type {
-	CommandId,
 	CommandInvocation,
 	CommandResult,
 } from "@deepseek-ai/dsh-commands";
@@ -38,9 +36,6 @@ import {
 } from "@lukstei/dsh-util/hack/git-review-record";
 import { appendPluginRecord } from "@lukstei/dsh-util/hack/plugin-record";
 import { isRecord } from "@lukstei/dsh-util/json";
-import { splitProviderModel } from "@lukstei/dsh-util/model-route";
-import { buildHandoffArgs } from "@lukstei/dsh-util/sidecar/seed.ts";
-import { SIDECAR_HANDOFF_COMMAND } from "@lukstei/dsh-util/sidecar/types.ts";
 import { z } from "zod";
 import {
 	earlierHasWork,
@@ -64,6 +59,7 @@ import {
 	type LimitOverride,
 	type LimitsConfig,
 } from "./limits.ts";
+import { splitProviderModel } from "./model-route.ts";
 import {
 	PARENT_MESSAGE_COMMAND_ID,
 	PARENT_MESSAGE_RECORD,
@@ -617,8 +613,8 @@ async function prepare(
 						appendPluginRecord(agent.session, {
 							name: GIT_REVIEW_RECORD,
 							// The card belongs to the new session's turn, so it draws where the
-							// transcript starts; its source stays as metadata for the Sidecar,
-							// which places its row at the turn the commit was presented on.
+							// transcript starts; its source stays as metadata naming the session
+							// and turn the commit was first presented on.
 							args: gitReviewArgs(
 								input.turn,
 								callId,
@@ -649,17 +645,6 @@ async function prepare(
 				done: { kind: "success", text: "Tool approvals carried over" },
 			});
 		}
-
-		// The sidecar card follows the session; the seed also marks this first turn as the brief
-		// turn, which the sidecar never summarizes. Without the sidecar plugin the record is inert.
-		appendPluginRecord(agent.session, {
-			name: SIDECAR_HANDOFF_COMMAND,
-			// edge case: the builder always yields JSON text; the fallback keeps the
-			// empty-card seed an explicit "null" instead of an omitted `args`.
-			args: buildHandoffArgs(snapshot) ?? "null",
-			commandId: `sidecar-handoff-${randomUUID()}` as CommandId,
-			done: { kind: "success", text: "Sidecar card carried over" },
-		});
 
 		// The parent's last reply stays display-only metadata: the client renders it as a
 		// card, while the model sees none of it beyond what the brief already quotes.

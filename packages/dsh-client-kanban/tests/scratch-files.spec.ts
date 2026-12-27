@@ -14,9 +14,11 @@ import {
 	handoffChain,
 	type ListScratchDirectory,
 	loadScratchFiles,
+	sessionWorkspaceDirectory,
 } from "../src/client/scratch-files.ts";
 
 const signal = new AbortController().signal;
+const workspaceRoot = "/repo";
 
 /** One summary with an optional handoff parent projected onto it. */
 function summary(id: string, parent?: string): SessionSummary {
@@ -77,6 +79,7 @@ describe("scratch path guard", () => {
 		const listed: string[] = [];
 		await loadScratchFiles(
 			SessionId("abc"),
+			workspaceRoot,
 			async (path) => {
 				listed.push(path);
 				return {
@@ -88,7 +91,7 @@ describe("scratch path guard", () => {
 			},
 			signal,
 		);
-		expect(listed).toEqual([".agents/scratch/abc"]);
+		expect(listed).toEqual(["/repo/.agents/scratch/abc"]);
 	});
 
 	test("reports an id that is not one path segment as missing without reading", async () => {
@@ -103,6 +106,7 @@ describe("scratch path guard", () => {
 			expect(
 				await loadScratchFiles(
 					id,
+					workspaceRoot,
 					async (path) => {
 						reads += 1;
 						return {
@@ -116,6 +120,30 @@ describe("scratch path guard", () => {
 				),
 			).toEqual({ status: "missing" });
 		}
+		expect(reads).toBe(0);
+	});
+
+	test("reports an unknown workspace directory as failed without reading", async () => {
+		let reads = 0;
+		expect(
+			await loadScratchFiles(
+				SessionId("abc"),
+				undefined,
+				async (path) => {
+					reads += 1;
+					return {
+						ok: false,
+						error: new RemoteError("workspace-file/not-found", "missing", {
+							path,
+						}),
+					};
+				},
+				signal,
+			),
+		).toEqual({
+			status: "failed",
+			message: "session workspace directory is unknown",
+		});
 		expect(reads).toBe(0);
 	});
 });
@@ -148,12 +176,38 @@ describe("handoff chain", () => {
 	});
 });
 
+describe("session workspace directory", () => {
+	test("prefers the projected working directory over the original cwd", () => {
+		expect(
+			sessionWorkspaceDirectory({
+				cwd: "/original",
+				projectionValues: { workingDirectory: "/moved" },
+			}),
+		).toBe("/moved");
+	});
+
+	test("falls back to cwd when the projection is absent or not a string", () => {
+		expect(sessionWorkspaceDirectory({ cwd: "/original" })).toBe("/original");
+		expect(
+			sessionWorkspaceDirectory({
+				cwd: "/original",
+				projectionValues: { workingDirectory: null },
+			}),
+		).toBe("/original");
+	});
+
+	test("returns undefined for a session without a list row", () => {
+		expect(sessionWorkspaceDirectory(undefined)).toBeUndefined();
+	});
+});
+
 describe("scratch file walk", () => {
-	const root = ".agents/scratch/s";
+	const root = "/repo/.agents/scratch/s";
 
 	test("reports a listing the host cut off as truncated", async () => {
 		const result = await loadScratchFiles(
 			SessionId("s"),
+			workspaceRoot,
 			async (path) => ({
 				ok: true,
 				value: {
@@ -170,6 +224,7 @@ describe("scratch file walk", () => {
 	test("lists nested files in path order with scratch-relative display paths", async () => {
 		const result = await loadScratchFiles(
 			SessionId("s"),
+			workspaceRoot,
 			listOf({
 				[root]: [
 					{ name: "sub", type: "directory" },
@@ -199,14 +254,15 @@ describe("scratch file walk", () => {
 	});
 
 	test("reports a session whose scratch directory never existed", async () => {
-		expect(await loadScratchFiles(SessionId("s"), listOf({}), signal)).toEqual({
-			status: "missing",
-		});
+		expect(
+			await loadScratchFiles(SessionId("s"), workspaceRoot, listOf({}), signal),
+		).toEqual({ status: "missing" });
 	});
 
 	test("skips a nested directory that disappeared during the walk", async () => {
 		const result = await loadScratchFiles(
 			SessionId("s"),
+			workspaceRoot,
 			listOf({
 				[root]: [
 					{ name: "gone", type: "directory" },
@@ -228,7 +284,9 @@ describe("scratch file walk", () => {
 				{ path },
 			),
 		});
-		expect(await loadScratchFiles(SessionId("s"), deny, signal)).toEqual({
+		expect(
+			await loadScratchFiles(SessionId("s"), workspaceRoot, deny, signal),
+		).toEqual({
 			status: "failed",
 			message: "workspace-file/outside-workspace: outside the workspace",
 		});
@@ -241,6 +299,7 @@ describe("scratch file walk", () => {
 		}));
 		const result = await loadScratchFiles(
 			SessionId("s"),
+			workspaceRoot,
 			listOf({ [root]: entries }),
 			signal,
 		);
@@ -256,6 +315,7 @@ describe("scratch file walk", () => {
 		}));
 		const result = await loadScratchFiles(
 			SessionId("s"),
+			workspaceRoot,
 			listOf({ [root]: entries }),
 			signal,
 		);
@@ -274,6 +334,7 @@ describe("scratch file walk", () => {
 		directories[path] = [{ name: "deep.md", type: "file" }];
 		const result = await loadScratchFiles(
 			SessionId("s"),
+			workspaceRoot,
 			listOf(directories),
 			signal,
 		);
@@ -285,6 +346,7 @@ describe("scratch file walk", () => {
 	test("turns a rejected listing into a failed outcome", async () => {
 		const result = await loadScratchFiles(
 			SessionId("s"),
+			workspaceRoot,
 			async () => {
 				throw new Error("carrier lost");
 			},

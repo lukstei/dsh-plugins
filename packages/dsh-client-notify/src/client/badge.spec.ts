@@ -246,7 +246,7 @@ test("sets the app badge to in-progress sessions, avoids duplicates, and clears 
 	const statusListeners = new Set<() => void>();
 	const ctx = new Context();
 	ctx.provide("remote", { $on: () => () => {} });
-	ctx.provide("remote.session", {});
+	ctx.provide("remote:session", {});
 	const sessions = {
 		subagentAddress: () => undefined,
 		list: {
@@ -266,7 +266,8 @@ test("sets the app badge to in-progress sessions, avoids duplicates, and clears 
 		},
 	};
 	ctx.provide("uiSession", { sessionStatus });
-	ctx.provide("uiSession.sessionStatus", sessionStatus);
+	ctx.provide("uiSession:sessionStatus", sessionStatus);
+	ctx.provide("uiWorkspace", { openSession: vi.fn() });
 	const fiber = ctx.plugin(plugin);
 	await fiber.await();
 

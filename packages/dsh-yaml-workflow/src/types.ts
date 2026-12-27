@@ -4,6 +4,7 @@
  * FORBIDDEN: No I/O, no filesystem, no runtime state, no network, no side effects.
  */
 
+import type {} from "@deepseek-ai/dsh-llm/types";
 import type { JsonSchemaNode, ObjectJsonSchema } from "@deepseek-ai/dsh-tools";
 import { z } from "zod";
 
@@ -14,9 +15,16 @@ export interface SubagentDispatchResult {
 	readonly structured?: unknown;
 }
 
+/** Freshness snapshot of a file output path captured before initial dispatch. */
+export interface FileSnapshot {
+	readonly size: number;
+	readonly mtimeMs: number;
+	readonly ino: number;
+}
+
 // --- DSH LLM Message Source Augmentation ---
 
-declare module "@deepseek-ai/dsh-llm" {
+declare module "@deepseek-ai/dsh-llm/types" {
 	interface MessageSourceMap {
 		workflow: {
 			readonly kind: "workflow";
@@ -456,8 +464,12 @@ export type WorkflowEffect =
 			readonly config: SubagentConfig;
 			readonly outputs?: WorkflowStepOutputsMap;
 			readonly output?: string;
-			readonly outputSchema?: ObjectJsonSchema;
 			readonly resolvedOutputPaths?: Record<string, string>;
+			/** Parent run/step scope for durable `wf-subagent-output` records. */
+			readonly outputContract?: {
+				readonly runId: string;
+				readonly stepKey: string;
+			};
 			/** Child session to continue instead of starting a fresh one (retry of a failed item). */
 			readonly resumeChildId?: string;
 			/** Derived preset the continued child was created with, restored when the registry lost it. */

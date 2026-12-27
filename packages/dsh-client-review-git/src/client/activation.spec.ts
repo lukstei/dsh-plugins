@@ -119,7 +119,7 @@ test.each(["absent", "before", "after"])(
 				},
 			},
 		});
-		ctx.provide("remote.workspaceFiles", { readBytes: vi.fn() });
+		ctx.provide("remote:workspaceFiles", { readBytes: vi.fn() });
 		ctx.provide("sidebarRight", { openResource: vi.fn() });
 
 		ctx.provide("slots", {
@@ -164,7 +164,7 @@ test.each(["absent", "before", "after"])(
 
 		ctx.provide("remote", {
 			$mount: async () => {
-				ctx.provide("remote.workspaceReview", {});
+				ctx.provide("remote:workspaceReview", {});
 				return () => {};
 			},
 		});

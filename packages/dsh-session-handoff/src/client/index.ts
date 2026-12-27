@@ -3,6 +3,7 @@ import type {
 	ISessions,
 	SessionReference,
 } from "@deepseek-ai/dsh-api-session-controller/client";
+import type {} from "@deepseek-ai/dsh-client-commands/client";
 import type {} from "@deepseek-ai/dsh-client-ui-chat/client";
 import type {} from "@deepseek-ai/dsh-client-ui-commands/client";
 import type { InputState } from "@deepseek-ai/dsh-client-ui-conversation/client";
@@ -37,6 +38,10 @@ export const inject = [
 ];
 
 const PLUGIN_ID = "dsh-session-handoff";
+
+// Legacy `command/run` name the removed Sidecar plugin's handoff seed used. Old sessions
+// keep the row hidden; the other legacy Sidecar records render as generic command rows.
+const LEGACY_SIDECAR_HANDOFF_COMMAND = "sidecar-handoff";
 
 const HANDED_OFF_REASON = "Handed off, continue in the new session";
 
@@ -301,17 +306,26 @@ export function apply(ctx: Context): void {
 	);
 
 	// The carried approval record is bookkeeping for the sandbox gate, not a command the
-	// user ran. The chat keeps a row around an empty command view, so the view leaves a
-	// marker that lets the stylesheet take the whole row out of the flow.
+	// user ran, and the legacy sidecar handoff seed is left over from the removed plugin.
+	// The chat keeps a row around an empty command view, so the view leaves a marker that
+	// lets the stylesheet take the whole row out of the flow.
 	ctx.effect(
 		() =>
-			ctx.slots.inject("conversation.chat.commandview", () =>
-				ctx.slots.register(
-					{ name: "conversation.chat.commandview", key: TOOL_APPROVALS_RECORD },
-					() =>
-						createElement("span", { hidden: true, "data-handoff-record": "" }),
-				),
-			),
+			ctx.slots.inject("conversation.chat.commandview", function* () {
+				for (const key of [
+					TOOL_APPROVALS_RECORD,
+					LEGACY_SIDECAR_HANDOFF_COMMAND,
+				]) {
+					yield ctx.slots.register(
+						{ name: "conversation.chat.commandview", key },
+						() =>
+							createElement("span", {
+								hidden: true,
+								"data-handoff-record": "",
+							}),
+					);
+				}
+			}),
 		"session-handoff: commandview",
 	);
 
@@ -363,7 +377,7 @@ export function apply(ctx: Context): void {
 	// Optional: the ACP adapter's remote exists only while that plugin is mounted. Outside this
 	// scope the subscriber stays unset and the ring falls back to the DSH `contextPressure`.
 	// `remote` is requested alongside, as the adapter's own client does for its namespace.
-	ctx.inject(["remote", "remote.dshAcp"], (acpCtx) => {
+	ctx.inject(["remote", "remote:dshAcp"], (acpCtx) => {
 		const remote = acpCtx.remote.dshAcp;
 		const subscribeFor = (): AcpUsageSubscribe => (id, onUsage) => {
 			const controller = new AbortController();

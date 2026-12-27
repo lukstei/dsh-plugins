@@ -3,6 +3,7 @@ import type { SessionSummary } from "@deepseek-ai/dsh-api-session-controller/cli
 import type {
 	WorkspaceId,
 	WorkspaceSnapshot,
+	WorkspaceView,
 } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { ComponentProps, MouseEvent } from "react";
@@ -100,6 +101,8 @@ const workspaces: WorkspaceSnapshot = {
 	items: [
 		{
 			workspaceId: "ws-1" as WorkspaceId,
+			defaultEnvironmentId:
+				"env-local" as WorkspaceView["defaultEnvironmentId"],
 			path: "/repo",
 			title: "Repo",
 			sessionIds: [activeId, doneId],
@@ -157,6 +160,7 @@ const renderSidebar = (wide: boolean, items = workspaces.items) => {
 	);
 	return InFlightSidebar({
 		wide,
+		collapsed: !wide,
 		expandSidebar: () => {},
 		sessionsList: { getSnapshot: () => list, subscribe: () => () => {} },
 		workspacesList: {
@@ -168,11 +172,11 @@ const renderSidebar = (wide: boolean, items = workspaces.items) => {
 		selectPanel: () => {},
 		searchSessions: async () => ({
 			ok: true,
-			value: { items: [], hasMore: false },
+			value: { items: [], hasMore: false, complete: true },
 		}),
 		searchSessionEvents: async () => ({
 			ok: true,
-			value: { items: [] },
+			value: { items: [], complete: true },
 		}),
 		searchResultLimit: 20,
 		searchViewStore: new KanbanSearchViewStore(),
@@ -364,6 +368,7 @@ describe("InFlightSidebar opened tabs", () => {
 
 		InFlightSidebar({
 			wide: true,
+			collapsed: false,
 			expandSidebar: () => {},
 			sessionsList: {
 				getSnapshot: () => customList,
@@ -378,11 +383,11 @@ describe("InFlightSidebar opened tabs", () => {
 			selectPanel: () => {},
 			searchSessions: async () => ({
 				ok: true,
-				value: { items: [], hasMore: false },
+				value: { items: [], hasMore: false, complete: true },
 			}),
 			searchSessionEvents: async () => ({
 				ok: true,
-				value: { items: [] },
+				value: { items: [], complete: true },
 			}),
 			searchResultLimit: 20,
 			searchViewStore: new KanbanSearchViewStore(),

@@ -9,7 +9,12 @@ import * as plugin from "./index.ts";
 import { RUN_RECORD_NAME } from "./runner/records.ts";
 
 function createAgent(id: string, events: SessionEvent[] = []) {
-	const session = { id, events, snapshotEvents: () => events };
+	const session = {
+		id,
+		header: { id },
+		events,
+		snapshotEvents: () => events,
+	};
 	// type-safe: the plugin and the real tools service only read the Agent's identity and Session.
 	return { id, session } as unknown as Agent & {
 		session: Session & { events: SessionEvent[] };

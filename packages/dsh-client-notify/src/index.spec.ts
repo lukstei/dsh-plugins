@@ -2,7 +2,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import vm from "node:vm";
 import { Context } from "@deepseek-ai/cordis";
 import { describe, expect, it, vi } from "vitest";
-import { apply, SERVICE_WORKER_SCRIPT, type WebRoute } from "./index.ts";
+import {
+	apply,
+	Config,
+	DEFAULT_NOTIFY_EVENTS,
+	SERVICE_WORKER_SCRIPT,
+	type WebRoute,
+} from "./index.ts";
 
 describe("dsh-client-notify host service worker route", () => {
 	it("registers /sw.js and /tsctl/sw.js exact routes on webServer", () => {
@@ -113,9 +119,13 @@ describe("dsh-client-notify service worker notificationclick", () => {
 			postMessage: vi.fn(),
 		};
 		const harness = createServiceWorkerHarness([client]);
-		const { close, waited } = harness.click("");
+		const { close, waited } = harness.click("", { sessionId: "session-1" });
 		await waited;
 		expect(close).toHaveBeenCalledTimes(1);
+		expect(client.postMessage).toHaveBeenCalledWith({
+			type: "dsh-notify:focus",
+			sessionId: "session-1",
+		});
 		expect(client.focus).toHaveBeenCalledTimes(1);
 		expect(harness.self.clients.openWindow).not.toHaveBeenCalled();
 	});
@@ -171,5 +181,31 @@ describe("dsh-client-notify service worker notificationclick", () => {
 		expect(unknown.waited).toBeUndefined();
 		expect(harness.self.clients.matchAll).not.toHaveBeenCalled();
 		expect(harness.self.clients.openWindow).not.toHaveBeenCalled();
+	});
+});
+
+describe("dsh-client-notify Config schema", () => {
+	it("defaults both notifications and sound to all enabled", () => {
+		const resolved = Config({});
+		expect(resolved.notifications.get()).toEqual(DEFAULT_NOTIFY_EVENTS);
+		expect(resolved.sound.get()).toEqual(DEFAULT_NOTIFY_EVENTS);
+	});
+
+	it("preserves explicit approval-only notifications with all sounds enabled", () => {
+		const resolved = Config({
+			notifications: {
+				stop: false,
+				permission: true,
+				question: false,
+				error: false,
+			},
+		});
+		expect(resolved.notifications.get()).toEqual({
+			stop: false,
+			permission: true,
+			question: false,
+			error: false,
+		});
+		expect(resolved.sound.get()).toEqual(DEFAULT_NOTIFY_EVENTS);
 	});
 });

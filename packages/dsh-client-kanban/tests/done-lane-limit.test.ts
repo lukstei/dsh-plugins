@@ -13,6 +13,7 @@ import {
 	type KanbanPaneInjected,
 } from "../src/client/KanbanPane.tsx";
 import { KanbanSection } from "../src/client/KanbanSection.tsx";
+import { SessionLinks } from "../src/client/SessionLinks.tsx";
 import { KanbanSearchViewStore } from "../src/client/search-state.ts";
 import { createKanbanBoardStore, useKanban } from "../src/client/use-kanban.ts";
 import { DONE_LANE_VISIBLE_LIMIT } from "../src/types.ts";
@@ -385,4 +386,42 @@ test("folds older chain members until asked, except while filtering", () => {
 		false,
 	);
 	expect(mounted(true)).toEqual([latest.id, older.id]);
+});
+
+test("groups a chain member note with its links in the footer", () => {
+	const linked = {
+		...doneSession(2),
+		projectionValues: {
+			kanban: {
+				sessionId: "done-1" as SessionId,
+				createdAt: 0,
+				doneAt: 1,
+				links: [{ label: "PR", url: "https://example.com/pr/1", priority: 0 }],
+			},
+		},
+	};
+	KanbanCard({
+		session: linked,
+		lane: "review",
+		note: "Review",
+		isSelected: false,
+		onSelect: () => {},
+		onOpenLink: () => {},
+	});
+	expect(
+		ui.jsx.mock.calls.filter(
+			([type, props]) =>
+				type === "div" &&
+				(props as { className?: string }).className ===
+					"dsh-kanban-card-footer-trailing",
+		),
+	).toHaveLength(1);
+	expect(
+		ui.jsx.mock.calls.some(
+			([type, props]) =>
+				type === "span" &&
+				(props as { children?: unknown }).children === "Review",
+		),
+	).toBe(true);
+	expect(ui.jsx.mock.calls.some(([type]) => type === SessionLinks)).toBe(true);
 });

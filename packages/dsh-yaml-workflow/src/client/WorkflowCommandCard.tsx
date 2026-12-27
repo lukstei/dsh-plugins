@@ -7,7 +7,12 @@
 import type { ChatNodeViewProps } from "@deepseek-ai/dsh-client-ui-chat/client";
 import type React from "react";
 import { useState } from "react";
-import { resolveGate } from "../boolean.ts";
+import {
+	nextReachableStepIndex,
+	reachableStepIndices,
+	resolveGate,
+	stepDisplayPosition,
+} from "../boolean.ts";
 import type { RunState } from "../state/index.ts";
 import type { WorkflowInvocation } from "../types.ts";
 import { CheckIcon, CopyIcon } from "./icons.tsx";
@@ -39,12 +44,17 @@ export function getPausedGateDetails(
 	const { state, workflow } = run;
 	if (state.status !== "paused") return undefined;
 	const { reason } = state;
+	const reachable = reachableStepIndices(workflow, run.invocation.resolvedArgs);
 
 	if (reason.kind === "failed") {
 		const failedStep = workflow.steps[state.step];
+		const pos = stepDisplayPosition(state.step, reachable) ?? {
+			index: state.step,
+			total: workflow.steps.length,
+		};
 		return {
 			kind: "failed",
-			nextStepLabel: `Step ${state.step + 1} of ${workflow.steps.length}: ${failedStep.name}`,
+			nextStepLabel: `Step ${pos.index + 1} of ${pos.total}: ${failedStep.name}`,
 			targetName: failedStep.name,
 			error: reason.error,
 		};
@@ -65,15 +75,21 @@ export function getPausedGateDetails(
 		currentStep?.name,
 	);
 
-	const targetIndex = reason.resumeAt;
+	// edge case: gate resumeAt is raw step + 1, which may land on an arg-skipped branch.
+	const targetIndex = nextReachableStepIndex(reason.resumeAt, reachable);
 	const targetStep =
-		targetIndex < workflow.steps.length
+		targetIndex !== undefined && targetIndex < workflow.steps.length
 			? workflow.steps[targetIndex]
 			: undefined;
+	const targetPos =
+		targetIndex !== undefined
+			? stepDisplayPosition(targetIndex, reachable)
+			: undefined;
 	const targetName = targetStep?.name;
-	const nextStepLabel = targetStep
-		? `Step ${targetIndex + 1} of ${workflow.steps.length}: ${targetName}`
-		: "Workflow complete on resume";
+	const nextStepLabel =
+		targetStep && targetPos
+			? `Step ${targetPos.index + 1} of ${targetPos.total}: ${targetName}`
+			: "Workflow complete on resume";
 
 	return {
 		kind: isInterrupted ? "interrupted" : "gate",
@@ -101,13 +117,18 @@ export function resolveWorkflowCommand(
 
 /**
  * Purpose: Names the recorded step position for the aborted card copy.
- * Contract: Inputs: the aborted state and the workflow's step count. Outputs: "at step N of M".
+ * Contract: Inputs: the aborted state, raw workflow step count, and reachable step indices. Outputs: "at step N of M".
  */
 function stepPosition(
 	state: Extract<RunState, { status: "aborted" }>,
 	stepCount: number,
+	reachable: readonly number[],
 ): string {
-	return `at step ${state.step + 1} of ${stepCount}`;
+	const pos = stepDisplayPosition(state.step, reachable) ?? {
+		index: state.step,
+		total: stepCount,
+	};
+	return `at step ${pos.index + 1} of ${pos.total}`;
 }
 
 /**
@@ -252,7 +273,12 @@ export function WorkflowCommandCard({
 
 				{state.status === "aborted" && (
 					<div className="dsh-wf-body" data-error="true">
-						Workflow discarded {stepPosition(state, run.workflow.steps.length)}
+						Workflow discarded{" "}
+						{stepPosition(
+							state,
+							run.workflow.steps.length,
+							reachableStepIndices(run.workflow, invocation.resolvedArgs),
+						)}
 					</div>
 				)}
 			</div>

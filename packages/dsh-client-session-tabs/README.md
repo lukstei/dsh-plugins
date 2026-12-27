@@ -2,7 +2,7 @@
 
 ## Summary
 
-Shows one session in a left-aligned, capped-width workspace with a toolbar row above it, and can stack a file, a plugin view or a related session over it as windows — or, when at least 700px of free space remains right of the frame border, show the same window stack in a column beside the frame while the host session stays visible. A side panel draws the sections other plugins register, so a card such as the Sidecar status stays beside the transcript on a wide window. The Kanban sidebar is the list of sessions; a session you open by hand keeps a row with a close button. The Kanban, Git review and session handoff plugins use it through the `sessionTabs` service.
+Shows one session in a left-aligned, capped-width workspace with a toolbar row above it, and can stack a file, a plugin view or a related session over it as windows — or, when at least 700px of free space remains right of the frame border, show the same window stack in a column beside the frame while the host session stays visible. A side panel draws the sections other plugins register beside the transcript on a wide window. The Kanban sidebar is the list of sessions; a session you open by hand keeps a row with a close button. The Kanban, Git review and session handoff plugins use it through the `sessionTabs` service.
 
 ## Table of Contents
 
@@ -69,7 +69,7 @@ Code import (no mount): [`@lukstei/dsh-util`](../dsh-util/README.md) (`QuoteSour
 
 Provides the client service `sessionTabs`.
 
-Used by: [`dsh-client-kanban`](../dsh-client-kanban/README.md) (optional), [`dsh-client-review-git`](../dsh-client-review-git/README.md) (optional), [`dsh-session-handoff`](../dsh-session-handoff/README.md) (required, client side).
+Used by: [`dsh-client-kanban`](../dsh-client-kanban/README.md) (optional), [`dsh-client-review-git`](../dsh-client-review-git/README.md) (optional), [`dsh-session-handoff`](../dsh-session-handoff/README.md) (required, client side), [`dsh-session-ref`](../dsh-session-ref/README.md) (optional, opens handoff parents in subwindows).
 
 ### Behavior
 
@@ -190,7 +190,6 @@ Tests: [tests/](tests/) (store, view, panel, windows, hydration, styles).
 - Upstream: [DSH module graph](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/module-graph.md).
 - [`@lukstei/dsh-client-kanban`](../dsh-client-kanban/README.md): the session list, the status dot or close button, and the choice of what follows a closed session.
 - [`@lukstei/dsh-client-review-git`](../dsh-client-review-git/README.md): opens a review window from a commit card in chat.
-- [`@lukstei/dsh-sidecar`](../dsh-sidecar/README.md): renders its **Timeline** card in `sessionTabs.panel.section` and uses `sessionTabs.panel.section.actions` for its options menu.
 - [`@lukstei/dsh-session-handoff`](../dsh-session-handoff/README.md): adds the session handoff ring button and opens the new session in place via `sessionTabs.replace`.
 
 <a id="model-experience"></a>

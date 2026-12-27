@@ -34,6 +34,7 @@ import {
 	startQueuedNewRun,
 	workflowContextStarted,
 } from "./adapter/entry.ts";
+import { runStateOfLog } from "./adapter/ports.ts";
 import { parseModelShortcuts, type WorkflowConfig } from "./config.ts";
 import { DshWorkflowEffectContext } from "./effects.ts";
 import type { QueueRecord } from "./runner/records.ts";
@@ -42,6 +43,10 @@ import {
 	WORKFLOW_SKILL_DESCRIPTION,
 	WORKFLOW_SKILL_NAME,
 } from "./skill.ts";
+import {
+	activeSubagentContract,
+	saveSubagentOutput,
+} from "./subagent-output.ts";
 
 export type { Agent } from "@deepseek-ai/dsh-agent";
 export type {
@@ -227,6 +232,36 @@ export async function apply(
 				if (!agent) {
 					return { success: false, message: "No active agent session" };
 				}
+				const localOffered = saveOutputOffered(
+					readSessionLog(agent.session),
+					agent.session.id,
+				);
+				if (!localOffered) {
+					const parentId = agent.session.header.parentSession;
+					if (parentId !== undefined) {
+						const parent = ctx.agents.get(parentId);
+						if (parent !== undefined) {
+							const parentEvents = readSessionLog(parent.session);
+							const parentRunState = runStateOfLog(parentEvents, parent.id);
+							if (
+								activeSubagentContract(
+									parentEvents,
+									agent.id,
+									parentRunState,
+								) !== undefined
+							) {
+								return saveSubagentOutput({
+									parentSession: parent.session,
+									parentEvents,
+									parentRunState,
+									childId: agent.id,
+									name: args.name,
+									value: args.value,
+								});
+							}
+						}
+					}
+				}
 				return saveNewOutput(
 					new DshWorkflowEffectContext({
 						ctx,
@@ -321,7 +356,24 @@ export async function apply(
 	const offerTools = (agent: Agent): void => {
 		const events = readSessionLog(agent.session);
 		const names: string[] = [];
-		if (saveOutputOffered(events, agent.session.id)) names.push("save_output");
+		const parentId = agent.session.header.parentSession;
+		const parent =
+			parentId === undefined ? undefined : ctx.agents.get(parentId);
+		const subagentActive =
+			parent !== undefined &&
+			(() => {
+				const parentEvents = readSessionLog(parent.session);
+				return (
+					activeSubagentContract(
+						parentEvents,
+						agent.id,
+						runStateOfLog(parentEvents, parent.id),
+					) !== undefined
+				);
+			})();
+		if (subagentActive || saveOutputOffered(events, agent.session.id)) {
+			names.push("save_output");
+		}
 		if (workflowContextStarted(events)) names.push("wf_validate");
 		offeredTools.set(agent, names);
 	};

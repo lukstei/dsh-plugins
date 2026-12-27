@@ -264,6 +264,12 @@ test("a rendered markdown file splits like agent text", () => {
 	expect(targetTexts()).toEqual(["One.", "Two."]);
 });
 
+test("a pathless markdown quote source splits like agent text", () => {
+	fixture(`<div data-quote="markdown"><p>One. Two.</p></div>`);
+	document.elementFromPoint = () => document.querySelector("p");
+	expect(targetTexts()).toEqual(["One.", "Two."]);
+});
+
 test("a file mention inside the workspace is quoted relative", () => {
 	fixture(
 		`<div ${STEP}><p>See <button type="button" title="/w/src/a.ts">a.ts</button>.</p></div>`,
