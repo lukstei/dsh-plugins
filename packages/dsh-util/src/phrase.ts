@@ -19,13 +19,10 @@ export const fold = (word: string): string =>
  * - Outputs: Non-overlapping `[start, end)` offsets into `text`, in order; punctuation between words is ignored.
  * - Throws / Errors: Never throws.
  */
-export function findPhrase(
-	text: string,
-	query: string,
-): (readonly [number, number])[] {
+export function findPhrase(text: string, query: string): [number, number][] {
 	const words = [...query.matchAll(TOKEN)].map(([word]) => fold(word));
 	const tokens = [...text.matchAll(TOKEN)];
-	const found: (readonly [number, number])[] = [];
+	const found: [number, number][] = [];
 	if (words.length === 0) return found;
 	let index = 0;
 	while (index + words.length <= tokens.length) {

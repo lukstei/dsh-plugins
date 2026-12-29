@@ -9,8 +9,8 @@
 
 /** The unit that fits one age, with its floored count. */
 interface AgeBucket {
-	readonly unit: "now" | "minutes" | "hours" | "days";
-	readonly count: number;
+	unit: "now" | "minutes" | "hours" | "days";
+	count: number;
 }
 
 /** The coarsest floored unit of `timestamp - now`; a future timestamp reads as "now". */

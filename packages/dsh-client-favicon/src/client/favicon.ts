@@ -1,10 +1,10 @@
 export interface FaviconBadgeOptions {
 	/** Active / running processes (rendered in #00C853) */
-	readonly running?: number;
+	running?: number;
 	/** Items awaiting review / action (rendered in #FF9800) */
-	readonly review?: number;
+	review?: number;
 	/** Critical alerts (activates central red pip #EF4444) */
-	readonly alert?: number;
+	alert?: number;
 }
 
 const COLOR_INACTIVE = "rgba(128, 128, 128, 0.25)";

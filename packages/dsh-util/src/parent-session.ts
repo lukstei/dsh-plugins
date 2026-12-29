@@ -14,10 +14,10 @@ const LEGACY_INSTRUCTION_LINE =
 
 /** Producer-owned source of the follow-up that starts a handed-off session. */
 export interface HandoffMessageSource {
-	readonly kind: "handoff";
-	readonly form: "notice";
-	readonly summary: string;
-	readonly parentSessionId: string;
+	kind: "handoff";
+	form: "notice";
+	summary: string;
+	parentSessionId: string;
 }
 
 declare module "@deepseek-ai/dsh-llm/types" {
@@ -29,8 +29,8 @@ declare module "@deepseek-ai/dsh-llm/types" {
 /** The folded parent state of a session log. */
 export interface ParentState {
 	/** The first user message has been seen, so the parent is final. */
-	readonly settled: boolean;
-	readonly parent: string | null;
+	settled: boolean;
+	parent: string | null;
 }
 
 /** The initial state before any user message was folded. */
@@ -73,7 +73,7 @@ export function isLegacyHandoffInstruction(text: string): boolean {
  * @returns the parent id, or `undefined` for a root or non-handoff session.
  */
 export function parentSessionId(snapshot: {
-	readonly events: readonly SessionEvent[];
+	events: readonly SessionEvent[];
 }): string | undefined {
 	const { parent } = snapshot.events.reduce(foldParent, NO_PARENT);
 	return parent === null ? undefined : parent;

@@ -7,10 +7,10 @@ import type { KanbanSearchRole } from "../search.ts";
 export type KanbanSearchMode = "messages" | KanbanSearchRole;
 
 export interface KanbanSearchView {
-	readonly query: string;
-	readonly focusedId?: SessionId;
-	readonly workspaceId?: WorkspaceId | "ungrouped";
-	readonly mode?: KanbanSearchMode;
+	query: string;
+	focusedId?: SessionId;
+	workspaceId?: WorkspaceId | "ungrouped";
+	mode?: KanbanSearchMode;
 }
 
 const EMPTY_SEARCH_VIEW: KanbanSearchView = { query: "" };

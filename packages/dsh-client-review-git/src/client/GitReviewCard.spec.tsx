@@ -59,7 +59,7 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 });
 
-function turnOf(reviews: readonly GitReviewEntry[] | undefined) {
+function turnOf(reviews: GitReviewEntry[] | undefined) {
 	return {
 		data: {
 			get: (key: string) =>
@@ -72,7 +72,7 @@ function render(
 	openReview:
 		| ((sessionId: SessionId, scope: PresentedReviewScope) => void)
 		| undefined,
-	reviews: readonly GitReviewEntry[] | undefined,
+	reviews: GitReviewEntry[] | undefined,
 ): void {
 	root.render(
 		<Component

@@ -62,15 +62,15 @@ function IconPause({ size = 14 }: { size?: number }) {
 
 export interface InFlightSidebarInjected
 	extends Omit<KanbanPaneInjected, "openSessionLink" | "boardStore"> {
-	readonly sessionStatus: ObservableSnapshot<SessionStatusSnapshot>;
-	readonly navigation: Pick<
+	sessionStatus: ObservableSnapshot<SessionStatusSnapshot>;
+	navigation: Pick<
 		ReturnType<typeof createNavigation>,
 		"subscribe" | "getSnapshot" | "select" | "close"
 	> & {
-		readonly opened: ObservableSnapshot<ReadonlyMap<SessionId, number>>;
+		opened: ObservableSnapshot<Map<SessionId, number>>;
 	};
 	/** The session workspace is the visible panel, not the board, settings or the native view. */
-	readonly isWorkspaceOnScreen: () => boolean;
+	isWorkspaceOnScreen: () => boolean;
 }
 
 export type InFlightSidebarProps = SidebarSectionOwnerProps &

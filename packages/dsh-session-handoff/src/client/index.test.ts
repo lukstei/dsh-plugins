@@ -40,62 +40,62 @@ const CREATED = 1700000000000;
 type Listener = () => void;
 
 interface Change {
-	readonly kind: "replace" | "append";
-	readonly entries: readonly unknown[];
+	kind: "replace" | "append";
+	entries: unknown[];
 }
 
 interface Harness {
-	readonly ctx: Context;
+	ctx: Context;
 	/** Sessions replaced as panes, in call order. */
-	readonly replaced: { oldId: SessionId; newId: SessionId }[];
+	replaced: { oldId: SessionId; newId: SessionId }[];
 	/** Sessions opened as windows, in call order. */
-	readonly opened: { hostId: SessionId; target: SessionId }[];
+	opened: { hostId: SessionId; target: SessionId }[];
 	/** Raw command lines sent per session. */
-	readonly commands: { id: string; line: string }[];
+	commands: { id: string; line: string }[];
 	/** Calls to `sourceInput.setDraft` in call order. */
-	readonly setDraftCalls: { id: string; text: string }[];
+	setDraftCalls: { id: string; text: string }[];
 	/** Calls to `conversation.input.requestDraftInitialization` in call order. */
-	readonly draftInitializations: {
+	draftInitializations: {
 		id: string;
 		options: DraftInitializationOptions;
 	}[];
 	/** Composer notices surfaced via `notify`. */
-	readonly notices: { id: string; level: "info" | "error"; text: string }[];
-	readonly setInputState: (
+	notices: { id: string; level: "info" | "error"; text: string }[];
+	setInputState: (
 		id: string,
 		patch: Partial<Pick<InputState, "draft" | "phase" | "attachmentIds">>,
 	) => void;
 	/** Hold or drop client scopes for `ids`, exactly as the object layer does. */
-	readonly retain: (ids: readonly string[]) => void;
-	readonly release: (id: string) => void;
+	retain: (ids: string[]) => void;
+	release: (id: string) => void;
 	/** Publish the session list with these handoff parents, keyed by child id. */
-	readonly setParents: (parents: Record<string, string>) => void;
+	setParents: (parents: Record<string, string>) => void;
 	/** Composer block reason per session. */
-	readonly blocks: Map<string, string>;
+	blocks: Map<string, string>;
 	/** Change which session the workspace shows. */
-	readonly show: (id: string) => void;
+	show: (id: string) => void;
 	/** Sessions currently held through `sessions.retain`. */
-	readonly held: () => readonly string[];
-	readonly emit: (id: string, event: SessionEvent) => void;
-	readonly reload: (id: string, events: readonly SessionEvent[]) => void;
+	held: () => string[];
+	emit: (id: string, event: SessionEvent) => void;
+	reload: (id: string, events: SessionEvent[]) => void;
 	/** Decorations hung on host commands through `commandUi.decorate`. */
-	readonly ringInjects: (() => Record<string, unknown>)[];
+	ringInjects: (() => Record<string, unknown>)[];
 	/** Slot names requested through `slots.inject`. */
-	readonly injectedSlots: string[];
+	injectedSlots: string[];
 	/** Registrations made through `slots.register`. */
-	readonly registrations: {
-		readonly def: {
-			readonly name: string;
-			readonly id?: string;
-			readonly key?: string;
-			readonly order?: number;
-			readonly inject?: () => Record<string, unknown>;
+	registrations: {
+		def: {
+			name: string;
+			id?: string;
+			key?: string;
+			order?: number;
+			inject?: () => Record<string, unknown>;
 		};
-		readonly component: unknown;
+		component: unknown;
 	}[];
 	/** Conversation node Definitions registered through `uiConversation.events.register`. */
-	readonly definitions: unknown[];
-	readonly decorations: {
+	definitions: unknown[];
+	decorations: {
 		name: string;
 		ui: {
 			options: (session: { sessionId: string }) => Promise<unknown>;
@@ -201,7 +201,7 @@ function setup(
 	const sync = (): void => {
 		for (const listener of listListeners) listener();
 	};
-	const retain = (next: readonly string[]): void => {
+	const retain = (next: string[]): void => {
 		const merged = new Set(ids);
 		for (const id of next) merged.add(id);
 		ids = [...merged];
@@ -277,7 +277,7 @@ function setup(
 					notices.push({ id, level, text });
 				},
 			} satisfies Pick<SessionInput, "setDraft" | "notify"> & {
-				readonly state: Pick<SessionInput["state"], "getSnapshot">;
+				state: Pick<SessionInput["state"], "getSnapshot">;
 			};
 			// type-safe: test stub implements only the SessionInput surface read by this plugin
 			return sessionInput as unknown as SessionInput;
@@ -363,7 +363,7 @@ function setup(
 		for (const listener of set) listener();
 	};
 	/** A reconnect: the whole event window is delivered again. */
-	const reload = (id: string, events: readonly SessionEvent[]): void => {
+	const reload = (id: string, events: SessionEvent[]): void => {
 		const set = listeners.get(id);
 		changes.set(id, {
 			kind: "replace",

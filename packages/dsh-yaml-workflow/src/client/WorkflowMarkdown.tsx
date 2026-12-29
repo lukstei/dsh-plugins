@@ -2,8 +2,8 @@ import type { PropsRenderFactories } from "@deepseek-ai/dsh-client-ui-slots";
 import type React from "react";
 
 export interface WorkflowMarkdownProps extends PropsRenderFactories {
-	readonly text: string;
-	readonly className?: string;
+	text: string;
+	className?: string;
 }
 
 /**

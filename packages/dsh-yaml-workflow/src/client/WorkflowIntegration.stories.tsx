@@ -36,8 +36,8 @@ const record = (value: RunRecord): DshEvent => ({
 const replayEvents = (
 	runId: string,
 	targetPath: string,
-	...rest: readonly RunRecord[]
-): readonly DshEvent[] => [
+	...rest: RunRecord[]
+): DshEvent[] => [
 	record({
 		kind: "def",
 		def: {

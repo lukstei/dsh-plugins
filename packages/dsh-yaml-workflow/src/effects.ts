@@ -46,36 +46,30 @@ export type SubagentFailureReason = "error" | "max-tokens" | "refusal";
  * Subagent failure codes that mean the child cannot be continued, so a retry must start over.
  * Any other error from a continuation attempt is a real failure and must reach the caller.
  */
-export const RESUME_UNAVAILABLE_CODES: ReadonlySet<SubagentErrorCode> = new Set(
-	[
-		"NOT_CONTINUABLE",
-		"NOT_RESUMABLE",
-		"CONTINUATION_UNAVAILABLE",
-		"PERSISTENCE_UNAVAILABLE",
-	],
-);
+export const RESUME_UNAVAILABLE_CODES: Set<SubagentErrorCode> = new Set([
+	"NOT_CONTINUABLE",
+	"NOT_RESUMABLE",
+	"CONTINUATION_UNAVAILABLE",
+	"PERSISTENCE_UNAVAILABLE",
+]);
 
-const CAPABILITY_LABELS: Readonly<Record<SubagentCapability, string>> = {
+const CAPABILITY_LABELS: Record<SubagentCapability, string> = {
 	"agents-md": "AGENTS.md",
 	skills: "skills",
 };
 
 /** Names the capabilities a child keeps, for the warnings that explain a skipped drop. */
-function capabilityList(names: readonly SubagentCapability[]): string {
+function capabilityList(names: SubagentCapability[]): string {
 	return names.map((name) => CAPABILITY_LABELS[name]).join(" and ");
 }
 
 /** How a step's capability request resolved: derive a preset, or leave the child's defaults. */
 type CapabilityDrop =
-	| { readonly kind: "derive"; readonly dropped: readonly SubagentCapability[] }
+	| { kind: "derive"; dropped: SubagentCapability[] }
 	| {
-			readonly kind: "keep";
-			readonly reason:
-				| "none-requested"
-				| "fork"
-				| "no-preset-provider"
-				| "no-registry";
-			readonly dropped: readonly SubagentCapability[];
+			kind: "keep";
+			reason: "none-requested" | "fork" | "no-preset-provider" | "no-registry";
+			dropped: SubagentCapability[];
 	  };
 
 /**
@@ -88,12 +82,12 @@ type CapabilityDrop =
  *   persist the failure and continue the same child on retry.
  */
 export class SubagentStepError extends Error {
-	readonly stopReason: SubagentFailureReason;
-	readonly diagnostic: string | undefined;
-	readonly childId: string;
-	readonly presetId: string | undefined;
-	readonly presetBase: string | undefined;
-	readonly presetDropped: readonly SubagentCapability[] | undefined;
+	stopReason: SubagentFailureReason;
+	diagnostic: string | undefined;
+	childId: string;
+	presetId: string | undefined;
+	presetBase: string | undefined;
+	presetDropped: SubagentCapability[] | undefined;
 
 	constructor({
 		stopReason,
@@ -103,12 +97,12 @@ export class SubagentStepError extends Error {
 		presetBase,
 		presetDropped,
 	}: {
-		readonly stopReason: SubagentFailureReason;
-		readonly diagnostic: string | undefined;
-		readonly childId: string;
-		readonly presetId?: string | undefined;
-		readonly presetBase?: string | undefined;
-		readonly presetDropped?: readonly SubagentCapability[] | undefined;
+		stopReason: SubagentFailureReason;
+		diagnostic: string | undefined;
+		childId: string;
+		presetId?: string | undefined;
+		presetBase?: string | undefined;
+		presetDropped?: SubagentCapability[] | undefined;
 	}) {
 		super(
 			diagnostic === undefined || diagnostic.length === 0
@@ -134,8 +128,8 @@ type TurnEndReason = SessionEventMap["turn/end"]["reason"];
  * - Outputs: The typed reason, or undefined for other events and reasonless legacy records.
  */
 function readTurnEndReason(event: {
-	readonly type: string;
-	readonly data?: unknown;
+	type: string;
+	data?: unknown;
 }): TurnEndReason | undefined {
 	if (event.type !== "turn/end" || event.data === undefined) return undefined;
 	// type-safe: the agent loop appends turn/end with this payload shape.
@@ -144,9 +138,9 @@ function readTurnEndReason(event: {
 }
 
 type PromptTurnOutcome =
-	| { readonly kind: "completed" }
-	| { readonly kind: "stopped" }
-	| { readonly kind: "failed"; readonly message: string };
+	| { kind: "completed" }
+	| { kind: "stopped" }
+	| { kind: "failed"; message: string };
 
 /**
  * Purpose: Classifies how the last turn in an event interval ended for a workflow prompt.
@@ -157,7 +151,7 @@ type PromptTurnOutcome =
  *   only the last turn/end in the interval describes the turn the workflow waited for.
  */
 function lastTurnOutcome(
-	events: readonly { readonly type: string; readonly data?: unknown }[],
+	events: { type: string; data?: unknown }[],
 ): PromptTurnOutcome {
 	for (let i = events.length - 1; i >= 0; i--) {
 		const reason = readTurnEndReason(events[i]);
@@ -233,8 +227,8 @@ function raceAbort<T>(
  * - Stateless workflow runner delegates all side effects through this contract.
  */
 export abstract class WorkflowEffectContext {
-	abstract readonly sessionId: SessionId;
-	abstract readonly modelShortcuts: ModelShortcutMap;
+	abstract sessionId: SessionId;
+	abstract modelShortcuts: ModelShortcutMap;
 
 	/**
 	 * Resolves a workflow target path or well-known name to an existing workflow file path.
@@ -257,9 +251,7 @@ export abstract class WorkflowEffectContext {
 	 */
 	abstract listWorkflowFiles(
 		scope: "local" | "common",
-	): Promise<
-		ReadonlyArray<{ readonly target: string; readonly content: string }>
-	>;
+	): Promise<{ target: string; content: string }[]>;
 
 	/**
 	 * Dispatches an interactive prompt to the agent and awaits completion.
@@ -267,7 +259,7 @@ export abstract class WorkflowEffectContext {
 	 */
 	abstract dispatchPrompt(
 		effect: Extract<WorkflowEffect, { type: "prompt" }>,
-	): Promise<{ readonly stopped: boolean }>;
+	): Promise<{ stopped: boolean }>;
 
 	/** Dispatches a subagent activation and awaits completion, returning the output text and optional structured data */
 	abstract dispatchSubagent(
@@ -279,11 +271,8 @@ export abstract class WorkflowEffectContext {
 	abstract validateSubagentRoute(
 		config: SubagentConfig,
 		signal?: AbortSignal,
-		options?: { readonly hasStringOutputs?: boolean },
-	): Promise<
-		| { readonly valid: true }
-		| { readonly valid: false; readonly message: string }
-	>;
+		options?: { hasStringOutputs?: boolean },
+	): Promise<{ valid: true } | { valid: false; message: string }>;
 
 	/**
 	 * Reports whether the step's provider can continue an existing child session.
@@ -350,9 +339,9 @@ export abstract class WorkflowEffectContext {
 	abstract appendRecord(write: WorkflowRecordWrite): void;
 
 	/** Retrieves the full chronological snapshot of session events */
-	abstract snapshotEvents(): readonly {
-		readonly type: string;
-		readonly data?: unknown;
+	abstract snapshotEvents(): {
+		type: string;
+		data?: unknown;
 	}[];
 
 	/** Updates the agent status */
@@ -394,19 +383,19 @@ export abstract class WorkflowEffectContext {
 
 /** One workflow record as the emit path builds it; the runtime owns the write. */
 export interface WorkflowRecordWrite {
-	readonly commandId: CommandId;
-	readonly name: string;
-	readonly args: string;
-	readonly done: { readonly kind: "success" | "error"; readonly text?: string };
+	commandId: CommandId;
+	name: string;
+	args: string;
+	done: { kind: "success" | "error"; text?: string };
 }
 
 export interface DshWorkflowEffectContextOptions {
-	readonly ctx: Context;
-	readonly agent: Agent;
-	readonly log?: Logger;
-	readonly modelShortcuts: ModelShortcutMap;
+	ctx: Context;
+	agent: Agent;
+	log?: Logger;
+	modelShortcuts: ModelShortcutMap;
 	/** Capabilities every subagent keeps unless the step sets its own `with`. */
-	readonly subagentWith: readonly SubagentCapability[];
+	subagentWith: SubagentCapability[];
 }
 
 /**
@@ -433,12 +422,12 @@ function scratchSessionDirectory(cwd: string, sessionId: string): string {
  * - Side-effects: Dispatches to Cordis services, reads files via fs/promises, appends to Session.
  */
 export class DshWorkflowEffectContext extends WorkflowEffectContext {
-	readonly sessionId: SessionId;
-	readonly modelShortcuts: ModelShortcutMap;
-	private readonly subagentWith: readonly SubagentCapability[];
-	private readonly ctx: Context;
-	private readonly agent: Agent;
-	private readonly log?: Logger;
+	sessionId: SessionId;
+	modelShortcuts: ModelShortcutMap;
+	private subagentWith: SubagentCapability[];
+	private ctx: Context;
+	private agent: Agent;
+	private log?: Logger;
 	private activeAbortController?: AbortController;
 	private derivedPresets?: DerivedPresets;
 
@@ -589,9 +578,7 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 
 	async listWorkflowFiles(
 		scope: "local" | "common",
-	): Promise<
-		ReadonlyArray<{ readonly target: string; readonly content: string }>
-	> {
+	): Promise<{ target: string; content: string }[]> {
 		const cwd = this.ctx.workingDirectory.get(this.agent.session);
 		const dirPath =
 			scope === "local"
@@ -604,7 +591,7 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 
 	async dispatchPrompt(
 		effect: Extract<WorkflowEffect, { type: "prompt" }>,
-	): Promise<{ readonly stopped: boolean }> {
+	): Promise<{ stopped: boolean }> {
 		const before = this.snapshotEvents().length;
 		this.agent.followup(
 			createUserMessage({
@@ -637,7 +624,7 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 		let agentPreset = effect.config.preset;
 		let derivedPresetId: string | undefined;
 		let derivedPresetBase: string | undefined;
-		let derivedPresetDropped: readonly SubagentCapability[] | undefined;
+		let derivedPresetDropped: SubagentCapability[] | undefined;
 		if (drop.kind === "derive") {
 			const base = effect.config.preset ?? this.composedPresetId();
 			const presets = this.presetsForRun();
@@ -809,11 +796,8 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 	async validateSubagentRoute(
 		config: SubagentConfig,
 		signal?: AbortSignal,
-		options?: { readonly hasStringOutputs?: boolean },
-	): Promise<
-		| { readonly valid: true }
-		| { readonly valid: false; readonly message: string }
-	> {
+		options?: { hasStringOutputs?: boolean },
+	): Promise<{ valid: true } | { valid: false; message: string }> {
 		const provider = config.provider ?? "spawn";
 		const subagentProvider = this.ctx.subagents.getProvider(provider);
 		if (!subagentProvider) {
@@ -1061,9 +1045,9 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 		appendPluginRecord(this.agent.session, write);
 	}
 
-	snapshotEvents(): readonly {
-		readonly type: string;
-		readonly data?: unknown;
+	snapshotEvents(): {
+		type: string;
+		data?: unknown;
 	}[] {
 		return readSessionLog(this.agent.session);
 	}
@@ -1091,12 +1075,12 @@ export class DshWorkflowEffectContext extends WorkflowEffectContext {
 async function scanWorkflowDirectory(
 	baseDir: string,
 	currentDir: string,
-): Promise<Array<{ readonly target: string; readonly content: string }>> {
+): Promise<Array<{ target: string; content: string }>> {
 	try {
 		const entries = await readdir(currentDir, { withFileTypes: true });
 		const results: Array<{
-			readonly target: string;
-			readonly content: string;
+			target: string;
+			content: string;
 		}> = [];
 		for (const entry of entries) {
 			const fullPath = path.join(currentDir, entry.name);

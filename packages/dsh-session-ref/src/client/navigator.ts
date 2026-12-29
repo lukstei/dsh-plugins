@@ -46,35 +46,31 @@ const MAX_ATTEMPTS = 15;
 const RELOAD_AT = 6;
 
 export interface SessionRefNavigatorDeps {
-	readonly sessions: ISessions;
-	readonly uiConversation: UiConversation;
-	readonly tabs: () => ISessionTabs | undefined;
-	readonly resolve: (
+	sessions: ISessions;
+	uiConversation: UiConversation;
+	tabs: () => ISessionTabs | undefined;
+	resolve: (
 		request: ResolveRequest,
 		signal: AbortSignal,
 	) => Promise<RemoteResult<ResolveResult>>;
 }
 
 interface OriginLocation {
-	readonly sessionId: SessionId;
-	readonly anchor: HTMLAnchorElement;
-	readonly nodeKey: string | undefined;
-	readonly seq: number | undefined;
-	readonly scrollTop: number | undefined;
+	sessionId: SessionId;
+	anchor: HTMLAnchorElement;
+	nodeKey: string | undefined;
+	seq: number | undefined;
+	scrollTop: number | undefined;
 }
 
 type JumpOutcome =
-	| "shown"
-	| "not-found"
-	| "failed"
-	| "no-window"
-	| "superseded";
+	"shown" | "not-found" | "failed" | "no-window" | "superseded";
 
 export class SessionRefNavigator {
-	private readonly bar: MatchBar;
+	private bar: MatchBar;
 	private generation = 0;
 	private controller: AbortController | undefined;
-	private hits: readonly ResolveHit[] = [];
+	private hits: ResolveHit[] = [];
 	private index = -1;
 	private hasMore = false;
 	private truncatedLineage = false;
@@ -82,7 +78,7 @@ export class SessionRefNavigator {
 	private origin: OriginLocation | undefined;
 	private openedOverlay = false;
 
-	constructor(private readonly deps: SessionRefNavigatorDeps) {
+	constructor(private deps: SessionRefNavigatorDeps) {
 		this.bar = new MatchBar({
 			older: () => this.step(1),
 			newer: () => this.step(-1),
@@ -489,7 +485,7 @@ export class SessionRefNavigator {
 		return "not-found";
 	}
 
-	private highlightRanges(rows: readonly HTMLElement[]): readonly Range[] {
+	private highlightRanges(rows: HTMLElement[]): Range[] {
 		const query = this.query;
 		if (query === undefined) return [];
 		for (const words of quoteWords(query)) {

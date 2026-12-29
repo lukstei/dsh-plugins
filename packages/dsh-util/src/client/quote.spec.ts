@@ -292,7 +292,7 @@ describe("quoteToComposer", () => {
 	});
 });
 
-function source(kind: string, rows: readonly string[]): HTMLElement[] {
+function source(kind: string, rows: string[]): HTMLElement[] {
 	document.body.innerHTML = `<div data-quote="${kind}" data-quote-path="a.ts"></div>`;
 	return rows.map((text) => {
 		const row = document.createElement("span");

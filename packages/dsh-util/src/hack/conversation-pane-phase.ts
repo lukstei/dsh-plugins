@@ -12,20 +12,20 @@
 /** The facts the phase derives from; read from the session and conversation stores. */
 export interface ConversationPaneFacts {
 	/** Number of active transcript targets. */
-	readonly activeTargets: number;
-	readonly blank: boolean;
-	readonly awaitingFirstTurn: boolean;
-	readonly running: boolean;
-	readonly promptAttempted: boolean;
-	readonly openState: string;
+	activeTargets: number;
+	blank: boolean;
+	awaitingFirstTurn: boolean;
+	running: boolean;
+	promptAttempted: boolean;
+	openState: string;
 	/** The `blank` flag of the session's list summary, when listed. */
-	readonly summaryBlank: boolean | undefined;
+	summaryBlank: boolean | undefined;
 }
 
 /** The phase an embedded conversation pane renders in. */
 export interface ConversationPanePhase {
-	readonly phase: "settling" | "hero" | "active";
-	readonly hero: boolean;
+	phase: "settling" | "hero" | "active";
+	hero: boolean;
 }
 
 /** Derives the pane phase; mirrors the upstream conversation shell. */

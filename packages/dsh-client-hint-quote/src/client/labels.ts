@@ -33,8 +33,8 @@ function labelsOf(count: number): string[] {
  * label while that label is still in the pool, the rest take the unused pool labels.
  */
 export function labeledTargets(
-	targets: readonly HintTarget[],
-	previous: ReadonlyMap<string, string>,
+	targets: HintTarget[],
+	previous: Map<string, string>,
 	seed: number,
 ): Map<string, string> {
 	const keys = [...new Set(targets.map((t) => t.key))];

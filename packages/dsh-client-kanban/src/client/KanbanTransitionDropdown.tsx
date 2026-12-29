@@ -98,11 +98,11 @@ function IconReopen({ size = 14 }: { size?: number }) {
 }
 
 export interface KanbanTransitionActions {
-	readonly holdSession: (id: SessionId) => Promise<void>;
-	readonly unholdSession: (id: SessionId) => Promise<void>;
-	readonly markDone: (id: SessionId) => Promise<void>;
-	readonly reopen: (id: SessionId) => Promise<void>;
-	readonly startPreparedTask: (id: SessionId, prompt: string) => Promise<void>;
+	holdSession: (id: SessionId) => Promise<void>;
+	unholdSession: (id: SessionId) => Promise<void>;
+	markDone: (id: SessionId) => Promise<void>;
+	reopen: (id: SessionId) => Promise<void>;
+	startPreparedTask: (id: SessionId, prompt: string) => Promise<void>;
 }
 
 export type KanbanTransitionDropdownProps =

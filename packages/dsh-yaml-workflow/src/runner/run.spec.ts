@@ -29,11 +29,11 @@ const invocation: WorkflowInvocation = {
 };
 
 interface Harness {
-	readonly log: unknown[];
-	readonly records: DisplayRecord[];
-	readonly prompts: string[];
-	readonly ports: RunPorts;
-	readonly calls: SubagentRequest[];
+	log: unknown[];
+	records: DisplayRecord[];
+	prompts: string[];
+	ports: RunPorts;
+	calls: SubagentRequest[];
 	/** Replaceable behaviour of the subagent port. */
 	agent: (
 		request: SubagentRequest,
@@ -44,7 +44,7 @@ interface Harness {
 type Turn = (
 	harness: Harness,
 	promptText: string,
-) => Promise<{ readonly stopped: boolean }> | { readonly stopped: boolean };
+) => Promise<{ stopped: boolean }> | { stopped: boolean };
 
 function harness(stepCount: number, turn: Turn, written = new Set<string>()) {
 	const log: unknown[] = [

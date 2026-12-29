@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.0-rc.2.1 - 2026-12-29
+
+- **General**
+  - Breaking: the plugins now target DSH `0.4.0-rc.2`. Upgrade DSH and the plugins together.
+- **@lukstei/dsh-client-session-tabs**
+  - Markdown file links in a file window now fall back to the workspace root when the path relative to the open document does not exist, so links from scratch notes to workspace files open. The document-relative path is still tried first.
+
 ## v0.4.0-rc.1.2 - 2026-12-27
 
 - **General**

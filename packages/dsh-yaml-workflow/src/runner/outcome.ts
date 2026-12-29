@@ -11,17 +11,17 @@ export type StopSignal = "discard" | "pause" | "none";
 
 export interface StepOutcome {
 	/** The step ran to its end and its outputs are recorded. */
-	readonly finished: boolean;
+	finished: boolean;
 	/** The step declares a gate: after finishing, the run pauses for the user. */
-	readonly gated: boolean;
+	gated: boolean;
 	/** Why the attempt was cut short; `none` when nothing signalled. */
-	readonly signal: StopSignal;
+	signal: StopSignal;
 	/** The agent context was unloaded under the step (an interruption, not a failure). */
-	readonly inactiveContext: boolean;
+	inactiveContext: boolean;
 	/** A turn ended without finishing and without any signal (a user stop, D3). */
-	readonly silentStop: boolean;
+	silentStop: boolean;
 	/** Failure message of the step, if it threw. */
-	readonly error: string | undefined;
+	error: string | undefined;
 }
 
 /**
@@ -37,7 +37,7 @@ export interface StepOutcome {
 export function outcomeToEvents(
 	state: RunningState,
 	outcome: StepOutcome,
-): readonly RunEvent[] {
+): RunEvent[] {
 	const env = { runId: state.runId, owner: state.owner };
 	if (outcome.finished && outcome.error === undefined) {
 		if (outcome.gated) {

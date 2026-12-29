@@ -181,7 +181,7 @@ const commitScope: PresentedReviewScope = {
 
 type Api = TypertRemoteNamespace<"workspaceReview">;
 
-function last<T>(items: readonly T[]): T {
+function last<T>(items: T[]): T {
 	const item = items.at(-1);
 	assert(item);
 	return item;

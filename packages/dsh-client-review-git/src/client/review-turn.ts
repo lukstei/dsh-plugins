@@ -18,13 +18,13 @@ import type {} from "../review-tool.ts";
 
 /** One successfully presented commit review. */
 export interface GitReviewEntry {
-	readonly id: string;
-	readonly scope: PresentedReviewScope;
+	id: string;
+	scope: PresentedReviewScope;
 }
 
 /** Turn-scoped review cards published by the presentation tool. */
 export interface GitReviewTurnData {
-	readonly reviews: readonly GitReviewEntry[];
+	reviews: GitReviewEntry[];
 }
 
 declare module "@deepseek-ai/dsh-client-ui-conversation/client" {
@@ -35,9 +35,9 @@ declare module "@deepseek-ai/dsh-client-ui-conversation/client" {
 }
 
 interface State {
-	readonly turn: number;
-	readonly calls: ReadonlySet<string>;
-	readonly reviews: readonly GitReviewEntry[];
+	turn: number;
+	calls: Set<string>;
+	reviews: GitReviewEntry[];
 }
 
 function parseScope(value: unknown): PresentedReviewScope | null {

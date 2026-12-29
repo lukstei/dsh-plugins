@@ -59,33 +59,33 @@ export function handoffSource(parentSessionId: string): HandoffMessageSource {
 }
 
 export interface RenderedHandoff {
-	readonly markdown: string;
-	readonly turns: number;
+	markdown: string;
+	turns: number;
 }
 
 /** Frozen portions of the brief a handed-off session received when it was created. */
 export interface PreviousBrief {
-	readonly goal: string;
-	readonly earlier: string;
+	goal: string;
+	earlier: string;
 }
 
 export interface HandoffInput {
-	readonly current: SessionLogSnapshot;
-	readonly currentCwd: string;
-	readonly earlier: string;
-	readonly goal: string;
-	readonly sessionCount: number;
+	current: SessionLogSnapshot;
+	currentCwd: string;
+	earlier: string;
+	goal: string;
+	sessionCount: number;
 }
 
 type Tier = "last" | "recent" | "older" | "asks";
 
 interface TurnArc {
-	readonly turn: number;
-	readonly sessionId: string;
+	turn: number;
+	sessionId: string;
 	/** Running number across the whole chain; assigned after collection. */
 	index: number;
 	/** Seq of the turn's first and last event in its session log. */
-	readonly firstSeq: number;
+	firstSeq: number;
 	lastSeq: number;
 	/** Every user message of the turn, in order. */
 	asks: Quote[];
@@ -98,15 +98,15 @@ interface TurnArc {
 
 /** Message text and the seq of its event in the session log. */
 interface Quote {
-	readonly text: string;
-	readonly seq: number;
+	text: string;
+	seq: number;
 }
 
 /** One Git review card the session presented. */
 interface PresentedCommit {
-	readonly sessionId: string;
-	readonly seq: number;
-	readonly scope: PresentedReviewScope;
+	sessionId: string;
+	seq: number;
+	scope: PresentedReviewScope;
 }
 
 /**
@@ -163,10 +163,10 @@ export function lastAssistantMessageText(
 }
 
 interface SessionSummary {
-	readonly id: string;
-	readonly turns: readonly TurnArc[];
-	readonly goal: string;
-	readonly commits: readonly PresentedCommit[];
+	id: string;
+	turns: TurnArc[];
+	goal: string;
+	commits: PresentedCommit[];
 }
 
 /**
@@ -406,7 +406,7 @@ export function handoffInstruction(file: string): string {
 
 /** Consecutive runs of items that share a session, in order. */
 function sessionRuns<T>(
-	items: readonly T[],
+	items: T[],
 	sessionOf: (item: T) => string,
 ): { sessionId: string; items: T[] }[] {
 	const runs: { sessionId: string; items: T[] }[] = [];
@@ -421,12 +421,12 @@ function sessionRuns<T>(
 }
 
 /** Seqs count per session, so every seq sits under the heading naming its session. */
-function sessionHeading(sessionId: string, blocks: readonly string[]): string {
+function sessionHeading(sessionId: string, blocks: string[]): string {
 	return [`### Session \`${sessionId}\``, ...blocks].join("\n\n");
 }
 
 /** Today's detail tiers, computed within one session. */
-function detailTurnList(work: readonly TurnArc[]): string {
+function detailTurnList(work: TurnArc[]): string {
 	if (work.length === 0) return "none";
 	const firstReplied = work.length - (RECENT_TURNS + OLDER_TURNS);
 	const tier = (position: number): Tier =>
@@ -452,7 +452,7 @@ function detailTurnList(work: readonly TurnArc[]): string {
 }
 
 /** One frozen ancestor: every ask flattened, replies only for its newest turns. */
-function compactTurnList(work: readonly TurnArc[]): string {
+function compactTurnList(work: TurnArc[]): string {
 	if (work.length === 0) return "none";
 	const repliedFrom = work.length - COMPACT_REPLIES;
 	const isDropped = (turn: TurnArc): boolean =>
@@ -493,7 +493,7 @@ function ancestorScratchDirectory(
 }
 
 /** The newest COMMIT_MAX commits grouped by session, the rest counted. */
-function commitList(commits: readonly PresentedCommit[]): string {
+function commitList(commits: PresentedCommit[]): string {
 	if (commits.length === 0) return "none";
 	const kept = commits.slice(-COMMIT_MAX);
 	const dropped = commits.length - kept.length;

@@ -7,90 +7,90 @@ import type { SubagentErrorCode } from "@deepseek-ai/dsh-subagent";
 import type { SubagentConfig, WorkflowEffect } from "../types.ts";
 
 export interface PromptInterruptionBehavior {
-	readonly stepIndex?: number;
-	readonly abort?: boolean;
-	readonly pause?: boolean;
-	readonly error?: string;
+	stepIndex?: number;
+	abort?: boolean;
+	pause?: boolean;
+	error?: string;
 	/** Ends the turn without an abort signal, modeling a user stop (D3). */
-	readonly stopped?: boolean;
+	stopped?: boolean;
 }
 
 export interface SubagentBehavior {
-	readonly outputs?: Record<string, string>;
-	readonly defaultOutput?: string;
-	readonly structured?: Record<string, unknown> | null;
-	readonly structuredOutputs?: Record<string, Record<string, unknown>>;
-	readonly throwAtStepIndex?: number;
-	readonly errorMessage?: string;
-	readonly abortAtStepIndex?: number;
-	readonly pauseAtStepIndex?: number;
+	outputs?: Record<string, string>;
+	defaultOutput?: string;
+	structured?: Record<string, unknown> | null;
+	structuredOutputs?: Record<string, Record<string, unknown>>;
+	throwAtStepIndex?: number;
+	errorMessage?: string;
+	abortAtStepIndex?: number;
+	pauseAtStepIndex?: number;
 	/** Whether the simulated provider accepts a reserved child id for a continuation. */
-	readonly continuationSupport?: "supported" | "unsupported";
+	continuationSupport?: "supported" | "unsupported";
 	/**
 	 * Failure of a continuation attempt (a dispatch carrying `resumeChildId`):
 	 * `resumability` is a coded `SubagentError`, `other` a plain error.
 	 */
-	readonly continuationFailure?:
+	continuationFailure?:
 		| {
-				readonly kind: "resumability";
-				readonly code: SubagentErrorCode;
-				readonly message?: string;
+				kind: "resumability";
+				code: SubagentErrorCode;
+				message?: string;
 		  }
-		| { readonly kind: "other"; readonly message: string };
+		| { kind: "other"; message: string };
 	/** Provider-style failures keyed by dispatch ordinal, so a retry can succeed. */
-	readonly failures?: Record<
+	failures?: Record<
 		string,
 		{
-			readonly stopReason: "error" | "max-tokens" | "refusal";
-			readonly diagnostic?: string;
+			stopReason: "error" | "max-tokens" | "refusal";
+			diagnostic?: string;
 		}
 	>;
 }
 
 export interface AgentBehavior {
-	readonly initiallyBusy?: boolean;
-	readonly resolveBusyAfterMs?: number;
-	readonly abortWhileBusy?: boolean;
-	readonly preExistingTitle?: string;
-	readonly whenIdleError?: string;
+	initiallyBusy?: boolean;
+	resolveBusyAfterMs?: number;
+	abortWhileBusy?: boolean;
+	preExistingTitle?: string;
+	whenIdleError?: string;
 }
 
 export interface OutputSimulation {
-	readonly stepIndex?: number;
-	readonly attempt?: number;
-	readonly file?: {
-		readonly path: string;
-		readonly content: string;
-		readonly base?: "scratch" | "workspace";
+	stepIndex?: number;
+	attempt?: number;
+	file?: {
+		path: string;
+		content: string;
+		base?: "scratch" | "workspace";
 	};
-	readonly string?: {
-		readonly name: string;
-		readonly value: string;
+	string?: {
+		name: string;
+		value: string;
 	};
-	readonly list?: {
-		readonly name: string;
-		readonly value: string | readonly string[];
+	list?: {
+		name: string;
+		value: string | string[];
 	};
 }
 
 export interface WorkflowRunnerBehavior {
-	readonly promptInterruption?: PromptInterruptionBehavior;
-	readonly abortBeforeComplete?: boolean;
-	readonly subagent?: SubagentBehavior;
-	readonly agent?: AgentBehavior;
-	readonly initialEvents?: readonly {
-		readonly type: string;
-		readonly data?: unknown;
+	promptInterruption?: PromptInterruptionBehavior;
+	abortBeforeComplete?: boolean;
+	subagent?: SubagentBehavior;
+	agent?: AgentBehavior;
+	initialEvents?: {
+		type: string;
+		data?: unknown;
 	}[];
-	readonly missingSessionId?: boolean;
-	readonly outputs?: readonly OutputSimulation[];
-	readonly subagentRouteValidation?: (
+	missingSessionId?: boolean;
+	outputs?: OutputSimulation[];
+	subagentRouteValidation?: (
 		config: SubagentConfig,
 		signal?: AbortSignal,
 	) => string | undefined;
 }
 
 export interface DispatchedSubagentInvocation {
-	readonly effect: Extract<WorkflowEffect, { type: "subagent" }>;
-	readonly signal?: AbortSignal;
+	effect: Extract<WorkflowEffect, { type: "subagent" }>;
+	signal?: AbortSignal;
 }

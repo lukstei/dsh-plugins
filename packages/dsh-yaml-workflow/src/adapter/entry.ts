@@ -40,8 +40,8 @@ import {
 const drivers = new DriverRegistry();
 
 export interface NewRunRequest {
-	readonly doc: WorkflowDocument;
-	readonly invocation: WorkflowInvocation;
+	doc: WorkflowDocument;
+	invocation: WorkflowInvocation;
 }
 
 function message(err: unknown): string {
@@ -281,7 +281,7 @@ export function queueNewRun(
  * definition in the log, or undefined. A record superseded by a `cancelled`/`failed` update or by its run `def` is ignored.
  */
 export function pendingQueuedRun(
-	log: readonly { readonly type: string; readonly data?: unknown }[],
+	log: { type: string; data?: unknown }[],
 	owner: string,
 ): QueueRecord | undefined {
 	const latest = new Map<string, QueueRecord>();
@@ -395,7 +395,7 @@ export async function startQueuedNewRun(
  */
 export function repairOrphanQueuedRuns(
 	effects: WorkflowEffectContext,
-	liveRunIds: ReadonlySet<string>,
+	liveRunIds: Set<string>,
 ): boolean {
 	const log = effects.snapshotEvents();
 	const latest = new Map<string, QueueRecord>();
@@ -489,11 +489,11 @@ function prepareResume(
 	instructions: string,
 ):
 	| {
-			readonly kind: "ready";
-			readonly request: NewRunRequest;
-			readonly state: RunState;
+			kind: "ready";
+			request: NewRunRequest;
+			state: RunState;
 	  }
-	| { readonly kind: "error"; readonly text: string } {
+	| { kind: "error"; text: string } {
 	let state = currentRunState(effects);
 	if (state === undefined)
 		return { kind: "error", text: "No interrupted workflow found to resume" };
@@ -590,7 +590,7 @@ export function repairNewRun(effects: WorkflowEffectContext): boolean {
  * while the run is running.
  */
 export function saveOutputOffered(
-	log: readonly { readonly type: string; readonly data?: unknown }[],
+	log: { type: string; data?: unknown }[],
 	sessionId: string,
 ): boolean {
 	const state = runStateOfLog(log, sessionId);
@@ -604,12 +604,12 @@ export function saveOutputOffered(
  * invocations alone do not offer the tool. Throws: None.
  */
 export function workflowContextStarted(
-	log: readonly { readonly type: string; readonly data?: unknown }[],
+	log: { type: string; data?: unknown }[],
 ): boolean {
 	for (const entry of log) {
 		if (entry.type === "tool/call") {
 			const data = entry.data as
-				| { readonly name?: unknown; readonly arguments?: unknown }
+				| { name?: unknown; arguments?: unknown }
 				| undefined;
 			if (
 				data?.name === "skill" &&
@@ -618,9 +618,7 @@ export function workflowContextStarted(
 				return true;
 		}
 		if (entry.type === "command/run") {
-			const data = entry.data as
-				| { readonly name?: unknown; readonly args?: unknown }
-				| undefined;
+			const data = entry.data as { name?: unknown; args?: unknown } | undefined;
 			if (data?.name === RUN_RECORD_NAME && typeof data.args === "string") {
 				const record = parseRunRecord(data.args);
 				if (record !== undefined && record.kind !== "queue") return true;
@@ -635,7 +633,7 @@ export function saveNewOutput(
 	effects: WorkflowEffectContext,
 	name: string,
 	value: string,
-): { readonly success: boolean; readonly message: string } {
+): { success: boolean; message: string } {
 	const state = currentRunState(effects);
 	if (state === undefined)
 		return { success: false, message: "No active workflow run found" };

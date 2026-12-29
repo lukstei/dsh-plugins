@@ -4,6 +4,7 @@ import {
 	DecisionProviderError,
 	type DecisionQuestion,
 	parseDecisionResponse,
+	parseDecisionUsage,
 } from "./decisions.ts";
 
 const choice = {
@@ -204,6 +205,15 @@ describe("parseDecisionResponse", () => {
 		expect(reject({ score: 0, probabilities: [] })).toThrow(
 			/invalid probabilities/,
 		);
+		expect(reject({ score: 0, probabilities: [0.5] })).toThrow(
+			/invalid probabilities/,
+		);
+		expect(reject({ score: 0, probabilities: [0.5, 1.5] })).toThrow(
+			/invalid probabilities/,
+		);
+		expect(reject({ score: 0, probabilities: null })).toThrow(
+			/invalid probabilities/,
+		);
 		expect(reject({ score: 0, probabilities: { x: 0.5 } })).toThrow(
 			/invalid probabilities/,
 		);
@@ -222,6 +232,24 @@ describe("parseDecisionResponse", () => {
 		expect(reject({ score: 0, confidence: 2 })).toThrow(/invalid confidence/);
 	});
 
+	it("normalizes array score probabilities into index-keyed records", () => {
+		const parsed = parseDecisionResponse(
+			{ rate: score },
+			{
+				answers: {
+					rate: { type: "score", score: 0.7, probabilities: [0.3, 0.7] },
+				},
+			},
+		);
+		expect(parsed).toEqual({
+			rate: {
+				type: "score",
+				score: 0.7,
+				probabilities: { "0": 0.3, "1": 0.7 },
+			},
+		});
+	});
+
 	it("rejects malformed boolean answers", () => {
 		const reject = (answer: unknown) => () =>
 			parseDecisionResponse(
@@ -235,5 +263,39 @@ describe("parseDecisionResponse", () => {
 		expect(reject({ type: "boolean", probability: 2 })).toThrow(
 			/invalid probability/,
 		);
+	});
+});
+
+describe("parseDecisionUsage", () => {
+	it("extracts finite token and cost fields", () => {
+		expect(
+			parseDecisionUsage({
+				usage: {
+					prompt_tokens: 120,
+					completion_tokens: 0,
+					total_tokens: 120,
+					cost: 0.00012,
+				},
+			}),
+		).toEqual({
+			promptTokens: 120,
+			completionTokens: 0,
+			totalTokens: 120,
+			cost: 0.00012,
+		});
+	});
+
+	it("omits non-finite or non-numeric fields and returns undefined when empty", () => {
+		expect(parseDecisionUsage(null)).toBeUndefined();
+		expect(parseDecisionUsage({})).toBeUndefined();
+		expect(parseDecisionUsage({ usage: "bad" })).toBeUndefined();
+		expect(
+			parseDecisionUsage({
+				usage: { prompt_tokens: "120", cost: Number.NaN },
+			}),
+		).toBeUndefined();
+		expect(parseDecisionUsage({ usage: { cost: 0.0005 } })).toEqual({
+			cost: 0.0005,
+		});
 	});
 });

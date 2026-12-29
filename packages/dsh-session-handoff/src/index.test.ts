@@ -207,44 +207,44 @@ const snapshot = {
 } as unknown as SessionLogSnapshot;
 
 interface ProjectionUnit {
-	readonly key: string;
-	readonly init: () => unknown;
-	readonly apply: (state: unknown, event: SessionEvent) => unknown;
-	readonly wire: { readonly view: (state: unknown) => unknown };
+	key: string;
+	init: () => unknown;
+	apply: (state: unknown, event: SessionEvent) => unknown;
+	wire: { view: (state: unknown) => unknown };
 }
 
 interface Harness {
-	readonly projections: ProjectionUnit[];
-	readonly definition: CommandDefinition;
-	readonly followups: unknown[];
-	readonly created: SessionCreateRequest[];
-	readonly selections: ModelSelection[];
+	projections: ProjectionUnit[];
+	definition: CommandDefinition;
+	followups: unknown[];
+	created: SessionCreateRequest[];
+	selections: ModelSelection[];
 	/** Calls into the `llm` service, in order. */
-	readonly llmCalls: string[];
-	readonly read: string[];
-	readonly listed: string[];
-	readonly kanban: string[];
-	readonly appended: { type: string; data: unknown }[];
+	llmCalls: string[];
+	read: string[];
+	listed: string[];
+	kanban: string[];
+	appended: { type: string; data: unknown }[];
 	/** Appended record and follow-up order: `run:<name>`, `command/done`, or `followup`. */
-	readonly order: string[];
-	readonly ctx: Context;
-	readonly launched: object;
-	readonly titles: { sessionId: unknown; title: string }[];
-	readonly archived: string[];
+	order: string[];
+	ctx: Context;
+	launched: object;
+	titles: { sessionId: unknown; title: string }[];
+	archived: string[];
 }
 
 async function setup(
 	cwd: string,
-	sessions: readonly SessionRecord[],
+	sessions: SessionRecord[],
 	options: {
-		readonly resolveError?: string;
-		readonly unassigned?: boolean;
-		readonly projectedAgentPreset?: string | null;
-		readonly sourceTitle?: string;
-		readonly logs?: Readonly<Record<string, SessionLogSnapshot | Error>>;
-		readonly cwdBySession?: Readonly<Record<string, string>>;
-		readonly listProvidersError?: string;
-		readonly archiveError?: string;
+		resolveError?: string;
+		unassigned?: boolean;
+		projectedAgentPreset?: string | null;
+		sourceTitle?: string;
+		logs?: Record<string, SessionLogSnapshot | Error>;
+		cwdBySession?: Record<string, string>;
+		listProvidersError?: string;
+		archiveError?: string;
 	} = {},
 ): Promise<Harness> {
 	const definition: CommandDefinition[] = [];
@@ -327,7 +327,7 @@ async function setup(
 			projections.push(definition);
 			return { dispose: async () => {} };
 		},
-		getProjections: (_session: unknown, keys: readonly string[]) => ({
+		getProjections: (_session: unknown, keys: string[]) => ({
 			asOfSeq: 0,
 			values: keys.includes("agentPreset")
 				? { agentPreset: options.projectedAgentPreset ?? null }
@@ -437,7 +437,7 @@ function renderOne(
 
 function sessionWithReplies(
 	id: string,
-	turns: readonly { ask: string; reply: string }[],
+	turns: { ask: string; reply: string }[],
 ): SessionLogSnapshot {
 	const events: SessionEvent[] = [];
 	const push = (event: Record<string, unknown>) => {
@@ -529,7 +529,7 @@ function carriedRun(tools: string[], from = "ancestor", seq = 0) {
 }
 
 function sourceLog(
-	extraEvents: readonly unknown[],
+	extraEvents: unknown[],
 	inheritedEventCount = 0,
 ): SessionLogSnapshot {
 	return {
@@ -967,7 +967,7 @@ test("lastAssistantMessageText takes the last text-bearing assistant message ver
 	const long = `Opening\n${"z".repeat(25_000)}`;
 	const assistant = (
 		seq: number,
-		content: readonly { type: string; text?: string }[],
+		content: { type: string; text?: string }[],
 	) => ({
 		type: "assistant/message",
 		seq,
@@ -1771,16 +1771,13 @@ test("launchedSessionId only reads the launch marker", () => {
 });
 
 interface TurnSpec {
-	readonly ask: string;
-	readonly path?: string;
-	readonly commit?: { readonly sha: string; readonly subject: string };
-	readonly source?: MessageSource;
+	ask: string;
+	path?: string;
+	commit?: { sha: string; subject: string };
+	source?: MessageSource;
 }
 
-function sessionLog(
-	id: string,
-	specs: readonly TurnSpec[],
-): SessionLogSnapshot {
+function sessionLog(id: string, specs: TurnSpec[]): SessionLogSnapshot {
 	const log: unknown[] = [];
 	specs.forEach((spec, i) => {
 		const turn = i + 1;

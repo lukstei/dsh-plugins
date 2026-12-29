@@ -20,11 +20,9 @@ const ACP_PERMISSION_PREFIX = "acp-permission:";
 /** The pending-interaction fields that can carry the adapter's permission marker. */
 export interface AcpPermissionMarker {
 	/** The interaction key; the adapter prefixes it for permission requests. */
-	readonly key?: string | undefined;
+	key?: string | undefined;
 	/** The question list, when the interaction publishes one. */
-	readonly questions?:
-		| readonly { readonly id?: string | undefined }[]
-		| undefined;
+	questions?: { id?: string | undefined }[] | undefined;
 }
 
 /**

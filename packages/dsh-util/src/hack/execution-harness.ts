@@ -20,8 +20,7 @@ export type AcpHarness = "codex" | "agy" | (string & {});
 
 /** Who executes tool calls: the DSH runtime itself or an ACP agent. */
 export type ExecutionHarness =
-	| { readonly type: "dsh" }
-	| { readonly type: "acp"; readonly harness: AcpHarness };
+	{ type: "dsh" } | { type: "acp"; harness: AcpHarness };
 
 /**
  * Resolves the execution harness from an optional profile, provider, or route string.

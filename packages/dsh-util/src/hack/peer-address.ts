@@ -26,6 +26,6 @@
  */
 export function peerAddress(socket: unknown): string | undefined {
 	if (typeof socket !== "object" || socket === null) return undefined;
-	const { remoteAddress } = socket as { readonly remoteAddress?: unknown };
+	const { remoteAddress } = socket as { remoteAddress?: unknown };
 	return typeof remoteAddress === "string" ? remoteAddress : undefined;
 }

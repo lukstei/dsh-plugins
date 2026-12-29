@@ -7,10 +7,10 @@
 import { parseListOutput } from "../parser.ts";
 import type { WorkflowDocument } from "../types.ts";
 
-export type TemplateOutputs = Record<string, string | readonly string[]>;
+export type TemplateOutputs = Record<string, string | string[]>;
 
 /** Names declared with `type: list` anywhere in the document. */
-function listOutputNames(doc: WorkflowDocument): ReadonlySet<string> {
+function listOutputNames(doc: WorkflowDocument): Set<string> {
 	const names = new Set<string>();
 	for (const step of doc.steps) {
 		if (step.kind === "print") continue;
@@ -35,7 +35,7 @@ function listOutputNames(doc: WorkflowDocument): ReadonlySet<string> {
  */
 export function templateOutputs(
 	doc: WorkflowDocument,
-	raw: Readonly<Record<string, string>>,
+	raw: Record<string, string>,
 ): TemplateOutputs {
 	const lists = listOutputNames(doc);
 	const result: TemplateOutputs = {};

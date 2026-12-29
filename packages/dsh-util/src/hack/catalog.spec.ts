@@ -49,9 +49,9 @@ function importSpecifiers(source: string): string[] {
 }
 
 interface HackFile {
-	readonly file: string;
-	readonly name: string;
-	readonly fields: ReadonlyMap<string, string> | undefined;
+	file: string;
+	name: string;
+	fields: ReadonlyMap<string, string> | undefined;
 }
 
 function hackFiles(): HackFile[] {
@@ -81,14 +81,12 @@ function fieldValue(
 }
 
 interface Problem {
-	readonly file: string;
-	readonly problem: string;
+	file: string;
+	problem: string;
 }
 
 /** Closed sets keyed by field, so an unknown value is reported with its allowed list. */
-const CLOSED_SETS: ReadonlyArray<
-	readonly [(typeof HACK_FIELDS)[number], readonly string[]]
-> = [
+const CLOSED_SETS: [(typeof HACK_FIELDS)[number], readonly string[]][] = [
 	["kind", HACK_KINDS],
 	["env", HACK_ENVS],
 	["layer", HACK_LAYERS],

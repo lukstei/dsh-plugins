@@ -21,9 +21,9 @@ export function SessionLinks({
 	onOpenSession,
 	triggerClassName,
 }: {
-	readonly links: KanbanRecord["links"];
-	readonly onOpenSession: (id: SessionId) => void;
-	readonly triggerClassName: string;
+	links: KanbanRecord["links"];
+	onOpenSession: (id: SessionId) => void;
+	triggerClassName: string;
 }) {
 	const [open, setOpen] = useState(false);
 	return (
@@ -84,7 +84,7 @@ export function TitleSessionLinks({
 	PropsRuntime<"sessionTabs.title.prefix">,
 	"sessionId" | "useSessions" | "openSession"
 > & {
-	readonly openLink: (id: SessionId, open: (id: SessionId) => void) => void;
+	openLink: (id: SessionId, open: (id: SessionId) => void) => void;
 }) {
 	const record = useSessions((state) => {
 		const summary = state.byId[sessionId];

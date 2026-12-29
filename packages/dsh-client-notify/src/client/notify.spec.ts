@@ -1918,7 +1918,7 @@ describe("dsh-client-notify remote injection", () => {
 		// from a sibling fiber, so `ctx.remote.session` resolves through
 		// "remote.session" and needs that name in `inject`.
 		class RemoteService extends Service {
-			readonly session = sessionService;
+			session = sessionService;
 			constructor(gatewayCtx: Context) {
 				super(gatewayCtx, "remote");
 			}

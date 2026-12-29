@@ -15,7 +15,7 @@ import { departedAtOf, deriveKanbanBoard, isDeparted } from "./store.ts";
 
 export const OPENED_STORAGE_KEY = "dsh-client-kanban:opened:v2";
 
-type Opened = ReadonlyMap<SessionId, number>;
+type Opened = Map<SessionId, number>;
 
 function readStored(fallback: Opened): Opened {
 	try {
@@ -90,18 +90,18 @@ export function trackOpenedSessions({
 	workspacesList,
 	sessionStatus,
 }: {
-	readonly tabs: Pick<
+	tabs: Pick<
 		ISessionTabs,
 		"getSnapshot" | "subscribe" | "close" | "setNextView" | "onSelect"
 	>;
-	readonly opened: ReturnType<typeof createOpenedStore>;
-	readonly panel: ObservableSnapshot<{ readonly activePanelId: string | null }>;
-	readonly sessionsList: ObservableSnapshot<SessionListState>;
-	readonly workspacesList: ObservableSnapshot<WorkspaceSnapshot>;
-	readonly sessionStatus: ObservableSnapshot<SessionStatusSnapshot>;
+	opened: ReturnType<typeof createOpenedStore>;
+	panel: ObservableSnapshot<{ activePanelId: string | null }>;
+	sessionsList: ObservableSnapshot<SessionListState>;
+	workspacesList: ObservableSnapshot<WorkspaceSnapshot>;
+	sessionStatus: ObservableSnapshot<SessionStatusSnapshot>;
 }): () => void {
 	/** The rows when the shown session was last among them. */
-	let lastRows: readonly SessionId[] = [];
+	let lastRows: SessionId[] = [];
 	let syncing = false;
 
 	const recordOf = (id: SessionId) =>

@@ -1,15 +1,15 @@
 /** Token bars at which the ring suggests a handoff. */
 export interface Bars {
-	readonly soft: number;
-	readonly strong: number;
+	soft: number;
+	strong: number;
 }
 
 export interface Limits {
-	readonly warm: Bars;
+	warm: Bars;
 	/** Bars once the prompt cache has expired; lower, since the next turn re-writes the context. */
-	readonly cold: Bars;
+	cold: Bars;
 	/** Idle time after which the provider's prompt cache is considered cold. */
-	readonly cacheTtlMs: number;
+	cacheTtlMs: number;
 }
 
 /** Flat, all-optional overrides; unset fields fall through to the next level. */

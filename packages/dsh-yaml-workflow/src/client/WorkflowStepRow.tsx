@@ -14,9 +14,9 @@ import { WorkflowStyles } from "./WorkflowStyles.tsx";
 
 export interface WorkflowStepChatData {
 	/** The step this row announces. */
-	readonly step: number;
-	readonly label: string;
-	readonly runId: string;
+	step: number;
+	label: string;
+	runId: string;
 }
 
 export type StepStatus = "running" | "done" | "paused" | "aborted" | "error";

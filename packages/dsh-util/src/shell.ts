@@ -6,9 +6,9 @@
 
 /** One token, with the source offset it started at and whether it carried quotes. */
 export interface ShellToken {
-	readonly value: string;
-	readonly quoted: boolean;
-	readonly start: number;
+	value: string;
+	quoted: boolean;
+	start: number;
 }
 
 function isWhitespace(char: string): boolean {
@@ -20,7 +20,7 @@ export function tokenizeRange(
 	input: string,
 	start: number,
 	end: number,
-): readonly ShellToken[] {
+): ShellToken[] {
 	const tokens: ShellToken[] = [];
 	let index = start;
 	while (index < end) {
@@ -70,7 +70,7 @@ export function tokenizeRange(
 }
 
 /** Formats argv into one shell-escaped line; derives from {@link tokenizeRange}'s quoting rules. */
-export function joinShellArgv(argv: readonly string[]): string {
+export function joinShellArgv(argv: string[]): string {
 	return argv
 		.map((arg) => {
 			if (
@@ -96,7 +96,7 @@ export function quoteShellScript(cmd: string): string {
  * Also strips `rtk` / `rtk proxy` prefixes so approval and cache layers identify
  * the underlying command when wrapped by RTK.
  */
-export function tokenizeCommand(commandLine: string): readonly string[] {
+export function tokenizeCommand(commandLine: string): string[] {
 	let tokens = tokenizeRange(commandLine, 0, commandLine.length)
 		.map((token) => token.value)
 		.filter(Boolean);

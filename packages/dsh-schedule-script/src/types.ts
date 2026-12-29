@@ -25,53 +25,53 @@ export type BackgroundScriptMain<TState = unknown> = (
 ) => Promise<ScriptResult<TState>> | ScriptResult<TState>;
 
 export interface ScheduleScriptPromptPayload {
-	readonly kind: typeof SCHEDULE_SCRIPT_KIND;
-	readonly scriptPath: string;
-	readonly state: unknown;
-	readonly timeoutMs?: number;
+	kind: typeof SCHEDULE_SCRIPT_KIND;
+	scriptPath: string;
+	state: unknown;
+	timeoutMs?: number;
 }
 
 export type ScheduleScriptEventPayload =
 	| {
-			readonly action: "skill";
-			readonly timestamp: number;
+			action: "skill";
+			timestamp: number;
 	  }
 	| {
-			readonly action: "start";
-			readonly scriptPath: string;
-			readonly state: unknown;
-			readonly timestamp: number;
+			action: "start";
+			scriptPath: string;
+			state: unknown;
+			timestamp: number;
 	  }
 	| {
-			readonly action: "iteration";
-			readonly scheduleId?: string;
-			readonly scriptPath: string;
-			readonly iteration: number;
-			readonly state: unknown;
-			readonly durationMs: number;
-			readonly timestamp: number;
-			readonly prompt?: string;
-			readonly error?: string;
+			action: "iteration";
+			scheduleId?: string;
+			scriptPath: string;
+			iteration: number;
+			state: unknown;
+			durationMs: number;
+			timestamp: number;
+			prompt?: string;
+			error?: string;
 	  }
 	| {
-			readonly action: "error";
-			readonly scheduleId?: string;
-			readonly scriptPath: string;
-			readonly iteration: number;
-			readonly error: string;
-			readonly timestamp: number;
-			readonly fatal?: boolean;
+			action: "error";
+			scheduleId?: string;
+			scriptPath: string;
+			iteration: number;
+			error: string;
+			timestamp: number;
+			fatal?: boolean;
 	  }
 	| {
-			readonly action: "stop";
-			readonly scheduleId?: string;
-			readonly reason: string;
-			readonly timestamp: number;
+			action: "stop";
+			scheduleId?: string;
+			reason: string;
+			timestamp: number;
 	  }
 	| {
-			readonly action: "cleanup";
-			readonly error?: string;
-			readonly timestamp: number;
+			action: "cleanup";
+			error?: string;
+			timestamp: number;
 	  };
 
 export const scriptExecutionStatusSchema = z.enum([

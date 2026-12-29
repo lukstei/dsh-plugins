@@ -20,7 +20,7 @@ export function countInProgressSessions(
 	// so exclude it from keeping an idle parent counted on the badge.
 	const unblockedStatuses = new Map<
 		SessionId,
-		{ readonly running?: boolean | undefined }
+		{ running?: boolean | undefined }
 	>();
 	for (const [id, status] of statuses) {
 		unblockedStatuses.set(

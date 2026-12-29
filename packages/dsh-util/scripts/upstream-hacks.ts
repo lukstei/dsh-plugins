@@ -25,8 +25,7 @@ export const HACK_OPTIONAL_FIELDS = ["proposed", "site"] as const;
 
 /** One `@dsh-hack` header field name, without its `@`. */
 export type HackField =
-	| (typeof HACK_FIELDS)[number]
-	| (typeof HACK_OPTIONAL_FIELDS)[number];
+	(typeof HACK_FIELDS)[number] | (typeof HACK_OPTIONAL_FIELDS)[number];
 
 /** Hacks with no code to host a header: one `@dsh-hack` entry per blank-line-separated block. */
 export const NON_SOURCE_FILE = "non-source.hacks.txt";

@@ -332,4 +332,31 @@ describe("createJevDecisionProvider", () => {
 			),
 		).rejects.toMatchObject({ kind: "network" });
 	});
+
+	it("reports parsed usage metadata to onUsage on success", async () => {
+		const seen: unknown[] = [];
+		const fetchImpl: typeof fetch = async () =>
+			jsonResponse({
+				answers: {
+					decision: { type: "choice", choice: "allow" },
+				},
+				usage: {
+					prompt_tokens: 95,
+					completion_tokens: 0,
+					total_tokens: 95,
+					cost: 0.00004,
+				},
+			});
+		await provider(fetchImpl, {
+			onUsage: (usage) => seen.push(usage),
+		}).evaluate("state", questions);
+		expect(seen).toEqual([
+			{
+				promptTokens: 95,
+				completionTokens: 0,
+				totalTokens: 95,
+				cost: 0.00004,
+			},
+		]);
+	});
 });

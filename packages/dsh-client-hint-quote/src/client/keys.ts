@@ -8,7 +8,7 @@ export type KeyResult =
 export function advance(
 	typed: string,
 	key: string,
-	labels: readonly string[],
+	labels: string[],
 ): KeyResult {
 	if (key === "Escape") return { kind: "exit" };
 	if (key === "Tab") return { kind: "toggle" };

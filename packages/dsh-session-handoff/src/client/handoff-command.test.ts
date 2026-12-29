@@ -4,8 +4,8 @@ import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { formatLaunchResult } from "../launch.ts";
 
 interface VNode {
-	readonly type: unknown;
-	readonly props: Record<string, unknown>;
+	type: unknown;
+	props: Record<string, unknown>;
 }
 
 mock.module("react", {

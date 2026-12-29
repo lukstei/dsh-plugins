@@ -53,8 +53,8 @@ test("plain Node imports the built JavaScript package entry", () => {
 });
 
 interface LogEntry {
-	readonly type: string;
-	readonly data?: unknown;
+	type: string;
+	data?: unknown;
 }
 
 function createMockContext() {
@@ -139,7 +139,7 @@ function createMockContext() {
 		ctx,
 		registeredCommands,
 		registeredTools,
-		offeredTo(session: { readonly id: string } & Session): string[] {
+		offeredTo(session: { id: string } & Session): string[] {
 			// type-safe: the plugin reads only the Agent's identity and Session here.
 			const agent = { id: session.id, session } as unknown as Agent;
 			onAgentCreated({ agent });
@@ -223,9 +223,9 @@ function runningSession(
 function mockAgent(
 	session: Session,
 	extra: {
-		readonly whenIdle?: () => Promise<void>;
-		readonly followup?: () => void;
-		readonly status?: Agent["status"];
+		whenIdle?: () => Promise<void>;
+		followup?: () => void;
+		status?: Agent["status"];
 	} = {},
 ) {
 	return {
@@ -254,7 +254,7 @@ function createPublishedSession(
 			publish(session as unknown as Session, event as unknown as SessionEvent);
 		},
 	};
-	return session as unknown as Session & { readonly events: LogEntry[] };
+	return session as unknown as Session & { events: LogEntry[] };
 }
 
 function createWaitingAgent(session: Session) {
@@ -478,15 +478,15 @@ test("agent creation pauses a run left running by a previous process", async () 
 		.filter((event) => event.type === "command/run")
 		.map((event) => {
 			const data = event.data as {
-				readonly name?: string;
-				readonly args?: string;
+				name?: string;
+				args?: string;
 			};
 			return data.name === RUN_RECORD_NAME && typeof data.args === "string"
 				? (JSON.parse(data.args) as {
-						readonly kind?: string;
-						readonly event?: {
-							readonly type?: string;
-							readonly owner?: string;
+						kind?: string;
+						event?: {
+							type?: string;
+							owner?: string;
 						};
 					})
 				: undefined;
@@ -674,11 +674,11 @@ test("save_output tool execute: successfully saves output and appends a wf-run e
 	assert.equal(appended[1].type, "command/done");
 
 	const record = JSON.parse((appended[0].data as { args: string }).args) as {
-		readonly kind: string;
-		readonly event: {
-			readonly type: string;
-			readonly name: string;
-			readonly value: string;
+		kind: string;
+		event: {
+			type: string;
+			name: string;
+			value: string;
 		};
 	};
 	assert.equal(record.kind, "event");
@@ -741,7 +741,7 @@ test("save_output tool execute: validates and saves list outputs with bounds", a
 		message: "Successfully saved output 'items'",
 	});
 	const record = JSON.parse((appended[0].data as { args: string }).args) as {
-		readonly event: { readonly value: string };
+		event: { value: string };
 	};
 	assert.equal(record.event.value, '["a","b"]');
 });
@@ -885,11 +885,11 @@ test("/wf queues while the agent is busy, rejects a second queue, and starts the
 		);
 		const printTexts = session.events.flatMap((event) => {
 			if (event.type !== "command/run") return [];
-			const args = (event.data as { readonly args?: unknown }).args;
+			const args = (event.data as { args?: unknown }).args;
 			if (typeof args !== "string") return [];
 			const parsed = JSON.parse(args) as {
-				readonly kind?: string;
-				readonly display?: { readonly kind?: string; readonly text?: string };
+				kind?: string;
+				display?: { kind?: string; text?: string };
 			};
 			return parsed.kind === "display" && parsed.display?.kind === "print"
 				? [parsed.display.text]

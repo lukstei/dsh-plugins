@@ -12,10 +12,10 @@ export const RUN_RECORD_NAME = "wf-run" as const;
 
 /** What a run needs to resume: the document and invocation the legacy `init` payload used to carry. */
 export interface RunDefinition {
-	readonly runId: string;
-	readonly owner: string;
-	readonly workflow: WorkflowDocument;
-	readonly invocation: WorkflowInvocation;
+	runId: string;
+	owner: string;
+	workflow: WorkflowDocument;
+	invocation: WorkflowInvocation;
 }
 
 export type QueueState = "queued" | "failed" | "cancelled";
@@ -25,21 +25,21 @@ export type QueueState = "queued" | "failed" | "cancelled";
  * It does not participate in `fold` or `projectRun`; the run's `def` with the same `runId` supersedes it.
  */
 export interface QueueRecord {
-	readonly queueId: string;
-	readonly runId: string;
-	readonly owner: string;
-	readonly state: QueueState;
-	readonly rawInput: string;
-	readonly error?: string;
+	queueId: string;
+	runId: string;
+	owner: string;
+	state: QueueState;
+	rawInput: string;
+	error?: string;
 }
 
 export type RunRecord =
-	| { readonly kind: "event"; readonly event: RunEvent }
-	| { readonly kind: "def"; readonly def: RunDefinition }
-	| { readonly kind: "display"; readonly display: DisplayRecord }
-	| { readonly kind: "queue"; readonly queue: QueueRecord };
+	| { kind: "event"; event: RunEvent }
+	| { kind: "def"; def: RunDefinition }
+	| { kind: "display"; display: DisplayRecord }
+	| { kind: "queue"; queue: QueueRecord };
 
-type LogEntry = { readonly type: string; readonly data?: unknown };
+type LogEntry = { type: string; data?: unknown };
 
 function isObject(value: unknown): value is object {
 	return typeof value === "object" && value !== null;
@@ -124,7 +124,7 @@ export function parseRunRecord(args: string): RunRecord | undefined {
 }
 
 /** Parses every `wf-run` record of a session log; other entries and unparsable args are skipped. */
-function readRecords(log: readonly LogEntry[]): RunRecord[] {
+function readRecords(log: LogEntry[]): RunRecord[] {
 	const records: RunRecord[] = [];
 	for (const entry of log) {
 		if (entry.type !== "command/run") continue;
@@ -138,14 +138,14 @@ function readRecords(log: readonly LogEntry[]): RunRecord[] {
 }
 
 /** Raw events in log order, for `fold`. Malformed ones stay raw so `fold` reports them. */
-export function readRunEvents(log: readonly LogEntry[]): unknown[] {
+export function readRunEvents(log: LogEntry[]): unknown[] {
 	return readRecords(log).flatMap((record) =>
 		record.kind === "event" ? [record.event] : [],
 	);
 }
 
 /** Queue presentation records in log order; other record kinds are skipped. */
-export function readQueueRecords(log: readonly LogEntry[]): QueueRecord[] {
+export function readQueueRecords(log: LogEntry[]): QueueRecord[] {
 	return readRecords(log).flatMap((record) =>
 		record.kind === "queue" ? [record.queue] : [],
 	);
@@ -153,7 +153,7 @@ export function readQueueRecords(log: readonly LogEntry[]): QueueRecord[] {
 
 /** The latest definition recorded for a run of `owner`. */
 export function readRunDefinition(
-	log: readonly LogEntry[],
+	log: LogEntry[],
 	owner: string,
 	runId: string,
 ): RunDefinition | undefined {

@@ -32,19 +32,19 @@ const PROSE = "p,li,code,td,th,h1,h2,h3,h4,h5,h6,blockquote";
 
 /** One text node of a rendered answer and the offset it starts at in the joined text. */
 interface Part {
-	readonly node: Text;
-	readonly start: number;
+	node: Text;
+	start: number;
 }
 
 /** A folded word and its offsets in the joined text. */
 interface Word {
-	readonly fold: string;
-	readonly start: number;
-	readonly end: number;
+	fold: string;
+	start: number;
+	end: number;
 }
 
 /** The folded words of a text, with their offsets. */
-function wordsOf(text: string): readonly Word[] {
+function wordsOf(text: string): Word[] {
 	return [...text.matchAll(TOKEN)].map((match) => ({
 		fold: fold(match[0]),
 		start: match.index,
@@ -58,7 +58,7 @@ function wordsOf(text: string): readonly Word[] {
  * @param quote - the passage as a card or link stored it.
  * @returns the folded word lists to try, each with at least one word.
  */
-export function quoteWords(quote: string): readonly (readonly string[])[] {
+export function quoteWords(quote: string): string[][] {
 	const plain = quote
 		// edge case: the model quotes the answer's Markdown, not its rendered text
 		.replace(/!\[[^\]]*\]\([^)]*\)/gu, " ")
@@ -102,10 +102,7 @@ export function isChrome(element: Element): boolean {
  * @param words - folded words to match in order.
  * @returns one range per occurrence; empty when the phrase does not occur.
  */
-export function phraseRanges(
-	root: Element,
-	words: readonly string[],
-): readonly Range[] {
+export function phraseRanges(root: Element, words: string[]): Range[] {
 	if (words.length === 0) return [];
 	const walker = root.ownerDocument.createTreeWalker(root, 4 /* SHOW_TEXT */);
 	const parts: Part[] = [];
@@ -122,7 +119,7 @@ export function phraseRanges(
 		parts.push({ node, start: text.length });
 		text += node.data;
 	}
-	const found: readonly Word[] = wordsOf(text);
+	const found: Word[] = wordsOf(text);
 	const ranges: Range[] = [];
 	let index = 0;
 	while (index + words.length <= found.length) {

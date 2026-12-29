@@ -11,15 +11,15 @@ import { z } from "zod";
 export type { JsonSchemaNode, ObjectJsonSchema };
 
 export interface SubagentDispatchResult {
-	readonly outputText: string;
-	readonly structured?: unknown;
+	outputText: string;
+	structured?: unknown;
 }
 
 /** Freshness snapshot of a file output path captured before initial dispatch. */
 export interface FileSnapshot {
-	readonly size: number;
-	readonly mtimeMs: number;
-	readonly ino: number;
+	size: number;
+	mtimeMs: number;
+	ino: number;
 }
 
 // --- DSH LLM Message Source Augmentation ---
@@ -27,9 +27,9 @@ export interface FileSnapshot {
 declare module "@deepseek-ai/dsh-llm/types" {
 	interface MessageSourceMap {
 		workflow: {
-			readonly kind: "workflow";
-			readonly form: "notice";
-			readonly summary: string;
+			kind: "workflow";
+			form: "notice";
+			summary: string;
 		};
 	}
 }
@@ -166,13 +166,13 @@ export type SubagentStep = z.infer<typeof SubagentStepSchema>;
 
 /** Full model route a configured shortcut expands to. */
 export interface ModelShortcutRoute {
-	readonly llmProvider: string;
-	readonly model: string;
-	readonly thinking?: string;
+	llmProvider: string;
+	model: string;
+	thinking?: string;
 }
 
 /** Configured model shortcuts keyed by their short name. */
-export type ModelShortcutMap = Readonly<Record<string, ModelShortcutRoute>>;
+export type ModelShortcutMap = Record<string, ModelShortcutRoute>;
 
 export const FileOutputBaseSchema = z.enum(["scratch", "workspace"]);
 export type FileOutputBase = z.infer<typeof FileOutputBaseSchema>;
@@ -361,142 +361,142 @@ export type WorkflowFile = z.infer<typeof WorkflowFileSchema>;
 
 export type WorkflowStepOutputDef =
 	| {
-			readonly type: "file";
-			readonly path: string;
-			readonly base: FileOutputBase;
+			type: "file";
+			path: string;
+			base: FileOutputBase;
 	  }
 	| {
-			readonly type: "string";
-			readonly description?: string;
+			type: "string";
+			description?: string;
 	  }
 	| {
-			readonly type: "list";
-			readonly description?: string;
-			readonly min?: number;
-			readonly max?: number;
+			type: "list";
+			description?: string;
+			min?: number;
+			max?: number;
 	  };
 
 export type WorkflowStepOutputsMap = Record<string, WorkflowStepOutputDef>;
 
 export type WorkflowStep =
 	| {
-			readonly kind: "prompt";
-			readonly name: string;
-			readonly if?: string;
-			readonly prompt: string;
-			readonly gate?: string | boolean;
-			readonly isSoloGate?: boolean;
-			readonly outputs?: WorkflowStepOutputsMap;
+			kind: "prompt";
+			name: string;
+			if?: string;
+			prompt: string;
+			gate?: string | boolean;
+			isSoloGate?: boolean;
+			outputs?: WorkflowStepOutputsMap;
 	  }
 	| {
-			readonly kind: "subagent";
-			readonly name: string;
-			readonly if?: string;
-			readonly prompt: string;
-			readonly config: SubagentConfig;
-			readonly rawSubagent?: string;
-			readonly foreach?: string;
-			readonly gate?: string | boolean;
-			readonly outputs?: WorkflowStepOutputsMap;
-			readonly output?: string;
+			kind: "subagent";
+			name: string;
+			if?: string;
+			prompt: string;
+			config: SubagentConfig;
+			rawSubagent?: string;
+			foreach?: string;
+			gate?: string | boolean;
+			outputs?: WorkflowStepOutputsMap;
+			output?: string;
 	  }
 	| {
-			readonly kind: "print";
-			readonly name: string;
-			readonly if?: string;
-			readonly text: string;
+			kind: "print";
+			name: string;
+			if?: string;
+			text: string;
 	  };
 
 export interface WorkflowDocument {
-	readonly name?: string;
-	readonly title?: string;
-	readonly description?: string;
-	readonly args: Record<string, WorkflowArg>;
-	readonly steps: readonly WorkflowStep[];
+	name?: string;
+	title?: string;
+	description?: string;
+	args: Record<string, WorkflowArg>;
+	steps: WorkflowStep[];
 }
 
 // --- Workflow Invocation & Dynamic State ---
 
 export interface WorkflowInvocation {
-	readonly targetPath: string;
-	readonly runId: string;
+	targetPath: string;
+	runId: string;
 	// edge case: not every test or persisted definition records the original input.
-	readonly rawInput?: string;
-	readonly resolvedArgs: Record<string, string>;
+	rawInput?: string;
+	resolvedArgs: Record<string, string>;
 }
 
 export interface ParsedInvocation {
-	readonly targetPath: string;
-	readonly explicitArgs: Record<string, string>;
-	readonly implicitInstructions: string;
+	targetPath: string;
+	explicitArgs: Record<string, string>;
+	implicitInstructions: string;
 }
 
 export interface FormatStepPromptOutputRequirement {
-	readonly name: string;
-	readonly type: "file" | "string" | "list";
-	readonly resolvedPath?: string;
-	readonly description?: string;
-	readonly min?: number;
-	readonly max?: number;
+	name: string;
+	type: "file" | "string" | "list";
+	resolvedPath?: string;
+	description?: string;
+	min?: number;
+	max?: number;
 }
 
 export interface FormatStepPromptOptions {
-	readonly stepIndex: number;
-	readonly totalSteps: number;
-	readonly stepName: string;
-	readonly workflowName?: string;
-	readonly prompt: string;
-	readonly isResumedStep: boolean;
-	readonly instructions?: string;
-	readonly outputRequirements?: readonly FormatStepPromptOutputRequirement[];
+	stepIndex: number;
+	totalSteps: number;
+	stepName: string;
+	workflowName?: string;
+	prompt: string;
+	isResumedStep: boolean;
+	instructions?: string;
+	outputRequirements?: FormatStepPromptOutputRequirement[];
 }
 
 export type WorkflowEffect =
 	| {
-			readonly type: "prompt";
-			readonly promptText: string;
-			readonly stepLabel: string;
+			type: "prompt";
+			promptText: string;
+			stepLabel: string;
 	  }
 	| {
-			readonly type: "subagent";
-			readonly promptText: string;
-			readonly stepLabel: string;
-			readonly config: SubagentConfig;
-			readonly outputs?: WorkflowStepOutputsMap;
-			readonly output?: string;
-			readonly resolvedOutputPaths?: Record<string, string>;
+			type: "subagent";
+			promptText: string;
+			stepLabel: string;
+			config: SubagentConfig;
+			outputs?: WorkflowStepOutputsMap;
+			output?: string;
+			resolvedOutputPaths?: Record<string, string>;
 			/** Parent run/step scope for durable `wf-subagent-output` records. */
-			readonly outputContract?: {
-				readonly runId: string;
-				readonly stepKey: string;
+			outputContract?: {
+				runId: string;
+				stepKey: string;
 			};
 			/** Child session to continue instead of starting a fresh one (retry of a failed item). */
-			readonly resumeChildId?: string;
+			resumeChildId?: string;
 			/** Derived preset the continued child was created with, restored when the registry lost it. */
-			readonly resumePresetId?: string;
+			resumePresetId?: string;
 			/** Base preset that derived preset was built from (absent on older checkpoints). */
-			readonly resumePresetBase?: string;
+			resumePresetBase?: string;
 			/** Capabilities that derived preset dropped (absent on older checkpoints). */
-			readonly resumePresetDropped?: readonly SubagentCapability[];
+			resumePresetDropped?: SubagentCapability[];
 	  };
 
 export interface WorkflowParamSummary {
-	readonly name: string;
-	readonly description?: string;
-	readonly type: "string" | "choice" | "bool";
-	readonly required: boolean;
-	readonly default?: string;
-	readonly choices?: readonly string[];
+	name: string;
+	description?: string;
+	type: "string" | "choice" | "bool";
+	required: boolean;
+	default?: string;
+	choices?: string[];
 }
 
 export interface WorkflowSummary {
-	readonly target: string;
-	readonly name?: string;
-	readonly description?: string;
-	readonly params: readonly WorkflowParamSummary[];
+	target: string;
+	name?: string;
+	description?: string;
+	params: WorkflowParamSummary[];
 }
 
 export interface WorkflowGroup {
-	readonly title: string;
-	readonly workflows: readonly WorkflowSummary[];
+	title: string;
+	workflows: WorkflowSummary[];
 }

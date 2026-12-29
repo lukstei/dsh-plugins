@@ -3,8 +3,8 @@ import { mock, test } from "node:test";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 
 interface VNode {
-	readonly type: unknown;
-	readonly props: Record<string, unknown>;
+	type: unknown;
+	props: Record<string, unknown>;
 }
 
 mock.module("react", {

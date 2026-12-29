@@ -40,28 +40,28 @@ type WaveItemResult = z.infer<typeof WaveItemResultSchema>;
 
 export interface SubagentItem {
 	/** Key of the item's result in the run state's wave. */
-	readonly key: string;
-	readonly request: Omit<SubagentRequest, "previousFailure">;
+	key: string;
+	request: Omit<SubagentRequest, "previousFailure">;
 }
 
 export type SubagentPlan =
-	| { readonly kind: "skip" }
+	| { kind: "skip" }
 	| {
-			readonly kind: "items";
+			kind: "items";
 			/** One item for a plain step, one per list value for `foreach` (none for an empty list). */
-			readonly items: readonly SubagentItem[];
-			readonly gate: string | undefined;
-			readonly resolvedOutputPaths: Readonly<Record<string, string>>;
+			items: SubagentItem[];
+			gate: string | undefined;
+			resolvedOutputPaths: Record<string, string>;
 	  };
 
 export interface SubagentPlanInput {
-	readonly doc: WorkflowDocument;
-	readonly invocation: WorkflowInvocation;
-	readonly stepIndex: number;
-	readonly step: SubagentStepDef;
-	readonly outputs: TemplateOutputs;
-	readonly resolvedOutputPaths: Readonly<Record<string, string>>;
-	readonly modelShortcuts: ModelShortcutMap;
+	doc: WorkflowDocument;
+	invocation: WorkflowInvocation;
+	stepIndex: number;
+	step: SubagentStepDef;
+	outputs: TemplateOutputs;
+	resolvedOutputPaths: Record<string, string>;
+	modelShortcuts: ModelShortcutMap;
 }
 
 /** The output name inside `{{outputs.<name>}}` of a `foreach` value. */
@@ -137,7 +137,7 @@ export function planSubagentStep(input: SubagentPlanInput): SubagentPlan {
 		throw new Error(
 			`Step ${stepIndex + 1} foreach output '${listName}' is missing or not an array`,
 		);
-	const values: readonly string[] = list;
+	const values: string[] = list;
 	return {
 		kind: "items",
 		items: values.map((value, index) => ({
@@ -166,7 +166,7 @@ export function waveStepIndices(
 	first: number,
 	invocation: WorkflowInvocation,
 	outputs: TemplateOutputs,
-): readonly number[] {
+): number[] {
 	const indices: number[] = [];
 	for (let index = first; index < doc.steps.length; index++) {
 		const step = doc.steps[index];
@@ -203,25 +203,25 @@ function decodeWaveResult(value: string): SubagentDispatchResult {
 }
 
 export interface CollectedOutputs {
-	readonly kind: "ok";
+	kind: "ok";
 	/** String and list outputs, in the order they are recorded. */
-	readonly values: readonly { readonly name: string; readonly value: string }[];
+	values: { name: string; value: string }[];
 	/** File outputs: they must exist before anything is recorded. */
-	readonly files: readonly { readonly name: string; readonly path: string }[];
+	files: { name: string; path: string }[];
 }
 
 export interface InvalidOutputs {
-	readonly kind: "invalid";
+	kind: "invalid";
 	/** The item whose result is unusable: it is retried from scratch. */
-	readonly itemKey: string;
-	readonly message: string;
+	itemKey: string;
+	message: string;
 }
 
 function structuredString(
 	result: SubagentDispatchResult,
 	name: string,
 	stepIndex: number,
-): string | { readonly message: string } {
+): string | { message: string } {
 	if (!isRecord(result.structured))
 		return {
 			message: `Step ${stepIndex + 1} subagent failed to produce required structured outputs`,
@@ -244,10 +244,10 @@ function structuredString(
  * - Throws: When a stored value is not valid JSON of the result schema.
  */
 export function collectStepOutputs(input: {
-	readonly step: SubagentStepDef;
-	readonly stepIndex: number;
-	readonly items: readonly { readonly key: string; readonly stored: string }[];
-	readonly resolvedOutputPaths: Readonly<Record<string, string>>;
+	step: SubagentStepDef;
+	stepIndex: number;
+	items: { key: string; stored: string }[];
+	resolvedOutputPaths: Record<string, string>;
 }): CollectedOutputs | InvalidOutputs {
 	const { step, stepIndex } = input;
 	const results = input.items.map((item) => ({

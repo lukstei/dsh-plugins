@@ -42,23 +42,23 @@ import {
 const MAX_OUTPUT_ATTEMPTS = 3;
 
 export interface RunResult {
-	readonly kind: "success" | "error";
-	readonly text: string;
+	kind: "success" | "error";
+	text: string;
 }
 
 export interface RunOptions {
-	readonly ports: RunPorts;
-	readonly doc: WorkflowDocument;
-	readonly invocation: WorkflowInvocation;
-	readonly signal: AbortSignal;
+	ports: RunPorts;
+	doc: WorkflowDocument;
+	invocation: WorkflowInvocation;
+	signal: AbortSignal;
 	/** Selects the wording of failure messages. */
-	readonly action: "execution" | "resume";
+	action: "execution" | "resume";
 }
 
 interface AttemptResult {
-	readonly finished: boolean;
-	readonly gate: string | undefined;
-	readonly silentStop: boolean;
+	finished: boolean;
+	gate: string | undefined;
+	silentStop: boolean;
 }
 
 function extractErrorMessage(err: unknown): string {
@@ -188,7 +188,7 @@ export async function runSteps(options: RunOptions): Promise<RunResult> {
 	async function attempt(
 		state: RunningState,
 		stepSignal: AbortSignal,
-	): Promise<StepOutcome & { readonly gateText: string | undefined }> {
+	): Promise<StepOutcome & { gateText: string | undefined }> {
 		const base = {
 			gated: false,
 			inactiveContext: false,
@@ -296,7 +296,7 @@ export async function runSteps(options: RunOptions): Promise<RunResult> {
 	function planSubagent(
 		stepIndex: number,
 		step: SubagentStepDef,
-		raw: Readonly<Record<string, string>>,
+		raw: Record<string, string>,
 	): SubagentPlan {
 		const outputs = templateOutputs(doc, raw);
 		return planSubagentStep({
@@ -316,8 +316,8 @@ export async function runSteps(options: RunOptions): Promise<RunResult> {
 
 	function appendWaveEvent(
 		event:
-			| { readonly type: "wave-item-done"; readonly value: string }
-			| { readonly type: "wave-item-failed"; readonly error: string },
+			| { type: "wave-item-done"; value: string }
+			| { type: "wave-item-failed"; error: string },
 		item: string,
 	): void {
 		const state = currentRunning(ports);
@@ -356,7 +356,7 @@ export async function runSteps(options: RunOptions): Promise<RunResult> {
 				label: item.request.stepLabel,
 			});
 		}
-		let terminal: { readonly error: unknown } | undefined;
+		let terminal: { error: unknown } | undefined;
 		await Promise.all(
 			pending.map(async ({ item, step }) => {
 				try {
@@ -488,12 +488,12 @@ export async function runSteps(options: RunOptions): Promise<RunResult> {
 
 	/** Checks every declared output, re-prompting up to the attempt limit; throws when outputs stay missing. */
 	async function verifyOutputs(input: {
-		readonly stepIndex: number;
-		readonly stepName: string;
-		readonly stepLabel: string;
-		readonly declared: WorkflowStepOutputsMap;
-		readonly resolvedOutputPaths: Readonly<Record<string, string>>;
-		readonly signal: AbortSignal;
+		stepIndex: number;
+		stepName: string;
+		stepLabel: string;
+		declared: WorkflowStepOutputsMap;
+		resolvedOutputPaths: Record<string, string>;
+		signal: AbortSignal;
 	}): Promise<"verified" | "aborted" | "silent-stop"> {
 		const verified = new Set<string>();
 		for (let attempt = 1; attempt <= MAX_OUTPUT_ATTEMPTS; attempt++) {

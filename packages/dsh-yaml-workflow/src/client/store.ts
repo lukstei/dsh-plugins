@@ -24,15 +24,15 @@ import type { WorkflowStepChatData } from "./WorkflowStepRow.tsx";
 
 /** A hypothetical event shown before the log confirms it, tied to the run position it was applied to. */
 interface Pending {
-	readonly event: RunEvent;
-	readonly base: RunState;
+	event: RunEvent;
+	base: RunState;
 }
 
 interface Entry {
-	readonly confirmed: ClientRun;
-	readonly pending: Pending | undefined;
+	confirmed: ClientRun;
+	pending: Pending | undefined;
 	/** What the UI reads: `confirmed` with `pending` reduced onto it while it still applies. */
-	readonly view: ClientRun;
+	view: ClientRun;
 }
 
 const entries = new Map<string, Entry>();
@@ -223,11 +223,11 @@ function runRecordOf(event: SessionEventLike): RunRecord | undefined {
 
 /** What the wf-state node keeps: the folded run, absent until the definition and `init` have both arrived. */
 interface RunNodeState {
-	readonly run: ClientRun | undefined;
+	run: ClientRun | undefined;
 }
 
 function projectMatches(
-	matches: readonly { readonly event: SessionEventLike }[],
+	matches: readonly { event: SessionEventLike }[],
 ): ClientRun | undefined {
 	const records: RunRecord[] = [];
 	for (const { event } of matches) {
@@ -238,7 +238,7 @@ function projectMatches(
 }
 
 function syncStore(
-	matches: readonly { readonly event: SessionEventLike }[],
+	matches: readonly { event: SessionEventLike }[],
 	runId: string,
 	seq: number,
 ): RunNodeState {
@@ -285,8 +285,8 @@ export const workflowStateDefinition: ConversationNodeDefinition<RunNodeState> =
 	};
 
 interface QueueNodeState {
-	readonly queue: QueueRecord | undefined;
-	readonly hasDefinition: boolean;
+	queue: QueueRecord | undefined;
+	hasDefinition: boolean;
 }
 
 export const workflowQueueDefinition: ConversationNodeDefinition<QueueNodeState> =
@@ -355,11 +355,11 @@ function displayOf<K extends "step" | "print">(
 function displayNode<K extends "wf-step" | "wf-print">(
 	kind: K,
 	context: {
-		readonly key: string;
-		readonly id: string;
-		readonly start?: {
-			readonly event: { readonly seq: number };
-			readonly location: ChatNode<K>["location"];
+		key: string;
+		id: string;
+		start?: {
+			event: { seq: number };
+			location: ChatNode<K>["location"];
 		};
 	},
 	data: ChatNode<K>["data"],
@@ -425,10 +425,10 @@ export const workflowPrintDefinition: ConversationNodeDefinition<WorkflowPrintCh
 	};
 
 export interface WorkflowErrorState {
-	readonly commandId: string;
-	readonly name: string;
-	readonly args?: string | null;
-	readonly outcome?: { readonly kind: string; readonly text?: string } | null;
+	commandId: string;
+	name: string;
+	args?: string | null;
+	outcome?: { kind: string; text?: string } | null;
 }
 
 const trackedWfCommandIds = new Set<string>();
@@ -441,9 +441,9 @@ export const workflowErrorDefinition: ConversationNodeDefinition<WorkflowErrorSt
 			if (event.type === "command/run") {
 				const data = event.data as
 					| {
-							readonly name?: string;
-							readonly commandId?: string;
-							readonly args?: string;
+							name?: string;
+							commandId?: string;
+							args?: string;
 					  }
 					| undefined;
 				if (
@@ -458,7 +458,7 @@ export const workflowErrorDefinition: ConversationNodeDefinition<WorkflowErrorSt
 				}
 			}
 			if (event.type === "command/done") {
-				const data = event.data as { readonly commandId?: string } | undefined;
+				const data = event.data as { commandId?: string } | undefined;
 				if (
 					data?.commandId &&
 					trackedWfCommandIds.has(String(data.commandId))
@@ -472,9 +472,9 @@ export const workflowErrorDefinition: ConversationNodeDefinition<WorkflowErrorSt
 		},
 		start(_context, match) {
 			const data = match.event.data as {
-				readonly commandId: string;
-				readonly name: string;
-				readonly args?: string;
+				commandId: string;
+				name: string;
+				args?: string;
 			};
 			return {
 				commandId: String(data.commandId),
@@ -485,8 +485,8 @@ export const workflowErrorDefinition: ConversationNodeDefinition<WorkflowErrorSt
 		},
 		update(context, match) {
 			const data = match.event.data as {
-				readonly kind: string;
-				readonly text?: string;
+				kind: string;
+				text?: string;
 			};
 			return {
 				...context.state,

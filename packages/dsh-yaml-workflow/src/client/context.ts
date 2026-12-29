@@ -9,7 +9,7 @@ import type { ISessions } from "@deepseek-ai/dsh-api-session-controller/client";
 import { createContext, useContext } from "react";
 
 export type WorkflowClientContext = Omit<CordisContext, "sessions"> & {
-	readonly sessions: ISessions;
+	sessions: ISessions;
 };
 
 export const WorkflowClientContext =

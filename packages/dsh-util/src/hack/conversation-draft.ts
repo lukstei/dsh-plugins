@@ -57,7 +57,7 @@ export function readConversationDraft(
 	const draft = record.draft;
 	if (typeof draft === "string") return draft;
 	if (typeof draft === "object" && draft !== null && "text" in draft) {
-		const text = (draft as { readonly text?: unknown }).text;
+		const text = (draft as { text?: unknown }).text;
 		if (typeof text === "string") return text;
 	}
 	return undefined;

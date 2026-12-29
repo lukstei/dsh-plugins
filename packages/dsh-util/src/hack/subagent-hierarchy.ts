@@ -18,11 +18,11 @@ import type { SessionId } from "@deepseek-ai/dsh-session/types";
 /** The hierarchy fields one session list row exposes. */
 export interface SessionHierarchy {
 	/** Coarse durable origin: `subagent` for delegated work, `side` for a continuation, `rewind` for a rewind. */
-	readonly origin?: "subagent" | "side" | "rewind" | undefined;
+	origin?: "subagent" | "side" | "rewind" | undefined;
 	/** The session that started this one, when the row is a child. */
-	readonly parentId?: SessionId | undefined;
+	parentId?: SessionId | undefined;
 	/** Host running state, a display fallback for rows outside the requested ids. */
-	readonly running?: boolean | undefined;
+	running?: boolean | undefined;
 }
 
 /** True when the row is delegated work: its origin is `subagent`. */
@@ -44,7 +44,7 @@ export function isChildSession(summary: SessionHierarchy | undefined): boolean {
  * subagent or not listed; a cycle, a missing parent or a non-subagent parent ends the walk.
  */
 export function subagentChain(
-	byId: Readonly<Record<string, SessionHierarchy | undefined>>,
+	byId: Record<string, SessionHierarchy | undefined>,
 	id: SessionId,
 ): SessionId[] {
 	const chain: SessionId[] = [];
@@ -70,8 +70,8 @@ export function subagentChain(
  * for one update.
  */
 export function activeSubagentParentIds(
-	byId: Readonly<Record<string, SessionHierarchy | undefined>>,
-	statuses?: ReadonlyMap<SessionId, { readonly running?: boolean | undefined }>,
+	byId: Record<string, SessionHierarchy | undefined>,
+	statuses?: ReadonlyMap<SessionId, { running?: boolean | undefined }>,
 ): Set<SessionId> {
 	const parents = new Set<SessionId>();
 	for (const id in byId) {

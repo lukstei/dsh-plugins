@@ -25,26 +25,26 @@ import {
 
 /** Which session a menu row opens, and the file to show. */
 interface ScratchTarget {
-	readonly ownerSessionId: SessionId;
-	readonly path: string;
+	ownerSessionId: SessionId;
+	path: string;
 }
 
 type ScratchMenuLoad =
-	| { readonly status: "loading" }
+	| { status: "loading" }
 	| {
-			readonly status: "ready";
-			readonly groups: readonly ScratchSessionGroup[];
+			status: "ready";
+			groups: ScratchSessionGroup[];
 	  };
 
 const LOADING_MENU: ScratchMenuLoad = { status: "loading" };
 
 /** What the plugin supplies: the listing and the window opener. */
 export interface ScratchFilesInjected {
-	readonly loadScratch: (
+	loadScratch: (
 		sessionId: SessionId,
 		signal: AbortSignal,
 	) => Promise<ScratchLoad>;
-	readonly openFile: (ownerSessionId: SessionId, path: string) => void;
+	openFile: (ownerSessionId: SessionId, path: string) => void;
 }
 
 export type ScratchFilesMenuProps =
@@ -68,8 +68,8 @@ function groupLabel(depth: number): string {
  * - Throws / Errors: Never throws.
  */
 export function buildScratchMenu(load: ScratchMenuLoad): {
-	readonly items: readonly MenuEntry[];
-	readonly targets: ReadonlyMap<string, ScratchTarget>;
+	items: MenuEntry[];
+	targets: Map<string, ScratchTarget>;
 } {
 	const items: MenuEntry[] = [];
 	const targets = new Map<string, ScratchTarget>();
@@ -142,8 +142,8 @@ export function buildScratchMenu(load: ScratchMenuLoad): {
 
 /** Chains keep their reference while their sessions and titles do not move. */
 const isChainEqual = (
-	left: readonly ScratchChainEntry[],
-	right: readonly ScratchChainEntry[],
+	left: ScratchChainEntry[],
+	right: ScratchChainEntry[],
 ): boolean =>
 	left.length === right.length &&
 	left.every(

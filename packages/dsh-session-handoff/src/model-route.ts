@@ -11,7 +11,7 @@
  */
 export function splitProviderModel(
 	route: string,
-): { readonly provider: string; readonly model: string } | undefined {
+): { provider: string; model: string } | undefined {
 	const slash = route.indexOf("/");
 	if (slash <= 0 || slash === route.length - 1) return undefined;
 	return { provider: route.slice(0, slash), model: route.slice(slash + 1) };

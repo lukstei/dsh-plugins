@@ -42,41 +42,41 @@ export * from "./skill.ts";
 export * from "./types.ts";
 
 export interface ScheduleCatalogEntry {
-	readonly id: string;
-	readonly title?: string;
-	readonly prompt?: string;
-	readonly status?: "active" | "paused" | "ended";
-	readonly target?: {
-		readonly kind: string;
-		readonly sessionId?: string;
+	id: string;
+	title?: string;
+	prompt?: string;
+	status?: "active" | "paused" | "ended";
+	target?: {
+		kind: string;
+		sessionId?: string;
 	};
-	readonly involvedSessionIds?: readonly string[];
+	involvedSessionIds?: string[];
 }
 
 export interface ScheduleListRequest {
-	readonly active?: boolean;
-	readonly limit?: number;
-	readonly offset?: number;
+	active?: boolean;
+	limit?: number;
+	offset?: number;
 }
 
 export interface ScheduleListResult {
-	readonly items: readonly ScheduleCatalogEntry[];
-	readonly shown: number;
-	readonly total: number;
-	readonly limit: number;
-	readonly offset: number;
+	items: ScheduleCatalogEntry[];
+	shown: number;
+	total: number;
+	limit: number;
+	offset: number;
 }
 
 export interface ScheduleCreateRequest {
-	readonly title: string;
-	readonly prompt: string;
-	readonly timing: { readonly kind: "every"; readonly every_seconds: number };
-	readonly target: { readonly kind: "session"; readonly sessionId: string };
+	title: string;
+	prompt: string;
+	timing: { kind: "every"; every_seconds: number };
+	target: { kind: "session"; sessionId: string };
 }
 
 export interface ScheduleEditRequest {
-	readonly id: string;
-	readonly action: "delete" | "update";
+	id: string;
+	action: "delete" | "update";
 }
 
 export interface ScheduleService {

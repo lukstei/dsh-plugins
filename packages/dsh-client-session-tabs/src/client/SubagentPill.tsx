@@ -47,9 +47,9 @@ const isSubagentRunning = (
 
 /** The direct children of `parentId` that lead to one of the `askingIds`. */
 const childrenLeadingTo = (
-	byId: Readonly<Record<SessionId, SessionSummary>>,
+	byId: Record<SessionId, SessionSummary>,
 	parentId: SessionId,
-	askingIds: readonly SessionId[],
+	askingIds: SessionId[],
 ): SessionId[] =>
 	askingIds.flatMap((id) => {
 		const direct = subagentChain(byId, id).find(
@@ -59,13 +59,10 @@ const childrenLeadingTo = (
 		return direct === undefined ? [] : [direct];
 	});
 
-const isIdsEqual = (a: readonly SessionId[], b: readonly SessionId[]) =>
+const isIdsEqual = (a: SessionId[], b: SessionId[]) =>
 	a.length === b.length && a.every((id, i) => id === b[i]);
 
-const isSubagentsEqual = (
-	a: readonly SessionSummary[],
-	b: readonly SessionSummary[],
-): boolean =>
+const isSubagentsEqual = (a: SessionSummary[], b: SessionSummary[]): boolean =>
 	a.length === b.length &&
 	a.every(
 		(item, i) =>

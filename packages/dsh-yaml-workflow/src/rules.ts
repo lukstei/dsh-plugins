@@ -8,24 +8,24 @@ import { interpolateTemplate, isFlatChoiceMapping } from "./parser.ts";
 import type { WorkflowDocument, WorkflowStep } from "./types.ts";
 
 export interface ValidationError {
-	readonly rule: string;
-	readonly category: "template" | "output";
-	readonly message: string;
-	readonly stepIndex?: number;
+	rule: string;
+	category: "template" | "output";
+	message: string;
+	stepIndex?: number;
 }
 
 export interface WorkflowValidationContext {
-	readonly doc: WorkflowDocument;
-	readonly args?: Record<string, string>;
+	doc: WorkflowDocument;
+	args?: Record<string, string>;
 }
 
 export type WorkflowRule = (
 	context: WorkflowValidationContext,
-) => readonly ValidationError[];
+) => ValidationError[];
 
 const OUTPUT_REF_REGEX = /\{\{outputs\.([a-zA-Z0-9_-]+)\}\}/g;
 
-function extractDeclaredOutputs(steps: readonly WorkflowStep[]): Map<
+function extractDeclaredOutputs(steps: WorkflowStep[]): Map<
 	string,
 	{
 		stepIndex: number;
@@ -497,7 +497,7 @@ export const ruleForeachOutputReferences: WorkflowRule = (context) => {
  * Purpose: Validates exhaustiveness and unknown choice keys for a choice mapping entry.
  */
 function validateChoiceMappingEntries(
-	choices: readonly string[],
+	choices: string[],
 	choiceMap: Record<string, string>,
 	argName: string,
 	derivedKey?: string,
@@ -601,7 +601,7 @@ export const ruleChoiceMapping: WorkflowRule = (context) => {
 	return errors;
 };
 
-export const WORKFLOW_RULES: readonly WorkflowRule[] = [
+export const WORKFLOW_RULES: WorkflowRule[] = [
 	ruleSubagentOutputRequired,
 	ruleSubagentOutputTypes,
 	ruleDuplicateOutputNames,
@@ -622,7 +622,7 @@ export const WORKFLOW_RULES: readonly WorkflowRule[] = [
  */
 export function validateWorkflow(
 	context: WorkflowValidationContext,
-): readonly ValidationError[] {
+): ValidationError[] {
 	return WORKFLOW_RULES.flatMap((rule) => rule(context));
 }
 
@@ -634,7 +634,7 @@ export function validateWorkflow(
  */
 export function formatValidationErrors(
 	targetPath: string,
-	errors: readonly ValidationError[],
+	errors: ValidationError[],
 ): string {
 	if (errors.length === 0) {
 		return "";

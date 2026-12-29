@@ -201,7 +201,7 @@ function targetText(
 	raw: string,
 	start: number,
 	end: number,
-	replacements: readonly Replacement[],
+	replacements: Replacement[],
 ): string {
 	let out = "";
 	let at = start;
@@ -286,7 +286,7 @@ export interface Box {
  * Merges a range's client rects into one gap-free box per visual line, so inline
  * chips (code spans) and the spaces between them do not break the highlight.
  */
-export function lineBoxes(rects: readonly Box[]): Box[] {
+export function lineBoxes(rects: Box[]): Box[] {
 	const sorted = [...rects].sort((a, b) => a.top - b.top || a.left - b.left);
 	const lines: Box[] = [];
 	for (const r of sorted) {

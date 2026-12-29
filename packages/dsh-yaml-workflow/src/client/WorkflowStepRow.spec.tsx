@@ -56,8 +56,8 @@ function createWaveRun(
 	step: number,
 	status: "running" | "paused" | "aborted" | "completed",
 	wave?: {
-		readonly done: Record<string, string>;
-		readonly failed: Record<string, string>;
+		done: Record<string, string>;
+		failed: Record<string, string>;
 	},
 ): ClientRun {
 	return {

@@ -23,15 +23,15 @@ import type { Session } from "@deepseek-ai/dsh-session";
 /** One plugin record as the caller describes it; the primitive supplies the disguise. */
 export interface PluginRecordWrite {
 	/** Record name; the reader folds on it, so the writer must not invent one. */
-	readonly name: string;
+	name: string;
 	/** The payload as the command channel carries it: JSON text, or "" for a marker record. */
-	readonly args: string;
+	args: string;
 	/** Stable id when the caller derives one from meaning; otherwise `${name}-<uuid>`. */
-	readonly commandId?: CommandId;
+	commandId?: CommandId;
 	/** The outcome to settle immediately after the run; omit for a run-only record. */
-	readonly done?: {
-		readonly kind: "success" | "error";
-		readonly text?: string;
+	done?: {
+		kind: "success" | "error";
+		text?: string;
 	};
 }
 

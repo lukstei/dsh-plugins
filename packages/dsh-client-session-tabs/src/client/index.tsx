@@ -255,7 +255,7 @@ export function apply(ctx: ClientContext): void {
 
 			// Hydrate the persisted session once the session list is ready; the panel exists by now.
 			paneCtx.effect(() => {
-				const archivedSessionIds = (): ReadonlySet<SessionId> =>
+				const archivedSessionIds = (): Set<SessionId> =>
 					new Set(paneCtx.workspaces.list.getSnapshot().archivedSessionIds);
 				const syncSessions = () => {
 					sessionTabsStore.syncSessions(paneSessions, archivedSessionIds());
@@ -348,6 +348,8 @@ export function apply(ctx: ClientContext): void {
 						{},
 						signal,
 					),
+				statFile: (sessionId, path, signal) =>
+					overlayCtx.remote.workspaceFiles.stat(sessionId, { path }, signal),
 				openInSidebar: (hostId, address) =>
 					handOffToSidebar(overlayCtx.sidebarRight, hostId, () =>
 						overlayCtx.sidebarRight.openResource(address),

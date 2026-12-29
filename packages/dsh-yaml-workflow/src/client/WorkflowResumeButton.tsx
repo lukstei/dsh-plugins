@@ -25,8 +25,8 @@ export type WorkflowResumeButtonProps = Pick<
 >;
 
 export interface ResumeButtonDetails {
-	readonly label: string;
-	readonly tooltip: string;
+	label: string;
+	tooltip: string;
 }
 
 /**

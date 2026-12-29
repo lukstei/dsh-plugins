@@ -25,11 +25,11 @@ export type WorkflowCommandCardProps = Pick<
 >;
 
 export interface PausedGateDetails {
-	readonly kind: "gate" | "interrupted" | "failed";
-	readonly gate?: string;
-	readonly nextStepLabel: string;
-	readonly targetName?: string;
-	readonly error?: string;
+	kind: "gate" | "interrupted" | "failed";
+	gate?: string;
+	nextStepLabel: string;
+	targetName?: string;
+	error?: string;
 }
 
 /**
@@ -122,7 +122,7 @@ export function resolveWorkflowCommand(
 function stepPosition(
 	state: Extract<RunState, { status: "aborted" }>,
 	stepCount: number,
-	reachable: readonly number[],
+	reachable: number[],
 ): string {
 	const pos = stepDisplayPosition(state.step, reachable) ?? {
 		index: state.step,

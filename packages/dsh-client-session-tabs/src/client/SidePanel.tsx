@@ -145,11 +145,11 @@ export function SessionPanelToggle() {
 
 /** Props of the panel drawn by `SessionTabsView`. */
 export interface SessionSidePanelProps {
-	readonly renderSlot: PropsRenderSlots<
+	renderSlot: PropsRenderSlots<
 		"sessionTabs.panel.section" | "sessionTabs.panel.section.actions"
 	>["renderSlot"];
 	/** The workspace element; its inline size decides between the docked and the floating card. */
-	readonly container: RefObject<HTMLDivElement | null>;
+	container: RefObject<HTMLDivElement | null>;
 }
 
 /**

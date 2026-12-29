@@ -31,13 +31,11 @@ export type GitReviewCardProps = (
 			turn?: {
 				turn?: number;
 				data?: {
-					get: (
-						key: string,
-					) => { reviews: readonly GitReviewEntry[] } | undefined;
+					get: (key: string) => { reviews: GitReviewEntry[] } | undefined;
 				};
 			};
 			useChat?: UseChat;
-			reviews?: readonly GitReviewEntry[];
+			reviews?: GitReviewEntry[];
 	  }
 ) &
 	InjectFace<GitReviewInjected>;
@@ -64,9 +62,7 @@ function extractEntry(block: unknown, key: string): GitReviewEntry | null {
 	return { id, scope: scope.data };
 }
 
-function useResolvedReviews(
-	props: GitReviewCardProps,
-): readonly GitReviewEntry[] {
+function useResolvedReviews(props: GitReviewCardProps): GitReviewEntry[] {
 	const manualReviews = "reviews" in props ? props.reviews : undefined;
 	const turnDataReviews =
 		"turn" in props && props.turn?.data !== undefined

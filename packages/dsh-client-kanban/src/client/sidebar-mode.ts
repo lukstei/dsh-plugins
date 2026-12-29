@@ -6,7 +6,7 @@ const STORAGE_KEY = "dsh-sidebar-view-mode";
 
 export class SidebarModeStore {
 	private mode: SidebarViewMode;
-	private readonly listeners = new Set<() => void>();
+	private listeners = new Set<() => void>();
 
 	constructor() {
 		try {

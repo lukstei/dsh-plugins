@@ -443,9 +443,8 @@ describe("queued new runs on the effects layer", () => {
 			runner.events.some(
 				(event) =>
 					event.type === "command/run" &&
-					(event.data as { readonly args?: string }).args?.includes(
-						'"kind":"def"',
-					) === true,
+					(event.data as { args?: string }).args?.includes('"kind":"def"') ===
+						true,
 			),
 		);
 		assert.equal(pendingQueuedRun(runner.events, "s-queued"), undefined);

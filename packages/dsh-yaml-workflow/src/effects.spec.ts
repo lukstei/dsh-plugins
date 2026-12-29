@@ -992,7 +992,7 @@ steps:
 });
 
 function createTurnOutcomeAgent(
-	outcomes: readonly SessionEventMap["turn/end"]["reason"][],
+	outcomes: SessionEventMap["turn/end"]["reason"][],
 ) {
 	const events: { type: string; data: unknown }[] = [];
 	const agent = {
@@ -1265,13 +1265,13 @@ describe("dispatchSubagent capability defaults", () => {
 			defaultId?: string | null;
 			registry?: boolean;
 			readFails?: boolean;
-			readFailsFor?: readonly string[];
-			documents?: Readonly<Record<string, string>>;
+			readFailsFor?: string[];
+			documents?: Record<string, string>;
 			resume?: {
-				readonly childId: string;
-				readonly presetId: string;
-				readonly presetBase?: string;
-				readonly presetDropped?: readonly ("agents-md" | "skills")[];
+				childId: string;
+				presetId: string;
+				presetBase?: string;
+				presetDropped?: ("agents-md" | "skills")[];
 			};
 		} = {},
 	) {

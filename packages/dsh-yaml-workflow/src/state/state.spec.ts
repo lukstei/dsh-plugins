@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, test } from "vitest";
 import {
 	fold,
@@ -47,7 +47,7 @@ const failed = (resumeAt: number): RunEvent => ({
 const resumed: RunEvent = { ...env, type: "resumed" };
 const aborted: RunEvent = { ...env, type: "aborted" };
 
-const last = (log: readonly RunEvent[], owner = O): RunState => {
+const last = (log: RunEvent[], owner = O): RunState => {
 	const { state } = fold(log, owner);
 	assert.ok(state);
 	return state;
@@ -229,12 +229,12 @@ describe("scenarios", () => {
 			offerSaveOutput,
 			stepDisplay,
 		} = selectorsForTest;
-		const table: ReadonlyArray<{
+		const table: {
 			name: string;
 			log: RunEvent[];
 			want: [boolean, boolean, boolean, number | undefined, boolean];
 			display: string[];
-		}> = [
+		}[] = [
 			{
 				name: "running",
 				log: [init(3), done(0)],
@@ -371,7 +371,7 @@ const ownLog = fc
 	);
 
 /** Rewrites each pause's `resumeAt` to the value D5 requires for the live step, so generated pauses are legal. */
-function alignPauses(log: readonly RunEvent[]): RunEvent[] {
+function alignPauses(log: RunEvent[]): RunEvent[] {
 	let live: RunState | undefined;
 	return log.map((event) => {
 		const aligned: RunEvent =

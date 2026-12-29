@@ -9,15 +9,15 @@ import type { RunState, WaveProgress } from "../state/index.ts";
 export const TEST_OWNER = "test-session";
 
 export interface RunStateSpec {
-	readonly status: RunState["status"];
-	readonly step: number;
+	status: RunState["status"];
+	step: number;
 	/** Pause kind; a paused run defaults to a gate. */
-	readonly reason?: "gate" | "interrupted" | "failed";
-	readonly error?: string;
-	readonly outputs?: Readonly<Record<string, string>>;
-	readonly runId?: string;
-	readonly stepCount?: number;
-	readonly wave?: WaveProgress;
+	reason?: "gate" | "interrupted" | "failed";
+	error?: string;
+	outputs?: Record<string, string>;
+	runId?: string;
+	stepCount?: number;
+	wave?: WaveProgress;
 }
 
 /**

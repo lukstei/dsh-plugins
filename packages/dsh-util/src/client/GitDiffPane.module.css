@@ -334,6 +334,11 @@
 	color: var(--dsw-alias-label-primary);
 	transition: background-color 120ms ease;
 }
+.reviewCard:focus-visible {
+	outline: none;
+	box-shadow: inset 0 0 0 2px
+		var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}
 :global(body[data-ds-dark-theme]) .reviewCard {
 	background: var(--deliverable-fill, var(--dsw-static-neutral-850));
 }
@@ -347,11 +352,6 @@
 }
 .reviewCard[data-clickable="true"] {
 	cursor: pointer;
-}
-.reviewCard:focus-visible {
-	outline: none;
-	box-shadow: inset 0 0 0 2px
-		var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
 .reviewIcon {
 	position: relative;

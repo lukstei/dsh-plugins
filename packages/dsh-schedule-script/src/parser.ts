@@ -4,21 +4,21 @@ import {
 } from "./types.ts";
 
 interface RawReminder {
-	readonly schedule_id: string;
-	readonly occurrence_at?: string;
-	readonly reminder_prompt: string;
-	readonly [key: string]: unknown;
+	schedule_id: string;
+	occurrence_at?: string;
+	reminder_prompt: string;
+	[key: string]: unknown;
 }
 
 interface ParsedScriptJob {
-	readonly scheduleId: string;
-	readonly reminder: RawReminder;
-	readonly payload: ScheduleScriptPromptPayload;
+	scheduleId: string;
+	reminder: RawReminder;
+	payload: ScheduleScriptPromptPayload;
 }
 
 interface ParsedBatch {
-	readonly scripts: readonly ParsedScriptJob[];
-	readonly remainingReminders: readonly RawReminder[];
+	scripts: ParsedScriptJob[];
+	remainingReminders: RawReminder[];
 }
 
 export function formatScriptPrompt(
@@ -114,7 +114,7 @@ export function parseReminderBatch(messageText: string): ParsedBatch | null {
 }
 
 export function formatRemainingBatch(
-	remainingReminders: readonly RawReminder[],
+	remainingReminders: RawReminder[],
 	originalText: string,
 ): string {
 	const lineIdx = originalText.indexOf("reminders_json:");
@@ -127,7 +127,7 @@ export function formatRemainingBatch(
 }
 
 export function formatWakingPrompt(
-	scriptPrompts: readonly string[],
+	scriptPrompts: string[],
 	remainingBatchText?: string,
 ): string {
 	const parts = scriptPrompts.filter(Boolean);

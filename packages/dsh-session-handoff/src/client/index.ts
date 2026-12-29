@@ -49,8 +49,8 @@ const ATTACHMENTS_DROPPED_NOTICE =
 	"Attached files or images from the previous session's draft were not carried over.";
 
 interface CarryoverDraft {
-	readonly prompt?: string;
-	readonly droppedAttachments: boolean;
+	prompt?: string;
+	droppedAttachments: boolean;
 }
 
 function extractCarryoverDraft(state: InputState): CarryoverDraft | undefined {
@@ -139,11 +139,11 @@ export function apply(ctx: Context): void {
 							.load();
 						// smell: ModelProviderGroup resolves to any because @deepseek-ai/dsh-api-settings-controller is only in dsh-client-ui-model-selection devDependencies
 						const groups: readonly {
-							readonly id: string;
-							readonly name: string;
-							readonly models: readonly {
-								readonly id: string;
-								readonly name: string;
+							id: string;
+							name: string;
+							models: readonly {
+								id: string;
+								name: string;
 							}[];
 						}[] = state.groups;
 						return groups.flatMap((group) =>

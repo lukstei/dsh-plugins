@@ -15,46 +15,46 @@ type FactoryProps<F extends keyof SlotFactoryMap & string> =
 
 type FactoryOverlay = {
 	[F in keyof SlotFactoryMap & string]: {
-		readonly kind: "slot";
-		readonly slotName: F;
-		readonly title: string;
-		readonly badge?: string;
-		readonly props: FactoryProps<F>;
+		kind: "slot";
+		slotName: F;
+		title: string;
+		badge?: string;
+		props: FactoryProps<F>;
 	};
 }[keyof SlotFactoryMap & string];
 
 export type TabOverlay =
 	| {
-			readonly kind: "session";
-			readonly target: SessionTarget;
-			readonly title: string;
-			readonly reference: SessionReference;
+			kind: "session";
+			target: SessionTarget;
+			title: string;
+			reference: SessionReference;
 	  }
 	| FactoryOverlay
 	| {
-			readonly kind: "file";
-			readonly address: string;
-			readonly ownerSessionId: SessionId;
-			readonly path: string;
-			readonly title: string;
-			readonly fullPath?: string;
-			readonly line?: number;
-			readonly endLine?: number;
+			kind: "file";
+			address: string;
+			ownerSessionId: SessionId;
+			path: string;
+			title: string;
+			fullPath?: string;
+			line?: number;
+			endLine?: number;
 			/** Complete text of a text/markdown file; set only once every page has loaded. */
-			readonly contents?: string;
+			contents?: string;
 			/** A Markdown window showing its source instead of the rendered document. */
-			readonly source?: boolean;
+			source?: boolean;
 			/** Last scroll position, kept so the window reopens where the user left it. */
-			readonly scrollTop?: number;
+			scrollTop?: number;
 	  };
 
 /** What `ISessionTabs.open` can layer over the shown session. */
 export type OverlayTarget =
 	| {
-			readonly kind: "session";
-			readonly target: SessionTarget;
+			kind: "session";
+			target: SessionTarget;
 			/** Defaults to the session's display title. */
-			readonly title?: string;
+			title?: string;
 	  }
 	| Omit<
 			Extract<TabOverlay, { kind: "file" }>,
@@ -63,19 +63,17 @@ export type OverlayTarget =
 	| FactoryOverlay;
 
 /** What the workspace shows after a close. */
-export type NextView =
-	| { readonly sessionId: SessionId }
-	| { readonly panelId: string | null };
+export type NextView = { sessionId: SessionId } | { panelId: string | null };
 
 export interface SessionTabsState {
 	/** The one session the workspace shows. */
-	readonly selectedId: SessionId | undefined;
+	selectedId: SessionId | undefined;
 	/** The shown session is open in the upstream native view instead of the workspace. */
-	readonly native: boolean;
+	native: boolean;
 	/** Top window per host session. */
-	readonly overlays: ReadonlyMap<SessionId, TabOverlay>;
+	overlays: Map<SessionId, TabOverlay>;
 	/** Every host's subwindows, oldest first; `overlays` holds the last of each. */
-	readonly overlayStacks: ReadonlyMap<SessionId, readonly TabOverlay[]>;
+	overlayStacks: Map<SessionId, TabOverlay[]>;
 }
 
 export interface ISessionTabs {
@@ -129,11 +127,11 @@ export interface ISessionTabs {
 export type OpenOptions =
 	| {
 			/** Push onto the stack: for opens that come from inside a subwindow. */
-			readonly stack: true;
+			stack: true;
 	  }
 	| {
 			/** Keep the first `from` windows and drop the rest before pushing. */
-			readonly from: number;
+			from: number;
 	  };
 
 declare module "@deepseek-ai/cordis" {

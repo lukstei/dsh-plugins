@@ -37,8 +37,8 @@ import {
 import { useStore } from "./use-kanban.ts";
 
 export interface KanbanSearchApi {
-	readonly searchSessions: TypertRemoteNamespaceMap["kanban"]["search"];
-	readonly searchSessionEvents: TypertRemoteNamespaceMap["kanban"]["searchEvents"];
+	searchSessions: TypertRemoteNamespaceMap["kanban"]["search"];
+	searchSessionEvents: TypertRemoteNamespaceMap["kanban"]["searchEvents"];
 }
 
 const EMPTY_SEARCH_STORE: ObservableSnapshot<KanbanSearchApi | undefined> = {
@@ -46,10 +46,10 @@ const EMPTY_SEARCH_STORE: ObservableSnapshot<KanbanSearchApi | undefined> = {
 	subscribe: () => () => {},
 };
 
-const SEARCH_MODE_OPTIONS: readonly {
-	readonly label: string;
-	readonly hint: string;
-	readonly mode?: KanbanSearchMode;
+const SEARCH_MODE_OPTIONS: {
+	label: string;
+	hint: string;
+	mode?: KanbanSearchMode;
 }[] = [
 	{ label: "Title", hint: "Filter the board by session title" },
 	{ label: "Messages", hint: "Search prompts and replies", mode: "messages" },
@@ -62,39 +62,33 @@ const SEARCH_MODE_OPTIONS: readonly {
 ];
 
 export interface KanbanPaneInjected {
-	readonly sessionsList: ObservableSnapshot<SessionListState>;
-	readonly workspacesList: ObservableSnapshot<WorkspaceSnapshot>;
-	readonly boardStore: ObservableSnapshot<KanbanBoard>;
-	readonly searchSessions?: TypertRemoteNamespaceMap["kanban"]["search"];
-	readonly searchSessionEvents?: TypertRemoteNamespaceMap["kanban"]["searchEvents"];
-	readonly searchStore?: ObservableSnapshot<KanbanSearchApi | undefined>;
-	readonly searchViewStore: KanbanSearchViewStore;
-	readonly searchResultLimit: number;
-	readonly currentSessionId?: SessionId;
-	readonly selectPanel: (id: string | null) => void;
-	readonly fillStatus?: (ids: readonly SessionId[]) => void;
-	readonly startTask: (workspaceId?: WorkspaceId) => Promise<void>;
-	readonly prepareTask: (
-		prompt: string,
-		workspaceId?: WorkspaceId,
-	) => Promise<void>;
-	readonly startPreparedTask: (id: SessionId, prompt: string) => Promise<void>;
-	readonly selectSession: (id: SessionId) => void;
-	readonly openSessionLink: (ownerId: SessionId, id: SessionId) => void;
-	readonly markDone: (id: SessionId) => Promise<void>;
-	readonly reopen: (id: SessionId) => Promise<void>;
-	readonly deleteSession: (id: SessionId) => Promise<void>;
-	readonly holdSession: (id: SessionId) => Promise<void>;
-	readonly unholdSession: (id: SessionId) => Promise<void>;
-	readonly pinSession: (id: SessionId) => Promise<void>;
-	readonly unpinSession: (id: SessionId) => Promise<void>;
+	sessionsList: ObservableSnapshot<SessionListState>;
+	workspacesList: ObservableSnapshot<WorkspaceSnapshot>;
+	boardStore: ObservableSnapshot<KanbanBoard>;
+	searchSessions?: TypertRemoteNamespaceMap["kanban"]["search"];
+	searchSessionEvents?: TypertRemoteNamespaceMap["kanban"]["searchEvents"];
+	searchStore?: ObservableSnapshot<KanbanSearchApi | undefined>;
+	searchViewStore: KanbanSearchViewStore;
+	searchResultLimit: number;
+	currentSessionId?: SessionId;
+	selectPanel: (id: string | null) => void;
+	fillStatus?: (ids: SessionId[]) => void;
+	startTask: (workspaceId?: WorkspaceId) => Promise<void>;
+	prepareTask: (prompt: string, workspaceId?: WorkspaceId) => Promise<void>;
+	startPreparedTask: (id: SessionId, prompt: string) => Promise<void>;
+	selectSession: (id: SessionId) => void;
+	openSessionLink: (ownerId: SessionId, id: SessionId) => void;
+	markDone: (id: SessionId) => Promise<void>;
+	reopen: (id: SessionId) => Promise<void>;
+	deleteSession: (id: SessionId) => Promise<void>;
+	holdSession: (id: SessionId) => Promise<void>;
+	unholdSession: (id: SessionId) => Promise<void>;
+	pinSession: (id: SessionId) => Promise<void>;
+	unpinSession: (id: SessionId) => Promise<void>;
 }
 
 export type KanbanPaneProps = InjectFace<KanbanPaneInjected> & {
-	readonly renderPreview: (
-		id: SessionId,
-		jump: KanbanJump | undefined,
-	) => ReactNode;
+	renderPreview: (id: SessionId, jump: KanbanJump | undefined) => ReactNode;
 };
 
 /**
@@ -164,20 +158,20 @@ export function KanbanPane({
 		  }
 	>({ status: "pending" });
 	const [eventSearch, setEventSearch] = useState<{
-		readonly query: string;
-		readonly role: KanbanSearchRole | undefined;
-		readonly sessionId: SessionId;
-		readonly items: readonly KanbanSearchEventMatch[];
-		readonly nextCursor?: number;
-		readonly complete: boolean;
-		readonly error?: string;
+		query: string;
+		role: KanbanSearchRole | undefined;
+		sessionId: SessionId;
+		items: KanbanSearchEventMatch[];
+		nextCursor?: number;
+		complete: boolean;
+		error?: string;
 	} | null>(null);
 	const [loadMoreRequest, setLoadMoreRequest] = useState<{
-		readonly query: string;
-		readonly role: KanbanSearchRole | undefined;
-		readonly sessionId: SessionId;
-		readonly cursor: number;
-		readonly baseItems: readonly KanbanSearchEventMatch[];
+		query: string;
+		role: KanbanSearchRole | undefined;
+		sessionId: SessionId;
+		cursor: number;
+		baseItems: KanbanSearchEventMatch[];
 	} | null>(null);
 
 	useEffect(() => {

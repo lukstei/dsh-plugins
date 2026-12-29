@@ -5,8 +5,8 @@ import {
 	type SessionLogSource,
 } from "./session-log-refold.ts";
 
-function sourceOf(events: readonly SessionEventRecord[]): SessionLogSource & {
-	events: readonly SessionEventRecord[];
+function sourceOf(events: SessionEventRecord[]): SessionLogSource & {
+	events: SessionEventRecord[];
 } {
 	return {
 		events,

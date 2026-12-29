@@ -20,24 +20,24 @@ import type {
 import type { TemplateOutputs } from "./outputs.ts";
 
 export type StepPlan =
-	| { readonly kind: "skip" }
-	| { readonly kind: "print"; readonly text: string }
+	| { kind: "skip" }
+	| { kind: "print"; text: string }
 	| {
-			readonly kind: "prompt";
-			readonly promptText: string;
-			readonly stepLabel: string;
-			readonly gate: string | undefined;
+			kind: "prompt";
+			promptText: string;
+			stepLabel: string;
+			gate: string | undefined;
 	  };
 
 export interface PlanInput {
-	readonly doc: WorkflowDocument;
-	readonly invocation: WorkflowInvocation;
-	readonly stepIndex: number;
-	readonly step: Exclude<WorkflowStep, { kind: "subagent" }>;
-	readonly outputs: TemplateOutputs;
-	readonly resolvedOutputPaths: Readonly<Record<string, string>>;
-	readonly rerun: boolean;
-	readonly instructions: string | undefined;
+	doc: WorkflowDocument;
+	invocation: WorkflowInvocation;
+	stepIndex: number;
+	step: Exclude<WorkflowStep, { kind: "subagent" }>;
+	outputs: TemplateOutputs;
+	resolvedOutputPaths: Record<string, string>;
+	rerun: boolean;
+	instructions: string | undefined;
 }
 
 /**

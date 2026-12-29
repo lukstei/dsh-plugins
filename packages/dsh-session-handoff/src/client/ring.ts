@@ -45,15 +45,15 @@ export function HandoffRing({
 	const running = useSession((session) => session.running);
 	const [acpState, setAcpState] = useState<
 		| {
-				readonly sessionId: SessionStandardProps["sessionId"];
-				readonly usage: AcpUsage | undefined;
+				sessionId: SessionStandardProps["sessionId"];
+				usage: AcpUsage | undefined;
 		  }
 		| undefined
 	>(undefined);
 	const [routeState, setRouteState] = useState<
 		| {
-				readonly sessionId: SessionStandardProps["sessionId"];
-				readonly route: { provider: string; model: string } | undefined;
+				sessionId: SessionStandardProps["sessionId"];
+				route: { provider: string; model: string } | undefined;
 		  }
 		| undefined
 	>(undefined);

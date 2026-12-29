@@ -1,20 +1,20 @@
 import { playSound, type SoundEvent } from "./sound.ts";
 
 export interface NotificationPresentation {
-	readonly actions?: readonly {
-		readonly action: string;
-		readonly title: string;
+	actions?: readonly {
+		action: string;
+		title: string;
 	}[];
-	readonly data?: Record<string, unknown>;
-	readonly tag?: string;
-	readonly renotify?: boolean;
-	readonly requireInteraction?: boolean;
+	data?: Record<string, unknown>;
+	tag?: string;
+	renotify?: boolean;
+	requireInteraction?: boolean;
 }
 
 export interface NotificationDeliveryOptions {
-	readonly notification?: boolean;
-	readonly sound?: boolean;
-	readonly onClick?: () => void;
+	notification?: boolean;
+	sound?: boolean;
+	onClick?: () => void;
 }
 
 interface RichNotificationOptions extends NotificationOptions {

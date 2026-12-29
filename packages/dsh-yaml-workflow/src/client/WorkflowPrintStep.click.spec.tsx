@@ -32,9 +32,9 @@ describe("WorkflowPrintStepView clicks and quoting", () => {
 	});
 
 	async function mount(options: {
-		readonly expanded: boolean;
-		readonly overflowing: boolean;
-		readonly body?: ReactNode;
+		expanded: boolean;
+		overflowing: boolean;
+		body?: ReactNode;
 	}): Promise<{
 		onToggle: ReturnType<typeof vi.fn>;
 		step: HTMLDivElement;

@@ -101,16 +101,16 @@
 .vp-doc .comparison-table table {
 	table-layout: fixed;
 }
+.vp-doc .comparison-table th,
+.vp-doc .comparison-table td {
+	overflow-wrap: anywhere;
+}
 .vp-doc .comparison-table thead td {
 	width: 22%;
 	background-color: var(--vp-c-bg-soft);
 }
 .vp-doc .comparison-table tbody th {
 	background-color: transparent;
-}
-.vp-doc .comparison-table th,
-.vp-doc .comparison-table td {
-	overflow-wrap: anywhere;
 }
 .vp-doc h4 {
 	margin-top: 28px;

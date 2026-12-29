@@ -9,28 +9,28 @@ import { KanbanLoading } from "./KanbanLoading.tsx";
 import { getKanbanSessionTitle, getSessionTurnStart } from "./store.ts";
 
 export interface KanbanSearchHit {
-	readonly session: SessionSummary;
-	readonly lane: KanbanLane;
-	readonly snippet: string;
-	readonly highlights: readonly KanbanHighlightSpan[];
+	session: SessionSummary;
+	lane: KanbanLane;
+	snippet: string;
+	highlights: KanbanHighlightSpan[];
 }
 
 export interface KanbanSearchEventMatch {
-	readonly seq: number;
-	readonly type: "user/message" | "assistant/message";
-	readonly time: number;
-	readonly snippet: string;
-	readonly highlights: readonly KanbanHighlightSpan[];
+	seq: number;
+	type: "user/message" | "assistant/message";
+	time: number;
+	snippet: string;
+	highlights: KanbanHighlightSpan[];
 }
 
 export interface KanbanSessionMatches {
-	readonly loading: boolean;
-	readonly loadingMore: boolean;
-	readonly items: readonly KanbanSearchEventMatch[];
-	readonly hasMore: boolean;
-	readonly complete: boolean;
-	readonly error?: string;
-	readonly onLoadMore: () => void;
+	loading: boolean;
+	loadingMore: boolean;
+	items: KanbanSearchEventMatch[];
+	hasMore: boolean;
+	complete: boolean;
+	error?: string;
+	onLoadMore: () => void;
 }
 
 const LANE_LABELS: Record<KanbanLane, string> = {
@@ -48,7 +48,7 @@ const MATCH_ROLE_LABELS: Record<KanbanSearchEventMatch["type"], string> = {
 /** Wrap provider UTF-16 highlight intervals in <mark> without disturbing offsets. */
 function highlightSpans(
 	text: string,
-	highlights: readonly KanbanHighlightSpan[],
+	highlights: KanbanHighlightSpan[],
 ): ReactNode[] {
 	if (highlights.length === 0) return [text];
 	const parts: ReactNode[] = [];
@@ -65,7 +65,7 @@ function highlightSpans(
 	return parts;
 }
 
-function ChevronIcon({ expanded }: { readonly expanded: boolean }) {
+function ChevronIcon({ expanded }: { expanded: boolean }) {
 	return (
 		<svg
 			width="12"
@@ -107,20 +107,20 @@ export function KanbanSearchResults({
 	initialScrollTop,
 	onResultsScroll,
 }: {
-	readonly hits: readonly KanbanSearchHit[];
-	readonly query: string;
-	readonly focusedId?: SessionId;
-	readonly matches?: KanbanSessionMatches;
-	readonly preview: ReactNode;
-	readonly searching?: boolean;
-	readonly searchingLabel?: string;
-	readonly hasError?: boolean;
-	readonly onFocus: (id: SessionId) => void;
-	readonly onOpen: (id: SessionId) => void;
-	readonly onJump: (seq: number) => void;
-	readonly onClear?: () => void;
-	readonly initialScrollTop: number;
-	readonly onResultsScroll: (scrollTop: number) => void;
+	hits: KanbanSearchHit[];
+	query: string;
+	focusedId?: SessionId;
+	matches?: KanbanSessionMatches;
+	preview: ReactNode;
+	searching?: boolean;
+	searchingLabel?: string;
+	hasError?: boolean;
+	onFocus: (id: SessionId) => void;
+	onOpen: (id: SessionId) => void;
+	onJump: (seq: number) => void;
+	onClear?: () => void;
+	initialScrollTop: number;
+	onResultsScroll: (scrollTop: number) => void;
 }) {
 	// edge case: keyed by query so a new search reopens the list
 	const [collapsedQuery, setCollapsedQuery] = useState<string>();

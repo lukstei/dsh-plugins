@@ -115,7 +115,7 @@ export function installNavigation(
 	// recorded for the rest of its dispatch.
 	let clickInWindow = false;
 	const WINDOW_SELECTOR = `.${SIDE_WINDOW_CLASS}, .${OVERLAY_VIEW_CLASS}`;
-	const openOptions = (): { readonly stack: true } | undefined =>
+	const openOptions = (): { stack: true } | undefined =>
 		clickInWindow ? { stack: true } : undefined;
 	const recordClickOrigin = (event: MouseEvent): void => {
 		clickInWindow =

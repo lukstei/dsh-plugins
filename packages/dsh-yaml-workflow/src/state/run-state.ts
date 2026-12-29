@@ -7,48 +7,45 @@
 import type { PauseReason } from "./events.ts";
 
 export interface WaveProgress {
-	readonly done: Readonly<Record<string, string>>;
-	readonly failed: Readonly<Record<string, string>>;
+	done: Record<string, string>;
+	failed: Record<string, string>;
 }
 
 interface RunBase {
-	readonly runId: string;
-	readonly owner: string;
-	readonly stepCount: number;
-	readonly outputs: Readonly<Record<string, string>>;
+	runId: string;
+	owner: string;
+	stepCount: number;
+	outputs: Record<string, string>;
 }
 
 export interface RunningState extends RunBase {
-	readonly status: "running";
+	status: "running";
 	/** Step being run. */
-	readonly step: number;
-	readonly wave: WaveProgress | undefined;
-	readonly resumedWith: string | undefined;
+	step: number;
+	wave: WaveProgress | undefined;
+	resumedWith: string | undefined;
 	/** True while the step is a re-run after an interruption or failure (not after a gate). */
-	readonly rerun: boolean;
+	rerun: boolean;
 }
 
 export interface PausedState extends RunBase {
-	readonly status: "paused";
+	status: "paused";
 	/** Step paused on. */
-	readonly step: number;
-	readonly wave: WaveProgress | undefined;
-	readonly reason: PauseReason;
+	step: number;
+	wave: WaveProgress | undefined;
+	reason: PauseReason;
 }
 
 /** Terminal; only reachable via explicit discard. */
 export interface AbortedState extends RunBase {
-	readonly status: "aborted";
-	readonly step: number;
+	status: "aborted";
+	step: number;
 }
 
 /** Terminal. */
 export interface CompletedState extends RunBase {
-	readonly status: "completed";
+	status: "completed";
 }
 
 export type RunState =
-	| RunningState
-	| PausedState
-	| AbortedState
-	| CompletedState;
+	RunningState | PausedState | AbortedState | CompletedState;

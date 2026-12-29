@@ -13,8 +13,7 @@ import type {
 } from "./run-state.ts";
 
 export type ReduceResult =
-	| { readonly ok: true; readonly state: RunState }
-	| { readonly ok: false; readonly reason: string };
+	{ ok: true; state: RunState } | { ok: false; reason: string };
 
 const rejected = (reason: string): ReduceResult => ({ ok: false, reason });
 const accepted = (state: RunState): ReduceResult => ({ ok: true, state });
@@ -56,7 +55,7 @@ function dropStepWave(
 	step: number,
 ): WaveProgress | undefined {
 	if (wave === undefined) return undefined;
-	const keep = (record: Readonly<Record<string, string>>) =>
+	const keep = (record: Record<string, string>) =>
 		Object.fromEntries(
 			Object.entries(record).filter(([key]) => !key.startsWith(`${step}:`)),
 		);
@@ -67,7 +66,7 @@ function dropStepWave(
 }
 
 function omit(
-	record: Readonly<Record<string, string>>,
+	record: Record<string, string>,
 	key: string,
 ): Record<string, string> {
 	const { [key]: _removed, ...rest } = record;

@@ -123,6 +123,7 @@ vi.mock("@lukstei/dsh-util/client/QuoteSource.tsx", () => ({
 }));
 
 import {
+	overlayFileCandidates,
 	resolveOverlayFilePath,
 	syncLinkedLineHighlight,
 	TabOverlayContent,
@@ -526,6 +527,199 @@ describe("TabOverlayContent code file preview", () => {
 		expect(
 			resolveOverlayFilePath("C:\\repo\\docs\\plan.md", "..\\src\\app.ts"),
 		).toBe("C:/repo/src/app.ts");
+	});
+
+	it("orders Markdown file link candidates document-relative first with workspace-root fallback", () => {
+		expect(
+			overlayFileCandidates("/repo", "/repo/docs/plan.md", "/abs.ts"),
+		).toEqual(["/abs.ts"]);
+		expect(
+			overlayFileCandidates(
+				"/repo",
+				"/repo/.agents/scratch/session-1/tracker.md",
+				"packages/util-sandbox/src/invocation.ts",
+			),
+		).toEqual([
+			"/repo/.agents/scratch/session-1/packages/util-sandbox/src/invocation.ts",
+			"/repo/packages/util-sandbox/src/invocation.ts",
+		]);
+		// Deduplicates when the open document sits directly in the workspace root
+		expect(
+			overlayFileCandidates(
+				"/repo",
+				"/repo/README.md",
+				"packages/util-sandbox/src/invocation.ts",
+			),
+		).toEqual(["/repo/packages/util-sandbox/src/invocation.ts"]);
+		// Drops fallback when ownerCwd is absent
+		expect(
+			overlayFileCandidates(undefined, "/repo/docs/plan.md", "./notes.md"),
+		).toEqual(["/repo/docs/notes.md"]);
+	});
+
+	it("falls back to workspace root when a document-relative Markdown link does not exist", async () => {
+		const scratchDoc = "/repo/.agents/scratch/session-1/tracker.md";
+		const workspaceTarget = "/repo/packages/util-sandbox/src/invocation.ts";
+		mocks.overlayState.set(hostSessionId, {
+			kind: "file",
+			path: ".agents/scratch/session-1/tracker.md",
+			fullPath: scratchDoc,
+			ownerSessionId: hostSessionId,
+			address: `dsh-resource://file/session/session-host/${scratchDoc}`,
+			title: "tracker.md",
+		});
+
+		const readFile = vi.fn(async () => ({
+			ok: true as const,
+			value: {
+				text: "[ref](packages/util-sandbox/src/invocation.ts#L102)",
+				lines: 1,
+				offset: 1,
+				eof: true,
+			},
+		}));
+		const useSessions = vi.fn((sel) =>
+			sel({ byId: { [hostSessionId]: { cwd: "/repo" } } }),
+		);
+		const existing = new Set<string>([
+			workspaceTarget,
+			"/repo/.agents/scratch/session-1/notes.md",
+		]);
+		const statFile = vi.fn(async (_sid: SessionId, path: string) =>
+			existing.has(path)
+				? ({ ok: true as const, value: { absolutePath: path } } as never)
+				: ({
+						ok: false as const,
+						error: {
+							code: "workspace-file/not-found",
+							message: `no entry at "${path}"`,
+						},
+					} as never),
+		);
+
+		const renderOverlay = () => {
+			stateIndex = 0;
+			TabOverlayContent({
+				sessionId: hostSessionId,
+				hostSessionId,
+				useSession: vi.fn((sel) => sel({ blank: false, openState: "open" })),
+				useConversation: vi.fn((sel) => sel({ activeTargets: new Set() })),
+				useSessions,
+				renderFactorySlot: vi.fn(),
+				readFile: readFile as never,
+				readBytes: vi.fn() as never,
+				statFile: statFile as never,
+				openInSidebar: vi.fn(),
+			} as never);
+		};
+
+		renderOverlay();
+		effectCallback?.();
+		await new Promise((r) => setTimeout(r, 10));
+		renderOverlay();
+
+		const delegateProps = mocks.markdownDelegateProps as {
+			openFile?: (path: string, options?: { line?: number }) => void;
+		};
+
+		// 1. Document-relative miss + workspace-root hit -> opens workspace root file
+		delegateProps.openFile?.("packages/util-sandbox/src/invocation.ts", {
+			line: 102,
+		});
+		await new Promise((r) => setTimeout(r, 10));
+		expect(mocks.open).toHaveBeenLastCalledWith(
+			hostSessionId,
+			{
+				kind: "file",
+				address: `dsh-resource://file/session/session-host/${workspaceTarget}`,
+				ownerSessionId: hostSessionId,
+				path: workspaceTarget,
+				line: 102,
+				endLine: undefined,
+			},
+			{ stack: true },
+		);
+		expect(statFile).toHaveBeenCalledTimes(2);
+
+		// 2. Document-relative hit -> opens relative file with only one stat call
+		statFile.mockClear();
+		delegateProps.openFile?.("./notes.md");
+		await new Promise((r) => setTimeout(r, 10));
+		expect(mocks.open).toHaveBeenLastCalledWith(
+			hostSessionId,
+			{
+				kind: "file",
+				address:
+					"dsh-resource://file/session/session-host//repo/.agents/scratch/session-1/notes.md",
+				ownerSessionId: hostSessionId,
+				path: "/repo/.agents/scratch/session-1/notes.md",
+				line: undefined,
+				endLine: undefined,
+			},
+			{ stack: true },
+		);
+		expect(statFile).toHaveBeenCalledTimes(1);
+
+		// 3. Both miss -> opens RFC 3986 document-relative path
+		statFile.mockClear();
+		delegateProps.openFile?.("missing.ts");
+		await new Promise((r) => setTimeout(r, 10));
+		expect(mocks.open).toHaveBeenLastCalledWith(
+			hostSessionId,
+			{
+				kind: "file",
+				address:
+					"dsh-resource://file/session/session-host//repo/.agents/scratch/session-1/missing.ts",
+				ownerSessionId: hostSessionId,
+				path: "/repo/.agents/scratch/session-1/missing.ts",
+				line: undefined,
+				endLine: undefined,
+			},
+			{ stack: true },
+		);
+
+		// 4. Absolute path -> opens directly without calling statFile
+		statFile.mockClear();
+		delegateProps.openFile?.("/abs/file.ts", { line: 5 });
+		expect(mocks.open).toHaveBeenLastCalledWith(
+			hostSessionId,
+			{
+				kind: "file",
+				address: "dsh-resource://file/session/session-host//abs/file.ts",
+				ownerSessionId: hostSessionId,
+				path: "/abs/file.ts",
+				line: 5,
+				endLine: undefined,
+			},
+			{ stack: true },
+		);
+		expect(statFile).not.toHaveBeenCalled();
+
+		// 5. Non-not-found error on primary -> does not fall back to workspace root
+		statFile.mockClear();
+		statFile.mockResolvedValueOnce({
+			ok: false as const,
+			error: {
+				code: "workspace-file/not-regular-file",
+				message: "is a directory",
+			},
+		} as never);
+		delegateProps.openFile?.("packages/util-sandbox/src/invocation.ts");
+		await new Promise((r) => setTimeout(r, 10));
+		expect(mocks.open).toHaveBeenLastCalledWith(
+			hostSessionId,
+			{
+				kind: "file",
+				address:
+					"dsh-resource://file/session/session-host//repo/.agents/scratch/session-1/packages/util-sandbox/src/invocation.ts",
+				ownerSessionId: hostSessionId,
+				path: "/repo/.agents/scratch/session-1/packages/util-sandbox/src/invocation.ts",
+				line: undefined,
+				endLine: undefined,
+			},
+			{ stack: true },
+		);
+		expect(statFile).toHaveBeenCalledTimes(1);
 	});
 
 	it("provides MarkdownDelegateProvider.openFile that pushes absolute and relative links with line numbers", async () => {

@@ -80,7 +80,7 @@ export function useKanban(
 	workspacesList: ObservableSnapshot<WorkspaceSnapshot>,
 	sessionStatus: ObservableSnapshot<SessionStatusSnapshot>,
 	now?: number,
-	opened?: ReadonlyMap<SessionId, number>,
+	opened?: Map<SessionId, number>,
 ): KanbanBoard {
 	const sessions = useStore(sessionsList);
 	const workspaces = useStore(workspacesList);

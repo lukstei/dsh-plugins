@@ -11,9 +11,9 @@ import { CheckIcon, CopyIcon } from "./icons.tsx";
 import { WorkflowStyles } from "./WorkflowStyles.tsx";
 
 export interface WorkflowErrorChatData {
-	readonly name?: string;
-	readonly args?: string | null;
-	readonly text: string;
+	name?: string;
+	args?: string | null;
+	text: string;
 }
 
 export type WorkflowErrorCardProps = Pick<
@@ -25,8 +25,8 @@ export type WorkflowErrorCardProps = Pick<
  * Reconstructs the original slash command invocation string from error chat data.
  */
 export function resolveErrorCommand(data: {
-	readonly name?: string;
-	readonly args?: string | null;
+	name?: string;
+	args?: string | null;
 }): string {
 	const rawArgs = typeof data.args === "string" ? data.args.trim() : "";
 	const commandBadge = data.name ? `/${data.name}` : "/wf";

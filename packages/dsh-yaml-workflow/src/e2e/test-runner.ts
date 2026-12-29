@@ -32,10 +32,10 @@ import type {
 } from "./types.ts";
 
 export interface WorkflowTestRunnerOptions {
-	readonly sessionId?: string;
-	readonly behavior?: WorkflowRunnerBehavior;
-	readonly abortController?: AbortController;
-	readonly modelShortcuts?: Readonly<Record<string, string>>;
+	sessionId?: string;
+	behavior?: WorkflowRunnerBehavior;
+	abortController?: AbortController;
+	modelShortcuts?: Record<string, string>;
 }
 
 /**
@@ -46,9 +46,9 @@ export interface WorkflowTestRunnerOptions {
  * - Simulates runtime conditions (interruptions, failures, busy states) via declarative behavior.
  */
 export class WorkflowTestRunner extends WorkflowEffectContext {
-	readonly sessionId: SessionId;
-	readonly modelShortcuts: ModelShortcutMap;
-	readonly behavior: WorkflowRunnerBehavior;
+	sessionId: SessionId;
+	modelShortcuts: ModelShortcutMap;
+	behavior: WorkflowRunnerBehavior;
 	abortController: AbortController;
 
 	resetAbortController(): void {
@@ -75,15 +75,12 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 		};
 	}
 
-	readonly events: Array<{ readonly type: string; readonly data?: unknown }> =
-		[];
-	readonly dispatchedPrompts: Array<
-		Extract<WorkflowEffect, { type: "prompt" }>
-	> = [];
-	readonly dispatchedSubagents: Array<DispatchedSubagentInvocation> = [];
-	readonly directories = new Set<string>();
+	events: Array<{ type: string; data?: unknown }> = [];
+	dispatchedPrompts: Array<Extract<WorkflowEffect, { type: "prompt" }>> = [];
+	dispatchedSubagents: Array<DispatchedSubagentInvocation> = [];
+	directories = new Set<string>();
 
-	private readonly files = new Map<string, string>();
+	private files = new Map<string, string>();
 	private promptCount = 0;
 	private subagentCount = 0;
 
@@ -199,13 +196,11 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 
 	async listWorkflowFiles(
 		scope: "local" | "common",
-	): Promise<
-		ReadonlyArray<{ readonly target: string; readonly content: string }>
-	> {
+	): Promise<{ target: string; content: string }[]> {
 		const prefix = scope === "local" ? ".agents/wf/" : "~/.agents/wf/";
 		const results: Array<{
-			readonly target: string;
-			readonly content: string;
+			target: string;
+			content: string;
 		}> = [];
 		for (const [filePath, content] of this.files) {
 			if (
@@ -255,7 +250,7 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 
 	async dispatchPrompt(
 		effect: Extract<WorkflowEffect, { type: "prompt" }>,
-	): Promise<{ readonly stopped: boolean }> {
+	): Promise<{ stopped: boolean }> {
 		const currentIndex = this.promptCount++;
 		this.dispatchedPrompts.push(effect);
 
@@ -521,11 +516,8 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 	async validateSubagentRoute(
 		config: SubagentConfig,
 		signal?: AbortSignal,
-		_options?: { readonly hasStringOutputs?: boolean },
-	): Promise<
-		| { readonly valid: true }
-		| { readonly valid: false; readonly message: string }
-	> {
+		_options?: { hasStringOutputs?: boolean },
+	): Promise<{ valid: true } | { valid: false; message: string }> {
 		if (this.behavior.subagentRouteValidation) {
 			const res = this.behavior.subagentRouteValidation(config, signal);
 			if (res !== undefined) {
@@ -599,9 +591,9 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 		this.events.push({ type, data });
 	}
 
-	snapshotEvents(): readonly {
-		readonly type: string;
-		readonly data?: unknown;
+	snapshotEvents(): {
+		type: string;
+		data?: unknown;
 	}[] {
 		return [...this.events];
 	}
@@ -641,9 +633,9 @@ export class WorkflowTestRunner extends WorkflowEffectContext {
 
 	/** The latest run of this session, folded from its `wf-run` records. */
 	getLatestRun(): {
-		readonly workflow: WorkflowDocument;
-		readonly invocation: WorkflowInvocation;
-		readonly state: RunState;
+		workflow: WorkflowDocument;
+		invocation: WorkflowInvocation;
+		state: RunState;
 	} | null {
 		const state = fold(readRunEvents(this.events), this.sessionId).state;
 		if (state === undefined) return null;

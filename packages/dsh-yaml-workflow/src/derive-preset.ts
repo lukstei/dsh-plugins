@@ -6,9 +6,7 @@ import type { SubagentCapability } from "./types.ts";
  * Purpose: Maps a capability name to the plugin packages that provide it.
  * Matching is by package name, so it holds whatever row id a preset gives the plugin.
  */
-const CAPABILITY_PACKAGES: Readonly<
-	Record<SubagentCapability, readonly string[]>
-> = {
+const CAPABILITY_PACKAGES: Record<SubagentCapability, string[]> = {
 	"agents-md": ["@deepseek-ai/dsh-agent-instructions"],
 	skills: [
 		"@deepseek-ai/dsh-skill-filesystem",
@@ -18,10 +16,7 @@ const CAPABILITY_PACKAGES: Readonly<
 	],
 };
 
-type Row = { readonly name?: unknown; readonly config?: unknown } & Record<
-	string,
-	unknown
->;
+type Row = { name?: unknown; config?: unknown } & Record<string, unknown>;
 
 /**
  * Purpose: Removes every plugin row whose package is listed, recursing into `group: true` rows.
@@ -32,12 +27,12 @@ type Row = { readonly name?: unknown; readonly config?: unknown } & Record<
  * - A name that matches no row is a no-op: the preset already lacks the capability.
  */
 export function dropPluginRows(
-	rows: readonly Row[],
-	packages: ReadonlySet<string>,
+	rows: Row[],
+	packages: Set<string>,
 ): {
-	readonly rows: readonly Row[];
-	readonly removed: boolean;
-	readonly matched: ReadonlySet<string>;
+	rows: Row[];
+	removed: boolean;
+	matched: Set<string>;
 } {
 	let removed = false;
 	const matched = new Set<string>();
@@ -49,7 +44,7 @@ export function dropPluginRows(
 			continue;
 		}
 		if (row.group === true && Array.isArray(row.config)) {
-			const inner = dropPluginRows(row.config as readonly Row[], packages);
+			const inner = dropPluginRows(row.config as Row[], packages);
 			if (inner.removed) {
 				removed = true;
 				for (const name of inner.matched) matched.add(name);
@@ -64,9 +59,9 @@ export function dropPluginRows(
 
 /** Requested capabilities whose provider package the base preset does not carry. */
 function unmatchedCapabilities(
-	names: readonly SubagentCapability[],
-	matched: ReadonlySet<string>,
-): readonly SubagentCapability[] {
+	names: SubagentCapability[],
+	matched: Set<string>,
+): SubagentCapability[] {
 	return names.filter(
 		(name) => !CAPABILITY_PACKAGES[name].some((pkg) => matched.has(pkg)),
 	);
@@ -81,24 +76,24 @@ function isDuplicatePreset(error: unknown): boolean {
 /** Outcome of choosing the preset a subagent starts on. */
 export interface PresetResolution {
 	/** Preset id to start the child with, or `undefined` when no base preset exists. */
-	readonly agentPreset: string | undefined;
+	agentPreset: string | undefined;
 	/** Effective base the child was derived from, or `undefined` when no base exists. */
-	readonly base: string | undefined;
+	base: string | undefined;
 	/** Requested capabilities whose provider package does not occur in the base preset. */
-	readonly unmatched: readonly SubagentCapability[];
+	unmatched: SubagentCapability[];
 }
 
 /** The slice of the `agentPresets` registry the derivation needs. */
 export interface PresetRegistry {
-	readonly defaultId: string | undefined;
+	defaultId: string | undefined;
 	readDocument(agentPreset: string): Promise<{
-		readonly agentPreset: string;
-		readonly content: string;
-		readonly name?: string;
-		readonly description?: string;
+		agentPreset: string;
+		content: string;
+		name?: string;
+		description?: string;
 	}>;
 	register(definition: PresetDefinition): Promise<() => Promise<void>>;
-	list(): Promise<readonly { readonly id: string }[]>;
+	list(): Promise<{ id: string }[]>;
 }
 
 /**
@@ -117,33 +112,33 @@ export interface PresetRegistry {
  * - Ids carry a per-instance token because the registry id space is global to the profile.
  */
 export class DerivedPresets {
-	private readonly token = crypto.randomUUID().slice(0, 8);
-	private readonly derived = new Map<
+	private token = crypto.randomUUID().slice(0, 8);
+	private derived = new Map<
 		string,
 		{
-			readonly id: string;
-			readonly base: string;
-			readonly unmatched: readonly SubagentCapability[];
-			readonly unregister: () => Promise<void>;
+			id: string;
+			base: string;
+			unmatched: SubagentCapability[];
+			unregister: () => Promise<void>;
 		}
 	>();
 	/** Derivations in flight, so a concurrent wave shares one registration per key. */
-	private readonly pending = new Map<string, Promise<PresetResolution>>();
+	private pending = new Map<string, Promise<PresetResolution>>();
 	/** Recorded-id restorations in flight, so one wave does not register the same id twice. */
-	private readonly ensuring = new Map<string, Promise<PresetResolution>>();
+	private ensuring = new Map<string, Promise<PresetResolution>>();
 	/** Monotonic per-instance suffix; `derived.size` lags until `register` resolves. */
 	private nextSequence = 0;
 
-	constructor(private readonly registry: PresetRegistry) {}
+	constructor(private registry: PresetRegistry) {}
 
 	/** Cache key for one (base, capability set) pair. */
-	private derivationKey(base: string, names: readonly string[]): string {
+	private derivationKey(base: string, names: string[]): string {
 		return `${base}\u0000${names.join(",")}`;
 	}
 
 	resolve(
 		preset: string | undefined,
-		dropped: readonly SubagentCapability[],
+		dropped: SubagentCapability[],
 	): Promise<PresetResolution> {
 		const base = preset ?? this.registry.defaultId;
 		const names = [...new Set(dropped)].sort();
@@ -185,7 +180,7 @@ export class DerivedPresets {
 	ensure(
 		id: string,
 		preset: string | undefined,
-		dropped: readonly SubagentCapability[],
+		dropped: SubagentCapability[],
 	): Promise<PresetResolution> {
 		const existing = [...this.derived.values()].find(
 			(entry) => entry.id === id,
@@ -209,7 +204,7 @@ export class DerivedPresets {
 	private async registerRecorded(
 		id: string,
 		preset: string | undefined,
-		dropped: readonly SubagentCapability[],
+		dropped: SubagentCapability[],
 	): Promise<PresetResolution> {
 		const names = [...new Set(dropped)].sort();
 		const base = preset ?? this.registry.defaultId;
@@ -261,7 +256,7 @@ export class DerivedPresets {
 	private async derivePreset(
 		base: string,
 		key: string,
-		names: readonly SubagentCapability[],
+		names: SubagentCapability[],
 	): Promise<PresetResolution> {
 		try {
 			const document = await this.registry.readDocument(base);

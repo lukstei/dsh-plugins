@@ -8,8 +8,8 @@ export function CloseSessionButton({
 	title,
 	onClose,
 }: {
-	readonly title: string;
-	readonly onClose: () => void;
+	title: string;
+	onClose: () => void;
 }) {
 	return (
 		<Tooltip label="Close" portal>

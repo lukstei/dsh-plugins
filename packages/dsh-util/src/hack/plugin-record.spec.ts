@@ -9,8 +9,8 @@ import { commandRuns } from "../folds.ts";
 import { appendPluginRecord } from "./plugin-record.ts";
 
 interface Append {
-	readonly type: "command/run" | "command/done";
-	readonly data: unknown;
+	type: "command/run" | "command/done";
+	data: unknown;
 }
 
 /**
@@ -20,7 +20,7 @@ interface Append {
 function recordingSession(): { session: Session; appends: Append[] } {
 	const appends: Append[] = [];
 	const session = {
-		append(type: Append["type"], data: unknown): readonly [] {
+		append(type: Append["type"], data: unknown): [] {
 			appends.push({ type, data });
 			return [];
 		},
@@ -28,11 +28,11 @@ function recordingSession(): { session: Session; appends: Append[] } {
 	return { session, appends };
 }
 
-function runOf(appends: readonly Append[]): SessionEventMap["command/run"] {
+function runOf(appends: Append[]): SessionEventMap["command/run"] {
 	return appends[0].data as SessionEventMap["command/run"];
 }
 
-function doneOf(appends: readonly Append[]): SessionEventMap["command/done"] {
+function doneOf(appends: Append[]): SessionEventMap["command/done"] {
 	return appends[1].data as SessionEventMap["command/done"];
 }
 

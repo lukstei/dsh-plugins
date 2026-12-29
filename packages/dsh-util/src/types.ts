@@ -48,8 +48,7 @@ export type PresentedReviewScope =
 
 /** Where a review card shows its commit: a branch label, or a repository name without a branch anchor. */
 export type ReviewLocation =
-	| { kind: "branch"; name: string }
-	| { kind: "repository"; name: string };
+	{ kind: "branch"; name: string } | { kind: "repository"; name: string };
 
 /** One commit in one repository, as requested through the presentation tool. */
 export interface ReviewTarget {

@@ -39,8 +39,8 @@ function status(overrides: Partial<SessionStatus> = {}): SessionStatus {
 }
 
 function listState(
-	ids: readonly SessionId[],
-	rows: readonly SessionSummary[],
+	ids: SessionId[],
+	rows: SessionSummary[],
 ): Pick<SessionListState, "ids" | "byId"> {
 	return {
 		ids: [...ids],

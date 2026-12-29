@@ -14,17 +14,17 @@ import { WorkflowPrintStep } from "../WorkflowPrintStep.tsx";
 import { WorkflowStepRow } from "../WorkflowStepRow.tsx";
 
 export type DshEvent = {
-	readonly type: "command/run";
-	readonly data: {
-		readonly name?: string;
-		readonly args: string;
+	type: "command/run";
+	data: {
+		name?: string;
+		args: string;
 	};
 };
 
 export interface DshEventReplayerProps {
-	readonly events: readonly DshEvent[];
-	readonly autoPlay?: boolean;
-	readonly intervalMs?: number;
+	events: DshEvent[];
+	autoPlay?: boolean;
+	intervalMs?: number;
 }
 
 interface ReplayerState {
@@ -53,7 +53,7 @@ function node<K extends "wf-step" | "wf-print">(
 	} as ChatNode<K>;
 }
 
-function reduceDshEvents(events: readonly DshEvent[]): ReplayerState {
+function reduceDshEvents(events: DshEvent[]): ReplayerState {
 	const records: RunRecord[] = [];
 	const entries: ReplayerState["entries"] = [];
 

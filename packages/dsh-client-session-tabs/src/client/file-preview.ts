@@ -11,13 +11,9 @@ import {
 	workspaceTitleOf,
 } from "@deepseek-ai/dsh-util-workspace-path";
 
-const MARKDOWN_EXTENSIONS: ReadonlySet<string> = new Set([
-	"md",
-	"markdown",
-	"mdx",
-]);
+const MARKDOWN_EXTENSIONS: Set<string> = new Set(["md", "markdown", "mdx"]);
 
-const IMAGE_MIME_TYPES: Readonly<Record<string, string>> = {
+const IMAGE_MIME_TYPES: Record<string, string> = {
 	png: "image/png",
 	jpg: "image/jpeg",
 	jpeg: "image/jpeg",

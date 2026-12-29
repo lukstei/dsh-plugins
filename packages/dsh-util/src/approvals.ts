@@ -95,7 +95,7 @@ export function foldToolApproval(
  * @returns JSON args, or `undefined` when no tool is approved.
  */
 export function carriedApprovalsArgs(
-	events: readonly SessionEvent[],
+	events: SessionEvent[],
 	inheritedEventCount: number,
 	fromSession: string,
 ): string | undefined {

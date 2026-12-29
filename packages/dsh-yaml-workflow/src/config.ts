@@ -18,7 +18,7 @@ import {
 } from "./types.ts";
 
 export interface WorkflowConfig {
-	readonly modelShortcuts: Readonly<Record<string, string>>;
+	modelShortcuts: Record<string, string>;
 	subagentWith: SubagentCapability[];
 }
 
@@ -47,7 +47,7 @@ const SHORTCUT_NAME = /^[A-Za-z0-9._-]+$/;
  * - Throws: Error listing every invalid entry; the plugin must not apply then.
  */
 export function parseModelShortcuts(
-	raw: Readonly<Record<string, string>>,
+	raw: Record<string, string>,
 ): ModelShortcutMap {
 	const errors: string[] = [];
 	const routes: Record<string, ModelShortcutRoute> = Object.create(null);

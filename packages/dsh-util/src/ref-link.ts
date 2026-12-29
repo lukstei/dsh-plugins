@@ -9,13 +9,13 @@ import type { SessionId, SessionSeq } from "@deepseek-ai/dsh-session/types";
 /** A parsed `dsh://ref` target: a phrase to find, or an exact message to jump to. */
 export interface RefLink {
 	/** The phrase to locate; absent only when a direct session/seq target is given. */
-	readonly query?: string;
+	query?: string;
 	/** Restrict matches to messages of this role. */
-	readonly role?: "user" | "assistant";
+	role?: "user" | "assistant";
 	/** Exact session of the direct jump target. */
-	readonly sessionId?: SessionId;
+	sessionId?: SessionId;
 	/** Exact message seq of the direct jump target. */
-	readonly seq?: SessionSeq;
+	seq?: SessionSeq;
 }
 
 const SESSION_SEQ_PARAMETER = /^\d+$/;

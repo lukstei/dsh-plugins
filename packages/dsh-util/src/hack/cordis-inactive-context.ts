@@ -15,7 +15,7 @@ export function isInactiveContextError(err: unknown): boolean {
 	if (
 		typeof err === "object" &&
 		err !== null &&
-		(err as { readonly code?: unknown }).code === "INACTIVE_EFFECT"
+		(err as { code?: unknown }).code === "INACTIVE_EFFECT"
 	) {
 		return true;
 	}

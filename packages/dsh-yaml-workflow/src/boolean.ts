@@ -34,8 +34,8 @@ export function parseBoolean(value: unknown): boolean | undefined {
 export function interpolateTemplate(
 	template: string,
 	args: Record<string, string>,
-	outputs?: Record<string, string | readonly string[]>,
-	context?: { readonly item?: string },
+	outputs?: Record<string, string | string[]>,
+	context?: { item?: string },
 ): string {
 	let result = template.replace(
 		/\{\{args\.([a-zA-Z0-9_-]+)\}\}/g,
@@ -76,7 +76,7 @@ export function interpolateTemplate(
 export function resolveGate(
 	gate: string | boolean | undefined,
 	args: Record<string, string> = {},
-	outputs?: Record<string, string | readonly string[]>,
+	outputs?: Record<string, string | string[]>,
 	stepName?: string,
 ): string | undefined {
 	if (gate === undefined) {
@@ -162,7 +162,7 @@ function splitTopLevel(expr: string, op: "||" | "&&"): string[] {
 function evaluateSingleCondition(
 	expr: string,
 	args: Record<string, string>,
-	outputs?: Record<string, string | readonly string[]>,
+	outputs?: Record<string, string | string[]>,
 ): boolean {
 	const cmpMatch = expr.match(/^(.*?)\s*(==|!=)\s*(.*?)$/);
 	if (cmpMatch) {
@@ -201,7 +201,7 @@ function evaluateSingleCondition(
 export function evaluateStepCondition(
 	condition: string,
 	args: Record<string, string>,
-	outputs?: Record<string, string | readonly string[]>,
+	outputs?: Record<string, string | string[]>,
 ): boolean {
 	const trimmed = condition.trim();
 	if (trimmed.length === 0) return false;
@@ -216,9 +216,9 @@ export function evaluateStepCondition(
 
 export interface StepPosition {
 	/** 0-based position within the reachable step list. */
-	readonly index: number;
+	index: number;
 	/** Total number of reachable steps. */
-	readonly total: number;
+	total: number;
 }
 
 /**
@@ -231,7 +231,7 @@ export interface StepPosition {
 export function reachableStepIndices(
 	doc: Pick<WorkflowDocument, "steps">,
 	args: Record<string, string>,
-): readonly number[] {
+): number[] {
 	const indices: number[] = [];
 	for (let i = 0; i < doc.steps.length; i++) {
 		const step = doc.steps[i];
@@ -263,7 +263,7 @@ export function reachableStepIndices(
  */
 export function stepDisplayPosition(
 	rawIndex: number,
-	reachable: readonly number[],
+	reachable: number[],
 ): StepPosition | undefined {
 	const index = reachable.indexOf(rawIndex);
 	if (index === -1) return undefined;
@@ -275,7 +275,7 @@ export function stepDisplayPosition(
  */
 export function nextReachableStepIndex(
 	rawIndex: number,
-	reachable: readonly number[],
+	reachable: number[],
 ): number | undefined {
 	return reachable.find((index) => index >= rawIndex);
 }

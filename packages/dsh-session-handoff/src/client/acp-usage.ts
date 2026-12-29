@@ -1,7 +1,7 @@
 /** Context occupancy an ACP agent reported, as the adapter exposes it. */
 export interface AcpUsage {
-	readonly used: number;
-	readonly size: number;
+	used: number;
+	size: number;
 }
 
 export type AcpUsageSubscribe = (

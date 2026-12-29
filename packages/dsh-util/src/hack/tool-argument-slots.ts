@@ -15,16 +15,16 @@
 
 /** Outcome of resolving one semantic slot across its alias keys. */
 export type SlotResolution =
-	| { readonly kind: "none" }
+	| { kind: "none" }
 	| {
-			readonly kind: "resolved";
-			readonly value: string;
-			readonly presentKeys: readonly string[];
+			kind: "resolved";
+			value: string;
+			presentKeys: string[];
 	  }
 	| {
-			readonly kind: "conflict";
-			readonly keys: readonly string[];
-			readonly reason: string;
+			kind: "conflict";
+			keys: string[];
+			reason: string;
 	  };
 
 /**
@@ -40,7 +40,7 @@ export type SlotResolution =
  * - If any present key has a non-string or blank string value: returns `{ kind: "conflict", keys, reason: "..." }`.
  */
 export function resolveSemanticSlot(
-	args: Readonly<Record<string, unknown>>,
+	args: Record<string, unknown>,
 	keys: readonly string[],
 	slotName: string,
 ): SlotResolution {
@@ -93,21 +93,19 @@ export const FILE_PATH_KEYS = [
 
 /** Resolves the command-line slot of a tool argument map. */
 export function resolveCommandLineSlot(
-	args: Readonly<Record<string, unknown>>,
+	args: Record<string, unknown>,
 ): SlotResolution {
 	return resolveSemanticSlot(args, COMMAND_LINE_KEYS, "command");
 }
 
 /** Resolves the working-directory slot of a tool argument map. */
-export function resolveCwdSlot(
-	args: Readonly<Record<string, unknown>>,
-): SlotResolution {
+export function resolveCwdSlot(args: Record<string, unknown>): SlotResolution {
 	return resolveSemanticSlot(args, CWD_KEYS, "working directory");
 }
 
 /** Resolves the target-file slot of a tool argument map. */
 export function resolveFilePathSlot(
-	args: Readonly<Record<string, unknown>>,
+	args: Record<string, unknown>,
 ): SlotResolution {
 	return resolveSemanticSlot(args, FILE_PATH_KEYS, "file path");
 }
@@ -117,10 +115,10 @@ export function resolveFilePathSlot(
  * Returns the transformed record, or the original record if no collapsing was needed.
  */
 export function collapseSlot(
-	args: Readonly<Record<string, unknown>>,
+	args: Record<string, unknown>,
 	slot: SlotResolution,
 	targetKey: string,
-): Readonly<Record<string, unknown>> {
+): Record<string, unknown> {
 	if (slot.kind !== "resolved" || slot.presentKeys.length < 2) {
 		return args;
 	}

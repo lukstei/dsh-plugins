@@ -77,10 +77,10 @@ export function resetBoardAfterLongBreak({
 	sidebarMode,
 	selectBoard,
 }: {
-	readonly lastActiveAt: number | undefined;
-	readonly now: number;
-	readonly sidebarMode: SidebarViewMode;
-	readonly selectBoard: () => void;
+	lastActiveAt: number | undefined;
+	now: number;
+	sidebarMode: SidebarViewMode;
+	selectBoard: () => void;
 }): boolean {
 	if (sidebarMode !== "kanban" || !isLongBreak(lastActiveAt, now)) return false;
 	selectBoard();

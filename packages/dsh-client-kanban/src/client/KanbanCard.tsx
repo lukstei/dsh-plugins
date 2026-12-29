@@ -15,21 +15,18 @@ import {
 } from "./store.ts";
 
 export interface KanbanCardProps {
-	readonly session: SessionSummary;
-	readonly lane: KanbanLane;
-	readonly alert?: SessionAlert;
+	session: SessionSummary;
+	lane: KanbanLane;
+	alert?: SessionAlert;
 	/** Where a handoff-chain member sits when it is not in the lane showing it. */
-	readonly note?: string;
-	readonly isSelected: boolean;
-	readonly onSelect: (id: SessionId) => void;
-	readonly onOpenLink: (ownerId: SessionId, id: SessionId) => void;
-	readonly onDragStart?: (id: SessionId, lane: KanbanLane) => void;
-	readonly onDragEnd?: () => void;
-	readonly onTransition?: (
-		sessionId: SessionId,
-		targetLane: KanbanLane,
-	) => void;
-	readonly onTogglePin?: (id: SessionId) => void;
+	note?: string;
+	isSelected: boolean;
+	onSelect: (id: SessionId) => void;
+	onOpenLink: (ownerId: SessionId, id: SessionId) => void;
+	onDragStart?: (id: SessionId, lane: KanbanLane) => void;
+	onDragEnd?: () => void;
+	onTransition?: (sessionId: SessionId, targetLane: KanbanLane) => void;
+	onTogglePin?: (id: SessionId) => void;
 }
 
 /**

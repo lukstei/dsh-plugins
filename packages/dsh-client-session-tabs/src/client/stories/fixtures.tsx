@@ -59,15 +59,15 @@ const LONG_TITLE =
 
 /** One window a story opens over the shown session. */
 export interface StoryOverlay {
-	readonly target: OverlayTarget;
+	target: OverlayTarget;
 	/** Text the file window publishes to its copy-contents control. */
-	readonly contents?: string;
+	contents?: string;
 }
 
 /** Which toolbar entries a story renders, in their registered order. */
 export type StoryAction = "jobs" | "subagents" | "plugins" | "native";
 
-export const ALL_ACTIONS: readonly StoryAction[] = [
+export const ALL_ACTIONS: StoryAction[] = [
 	"jobs",
 	"subagents",
 	"plugins",
@@ -76,29 +76,29 @@ export const ALL_ACTIONS: readonly StoryAction[] = [
 
 export interface StoryOptions {
 	/** `null` renders a title without the workspace crumb. */
-	readonly workspaceTitle?: string | null;
-	readonly actions?: readonly StoryAction[];
-	readonly jobs?: "one" | "many" | false;
-	readonly subagents?: "running" | "finished" | false;
+	workspaceTitle?: string | null;
+	actions?: StoryAction[];
+	jobs?: "one" | "many" | false;
+	subagents?: "running" | "finished" | false;
 	/** The title's status slot: a lane dot, an alert dot, or the not-live close control. */
-	readonly status?: "dot" | "alert" | "close";
-	readonly longTitle?: boolean;
+	status?: "dot" | "alert" | "close";
+	longTitle?: boolean;
 	/** The handoff parent button in `sessionTabs.title.prefix`. */
-	readonly parentLink?: boolean;
+	parentLink?: boolean;
 	/** The session links icon in `sessionTabs.title.prefix`, after the handoff parent button. */
-	readonly sessionLinks?: boolean;
-	readonly handoffDisabled?: boolean;
+	sessionLinks?: boolean;
+	handoffDisabled?: boolean;
 	/** Reveal the hover-only affordances (short id, copy glyphs) without a pointer. */
-	readonly reveal?: boolean;
+	reveal?: boolean;
 	/** Draw the alignment crosshair over every row (story-only). */
-	readonly guide?: boolean;
+	guide?: boolean;
 }
 
 interface StoryData {
-	readonly sessions: SessionListState;
-	readonly workspaces: WorkspaceSnapshot;
-	readonly status: SessionStatusSnapshot;
-	readonly jobs: JobsSnapshot;
+	sessions: SessionListState;
+	workspaces: WorkspaceSnapshot;
+	status: SessionStatusSnapshot;
+	jobs: JobsSnapshot;
 }
 
 type ViewProps = Parameters<typeof SessionTabsView>[0];
@@ -140,10 +140,7 @@ function summary(
 	};
 }
 
-function workspace(
-	title: string,
-	sessionIds: readonly SessionId[],
-): WorkspaceView {
+function workspace(title: string, sessionIds: SessionId[]): WorkspaceView {
 	return {
 		workspaceId: WORKSPACE_ID,
 		defaultEnvironmentId: "env-local" as WorkspaceView["defaultEnvironmentId"],
@@ -218,7 +215,7 @@ function jobSource(snapshot: JobsSnapshot): JobsProps["jobs"] {
 function createStoryData(options: StoryOptions): StoryData {
 	const title =
 		options.longTitle === true ? LONG_TITLE : "Fix the toolbar copy controls";
-	const sessions: readonly SessionSummary[] = [
+	const sessions: SessionSummary[] = [
 		summary(HOST_SESSION, title, { cwd: STORY_CWD }),
 		summary(RELATED_SESSION, "Review the header inventory", {
 			cwd: STORY_CWD,
@@ -305,7 +302,7 @@ sessionTabsStore.setCallbacks(
 	() => "session-tabs",
 );
 
-function seedStore(data: StoryData, overlays: readonly StoryOverlay[]): void {
+function seedStore(data: StoryData, overlays: StoryOverlay[]): void {
 	sessionTabsStore.dispose();
 	sessionTabsStore.setCallbacks(
 		noop,
@@ -675,7 +672,7 @@ export function StoryWorkspace({
 	height = 220,
 }: {
 	options?: StoryOptions;
-	overlays?: readonly StoryOverlay[];
+	overlays?: StoryOverlay[];
 	width?: number;
 	height?: number;
 }) {

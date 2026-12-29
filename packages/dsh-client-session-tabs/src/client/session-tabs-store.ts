@@ -99,7 +99,7 @@ function isSameWindow(a: TabOverlay, b: TabOverlay): boolean {
 	);
 }
 
-function releaseWindows(windows: readonly TabOverlay[]): void {
+function releaseWindows(windows: TabOverlay[]): void {
 	for (const window of windows) {
 		if (window.kind === "session") window.reference.release();
 	}
@@ -115,10 +115,10 @@ export class SessionTabsStore implements ISessionTabs {
 	private selectedId: SessionId | undefined;
 	private native = false;
 	/** Subwindows per host session, oldest first; arrays are replaced, never mutated, and never empty. */
-	private stacks = new Map<SessionId, readonly TabOverlay[]>();
-	private readonly references = new Map<SessionId, SessionReference>();
-	private readonly listeners = new Set<() => void>();
-	private readonly selectListeners = new Set<(id: SessionId) => void>();
+	private stacks = new Map<SessionId, TabOverlay[]>();
+	private references = new Map<SessionId, SessionReference>();
+	private listeners = new Set<() => void>();
+	private selectListeners = new Set<(id: SessionId) => void>();
 	private sessionsProvider?: () => ISessions;
 	private nextView?: (closedId: SessionId) => NextView;
 	private navCallbacks?: {
@@ -186,10 +186,7 @@ export class SessionTabsStore implements ISessionTabs {
 	};
 
 	/** Restore the windows and the shown session; a version-1 payload only contributes `selectedId` and `native`. */
-	hydrate = (
-		sessions: ISessions,
-		archivedIds: ReadonlySet<SessionId>,
-	): void => {
+	hydrate = (sessions: ISessions, archivedIds: Set<SessionId>): void => {
 		if (sessions.list.getSnapshot().phase !== "ready") return;
 		this.restoreWindows(sessions);
 		if (typeof localStorage === "undefined") return;
@@ -452,10 +449,7 @@ export class SessionTabsStore implements ISessionTabs {
 	};
 
 	/** Prune deleted or archived sessions once the catalog is ready. */
-	syncSessions = (
-		sessions: ISessions,
-		archivedIds: ReadonlySet<SessionId>,
-	): void => {
+	syncSessions = (sessions: ISessions, archivedIds: Set<SessionId>): void => {
 		const listSnapshot = sessions.list.getSnapshot();
 		const checkDeleted = listSnapshot.phase === "ready";
 		const isGone = (id: SessionId): boolean =>

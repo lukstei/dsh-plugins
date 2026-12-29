@@ -21,7 +21,7 @@ function answer(html: string): HTMLElement {
 	return row;
 }
 
-const rangesOf = (html: string, quote: string): readonly string[] => {
+const rangesOf = (html: string, quote: string): string[] => {
 	const range = findQuoteRange(answer(html), quote);
 	return range === null ? [] : [range.toString()];
 };

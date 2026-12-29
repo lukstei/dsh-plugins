@@ -9,13 +9,13 @@ import { reduce } from "./reduce.ts";
 import type { RunState } from "./run-state.ts";
 
 export interface FoldIssue {
-	readonly index: number;
-	readonly reason: string;
+	index: number;
+	reason: string;
 }
 
 export interface FoldResult {
-	readonly state: RunState | undefined;
-	readonly issues: readonly FoldIssue[];
+	state: RunState | undefined;
+	issues: FoldIssue[];
 }
 
 /**
@@ -27,7 +27,7 @@ export interface FoldResult {
  *   event for another runId, per D6).
  * - Throws: None. Events of other owners are skipped silently (D9), they are not issues.
  */
-export function fold(log: readonly unknown[], owner: string): FoldResult {
+export function fold(log: unknown[], owner: string): FoldResult {
 	const issues: FoldIssue[] = [];
 	let state: RunState | undefined;
 	log.forEach((raw, index) => {

@@ -16,8 +16,8 @@
 
 /** The fields a fold reads from one raw session event. */
 export interface SessionEventRecord {
-	readonly type: string;
-	readonly data?: unknown;
+	type: string;
+	data?: unknown;
 }
 
 /** The one method the reader needs from a live session. */
@@ -32,9 +32,7 @@ export interface SessionLogSource {
  * the session returns. `@throws` when it returns something other than an array, which
  * means the synchronous log contract changed.
  */
-export function readSessionLog(
-	source: SessionLogSource,
-): readonly SessionEventRecord[] {
+export function readSessionLog(source: SessionLogSource): SessionEventRecord[] {
 	const events = source.snapshotEvents();
 	if (!Array.isArray(events)) {
 		throw new Error("session log: snapshotEvents() returned no event array");

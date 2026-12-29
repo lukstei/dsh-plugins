@@ -32,17 +32,15 @@ export const isJobVisible = (job: JobView, now: number): boolean =>
 	!isJobLive(job) || now >= job.startedAt + JOB_PILL_ACTIVE_AFTER_MS;
 
 /** The rows shown in the pill and its menu at `now`. */
-export const visibleJobs = (
-	jobs: readonly JobView[],
-	now: number,
-): readonly JobView[] => jobs.filter((job) => isJobVisible(job, now));
+export const visibleJobs = (jobs: readonly JobView[], now: number): JobView[] =>
+	jobs.filter((job) => isJobVisible(job, now));
 
 /** The window in which the pill's label counts one job as ongoing. */
 interface JobActivityWindow {
 	/** Epoch ms the label starts counting the job. */
-	readonly activatesAt: number;
+	activatesAt: number;
 	/** Epoch ms the label stops counting it; absent while the job can still run. */
-	readonly expiresAt?: number;
+	expiresAt?: number;
 }
 
 /**
@@ -140,7 +138,7 @@ export const jobStateLabel = (job: JobView): string => {
  * newest-first. Two rows that settled in the same millisecond fall back to
  * start order, so the sort never depends on the registry's map iteration.
  */
-export const orderedJobs = (jobs: readonly JobView[]): readonly JobView[] =>
+export const orderedJobs = (jobs: readonly JobView[]): JobView[] =>
 	[...jobs].sort((left, right) => {
 		const liveLeft = isJobLive(left);
 		if (liveLeft !== isJobLive(right)) return liveLeft ? -1 : 1;
@@ -171,9 +169,9 @@ export const jobRowMeta = (job: JobView, now: number): string =>
 
 export interface JobPillCopy {
 	/** The pill's visible text, mirroring the subagent pill's grammar. */
-	readonly label: string;
+	label: string;
 	/** What the trigger says on hover: the count and how to inspect it. */
-	readonly tooltip: string;
+	tooltip: string;
 }
 
 /**
@@ -183,10 +181,7 @@ export interface JobPillCopy {
  * either way, and a multi-job roster says "finished" only once nothing is
  * live.
  */
-export const jobPillCopy = (
-	jobs: readonly JobView[],
-	now: number,
-): JobPillCopy => {
+export const jobPillCopy = (jobs: JobView[], now: number): JobPillCopy => {
 	const total = jobs.length;
 	const active = jobs.filter((job) => isAnnouncedActive(job, now)).length;
 	const label =

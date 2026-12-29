@@ -32,7 +32,7 @@ function Toggle({
 
 /** Every element of the toolbar row with the plugin that owns it. */
 function Legend() {
-	const rows: readonly [string, string, string, ReactNode][] = [
+	const rows: [string, string, string, ReactNode][] = [
 		[
 			"Status slot",
 			"Left, 16px box",
@@ -213,7 +213,7 @@ export const FullHeader: Story = () => {
 	);
 };
 
-const GALLERY: readonly {
+const GALLERY: {
 	label: string;
 	options: Parameters<typeof StoryToolbar>[0]["options"];
 }[] = [
@@ -279,7 +279,7 @@ export const ElementGallery: Story = () => (
 	</>
 );
 
-const VARIANTS: readonly {
+const VARIANTS: {
 	label: string;
 	width: number;
 	options: Parameters<typeof StoryToolbar>[0]["options"];

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { clientSessionService } from "./client-sessions.ts";
 
 interface DemoService {
-	readonly list: { getSnapshot(): string };
-	readonly using: (id: string) => Promise<void>;
+	list: { getSnapshot(): string };
+	using: (id: string) => Promise<void>;
 }
 
 function service(): DemoService {

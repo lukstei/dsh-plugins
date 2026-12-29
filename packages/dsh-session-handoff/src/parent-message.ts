@@ -16,9 +16,7 @@ export const parentMessageArgsSchema = z.object({
 });
 
 /** Parsed args of one parent message record. */
-export type ParentMessageArgs = Readonly<
-	z.infer<typeof parentMessageArgsSchema>
->;
+export type ParentMessageArgs = z.infer<typeof parentMessageArgsSchema>;
 
 /**
  * JSON args stored on the parent message run.

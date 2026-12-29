@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-session-handoff",
-	"version": "0.4.0-rc.1.2",
+	"version": "0.4.0-rc.2.1",
 	"description": "Session handoff brief command for DSH",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -113,7 +113,7 @@
 		"@lukstei/dsh-client-session-tabs": "workspace:*",
 		"@types/node": "catalog:",
 		"@types/react": "catalog:",
-		"@zaimokuza/dsh-acp-adapter": "0.4.0-rc.1.1",
+		"@zaimokuza/dsh-acp-adapter": "0.4.0-rc.2.1",
 		"react": "catalog:",
 		"tsdown": "catalog:",
 		"typescript": "catalog:",

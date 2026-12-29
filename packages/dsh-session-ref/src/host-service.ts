@@ -40,23 +40,21 @@ const stripSessionPrefix = (id: string): string =>
 	id.toLowerCase().replace(/^session-/, "");
 
 interface Message {
-	readonly seq: SessionSeq;
-	readonly role: ResolveRole;
-	readonly time: number;
-	readonly text: string;
+	seq: SessionSeq;
+	role: ResolveRole;
+	time: number;
+	text: string;
 }
 
 interface LogContent {
-	readonly messages: readonly Message[];
-	readonly parent: string | undefined;
+	messages: Message[];
+	parent: string | undefined;
 }
 
 const roleOf = (type: "user/message" | "assistant/message"): ResolveRole =>
 	type === "user/message" ? "user" : "assistant";
 
-const textOf = (
-	blocks: readonly { readonly type: string; readonly text?: string }[],
-): string =>
+const textOf = (blocks: readonly { type: string; text?: string }[]): string =>
 	blocks
 		.flatMap((block) =>
 			block.type === "text" && block.text !== undefined ? [block.text] : [],
@@ -93,7 +91,7 @@ function conversationMessages(events: readonly SessionEvent[]): Message[] {
 }
 
 function snapMessage(
-	messages: readonly Message[],
+	messages: Message[],
 	targetSeq: number,
 ): Message | undefined {
 	if (messages.length === 0) return undefined;
@@ -109,10 +107,7 @@ function snapMessage(
 	return candidate;
 }
 
-function snippetFor(
-	text: string,
-	first: readonly [number, number] | undefined,
-): string {
+function snippetFor(text: string, first: [number, number] | undefined): string {
 	const start = first === undefined ? 0 : first[0];
 	const end = first === undefined ? 0 : first[1];
 	const from = Math.max(0, start - EXCERPT_LEAD);

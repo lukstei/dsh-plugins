@@ -36,9 +36,9 @@ type CommandErrorResult = Extract<CommandResult, { kind: "error" }>;
  * Validated workflow ready for execution.
  */
 export interface ValidatedWorkflow {
-	readonly kind: "valid";
-	readonly doc: WorkflowDocument;
-	readonly invocation: WorkflowInvocation;
+	kind: "valid";
+	doc: WorkflowDocument;
+	invocation: WorkflowInvocation;
 }
 
 function extractErrorMessage(err: unknown): string {
@@ -52,7 +52,7 @@ function runValidationStep<T>(
 	fn: () => T,
 	prefix: string,
 	targetPath: string,
-): { readonly result: T } | CommandErrorResult {
+): { result: T } | CommandErrorResult {
 	try {
 		return { result: fn() };
 	} catch (err: unknown) {
@@ -96,11 +96,11 @@ async function loadAndParseWorkflow(
  * Result of loading, argument resolution, and AST/runtime validation.
  */
 interface WorkflowValidationSuccess {
-	readonly kind: "valid";
-	readonly doc: WorkflowDocument;
-	readonly targetPath: string;
-	readonly rawInput: string;
-	readonly resolvedArgs?: Record<string, string>;
+	kind: "valid";
+	doc: WorkflowDocument;
+	targetPath: string;
+	rawInput: string;
+	resolvedArgs?: Record<string, string>;
 }
 
 /**
@@ -349,7 +349,7 @@ export async function listWorkflows(
 	]);
 
 	const parseSummaries = (
-		files: ReadonlyArray<{ readonly target: string; readonly content: string }>,
+		files: { target: string; content: string }[],
 	): WorkflowSummary[] => {
 		const summaries: WorkflowSummary[] = [];
 		for (const file of files) {

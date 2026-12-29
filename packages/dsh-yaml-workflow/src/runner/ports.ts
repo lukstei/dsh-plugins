@@ -17,30 +17,30 @@ import type {
 /** A display record next to the state events (the step banner, a print step's text); `step` is the step it shows. */
 export type DisplayRecord =
 	| {
-			readonly kind: "step";
-			readonly id: string;
-			readonly runId: string;
-			readonly step: number;
-			readonly label: string;
+			kind: "step";
+			id: string;
+			runId: string;
+			step: number;
+			label: string;
 	  }
 	| {
-			readonly kind: "print";
-			readonly id: string;
-			readonly runId: string;
-			readonly step: number;
-			readonly text: string;
+			kind: "print";
+			id: string;
+			runId: string;
+			step: number;
+			text: string;
 	  };
 
 /** One subagent run: a step, or one item of a `foreach` step. */
 export interface SubagentRequest {
-	readonly stepLabel: string;
-	readonly promptText: string;
-	readonly config: SubagentConfig;
-	readonly outputs: WorkflowStepOutputsMap | undefined;
-	readonly output: string | undefined;
-	readonly resolvedOutputPaths: Readonly<Record<string, string>>;
+	stepLabel: string;
+	promptText: string;
+	config: SubagentConfig;
+	outputs: WorkflowStepOutputsMap | undefined;
+	output: string | undefined;
+	resolvedOutputPaths: Record<string, string>;
 	/** The `record` of this item's last failure, so the adapter can continue that child; undefined on a first try. */
-	readonly previousFailure: string | undefined;
+	previousFailure: string | undefined;
 }
 
 /**
@@ -49,7 +49,7 @@ export interface SubagentRequest {
  * `previousFailure` on the retry. Only the adapter that throws it reads `record`.
  */
 export class SubagentFailure extends Error {
-	readonly record: string;
+	record: string;
 	constructor(message: string, record: string) {
 		super(message);
 		this.name = "SubagentFailure";
@@ -59,7 +59,7 @@ export class SubagentFailure extends Error {
 
 export interface RunPorts {
 	/** Shortcut names a subagent step's `model` may use. */
-	readonly modelShortcuts: ModelShortcutMap;
+	modelShortcuts: ModelShortcutMap;
 	/** The owner's current run state, folded from the log. Undefined before `init`. */
 	state(): RunState | undefined;
 	/** Appends one event to the log. The next `state()` reflects it. */
@@ -73,7 +73,7 @@ export interface RunPorts {
 	dispatchPrompt(
 		promptText: string,
 		stepLabel: string,
-	): Promise<{ readonly stopped: boolean }>;
+	): Promise<{ stopped: boolean }>;
 	/**
 	 * Runs one subagent to its result.
 	 * Throws: `SubagentFailure` when the child ended without a result; abort and inactive-context errors propagate as they are.

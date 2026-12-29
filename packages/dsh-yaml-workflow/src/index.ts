@@ -84,23 +84,23 @@ export type { WorkflowConfig } from "./config.ts";
 export { Config } from "./config.ts";
 
 interface PendingNewRun {
-	readonly commandId: string;
-	readonly rawInput: string;
-	readonly effects: DshWorkflowEffectContext;
-	readonly startController: AbortController;
+	commandId: string;
+	rawInput: string;
+	effects: DshWorkflowEffectContext;
+	startController: AbortController;
 	abortCleanup: (() => void) | undefined;
 	cancelled: boolean;
 	phase:
-		| { readonly kind: "validating" }
+		| { kind: "validating" }
 		| {
-				readonly kind: "queued";
-				readonly queue: QueueRecord;
-				readonly request: NewRunRequest;
+				kind: "queued";
+				queue: QueueRecord;
+				request: NewRunRequest;
 		  }
 		| {
-				readonly kind: "starting";
-				readonly queue: QueueRecord;
-				readonly request: NewRunRequest;
+				kind: "starting";
+				queue: QueueRecord;
+				request: NewRunRequest;
 		  };
 }
 
@@ -136,9 +136,9 @@ export async function apply(
 		if (pending === undefined || pending.phase.kind !== "queued") return;
 		const data = event.data as
 			| {
-					readonly commandId?: unknown;
-					readonly kind?: unknown;
-					readonly text?: unknown;
+					commandId?: unknown;
+					kind?: unknown;
+					text?: unknown;
 			  }
 			| undefined;
 		if (String(data?.commandId) !== pending.commandId) return;

@@ -37,9 +37,9 @@ export function initialKanbanState(header: SessionHeader): KanbanState {
 export function foldKanbanEvent(
 	state: KanbanState,
 	event: {
-		readonly type: string;
-		readonly time?: number;
-		readonly data?: unknown;
+		type: string;
+		time?: number;
+		data?: unknown;
 	},
 ): KanbanState {
 	if (event.type === "command/run") {
@@ -183,9 +183,9 @@ export function foldKanbanEvent(
 export function foldKanbanState(
 	header: SessionHeader,
 	events: readonly {
-		readonly type: string;
-		readonly time?: number;
-		readonly data?: unknown;
+		type: string;
+		time?: number;
+		data?: unknown;
 	}[],
 ): KanbanState {
 	return events.reduce(foldKanbanEvent, initialKanbanState(header));

@@ -3,8 +3,8 @@
  * slot anchors the sequence, so survivors keep their colour while scrolling.
  */
 export function alternateSlots(
-	keys: readonly string[],
-	previous: ReadonlyMap<string, number>,
+	keys: string[],
+	previous: Map<string, number>,
 ): number[] {
 	let anchor = 0;
 	let base = 0;

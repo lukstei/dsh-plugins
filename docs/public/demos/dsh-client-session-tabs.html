@@ -1190,12 +1190,12 @@ body {
 	padding: 0 calc(var(--u) * 3);
 }
 
-.sb-group-row.is-open svg {
-	color: var(--brand);
-}
-
 .sb-group-row svg {
 	color: var(--text-muted);
+}
+
+.sb-group-row.is-open svg {
+	color: var(--brand);
 }
 
 .sb-group-name {
@@ -1218,6 +1218,31 @@ body {
 	padding-left: calc(var(--u) * 3);
 	margin-right: calc(var(--u) * 2);
 	gap: 0;
+}
+
+/* Status dots */
+.sb-dot {
+	width: calc(var(--u) * 2.9);
+	height: calc(var(--u) * 2.9);
+	border-radius: 50%;
+	background: #cbd5e1;
+	flex-shrink: 0;
+}
+.sb-dot.is-active {
+	background: var(--sb-green);
+}
+.sb-dot.is-review {
+	background: var(--sb-amber);
+}
+.sb-dot.is-alert {
+	background: var(--sb-red);
+}
+.sb-dot.is-done {
+	background: #94a3b8;
+}
+.sb-dot.is-todo,
+.sb-dot.is-none {
+	background: #cbd5e1;
 }
 
 /* dot sits in the icon column (centred under the folder icon), title starts at the nav text x (reference 06) */
@@ -1283,31 +1308,6 @@ body {
 }
 .sb-badge.is-review {
 	background: var(--sb-amber);
-}
-
-/* Status dots */
-.sb-dot {
-	width: calc(var(--u) * 2.9);
-	height: calc(var(--u) * 2.9);
-	border-radius: 50%;
-	background: #cbd5e1;
-	flex-shrink: 0;
-}
-.sb-dot.is-active {
-	background: var(--sb-green);
-}
-.sb-dot.is-review {
-	background: var(--sb-amber);
-}
-.sb-dot.is-alert {
-	background: var(--sb-red);
-}
-.sb-dot.is-done {
-	background: #94a3b8;
-}
-.sb-dot.is-todo,
-.sb-dot.is-none {
-	background: #cbd5e1;
 }
 
 /* Prompt bar: sizes measured from references 04-06 */

@@ -198,14 +198,14 @@ export function apply(ctx: ClientContext): void {
 	const requestedStatus = new Set<SessionId>();
 	const activeIds = new Set<SessionId>();
 	const statusFailures = new Map<SessionId, number>();
-	const clearPending = (sessionIds: readonly SessionId[]) => {
+	const clearPending = (sessionIds: SessionId[]) => {
 		for (const id of sessionIds) {
 			requestedStatus.delete(id);
 			activeIds.delete(id);
 		}
 	};
 	let fills = Promise.resolve();
-	const fillStatus = (ids: readonly SessionId[]) => {
+	const fillStatus = (ids: SessionId[]) => {
 		if (remoteFillStatus === undefined) return;
 		const sessionIds = ids.filter((id) => !requestedStatus.has(id));
 		if (sessionIds.length === 0) return;

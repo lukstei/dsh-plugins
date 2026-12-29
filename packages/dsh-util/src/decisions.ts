@@ -7,22 +7,22 @@
 
 /** A named-key choice question; the model picks one criterion key. */
 export type ChoiceQuestion<K extends string = string> = {
-	readonly type: "choice";
-	readonly instructions: string;
-	readonly criteria: Readonly<Record<K, string>>;
+	type: "choice";
+	instructions: string;
+	criteria: Record<K, string>;
 };
 
 /** An ordered-level score question; the answer is a continuous score in `[0, N-1]`. */
 export type ScoreQuestion = {
-	readonly type: "score";
-	readonly instructions: string;
-	readonly criteria: readonly string[];
+	type: "score";
+	instructions: string;
+	criteria: readonly string[];
 };
 
 /** A yes/no question serialized as Jev's `noul` wire type. */
 export type BooleanQuestion = {
-	readonly type: "boolean";
-	readonly instructions: string;
+	type: "boolean";
+	instructions: string;
 };
 
 /** Any question type a decision provider accepts. */
@@ -30,26 +30,34 @@ export type DecisionQuestion = ChoiceQuestion | ScoreQuestion | BooleanQuestion;
 
 /** Normalized answer of a {@link ChoiceQuestion}. */
 export type ChoiceDecision<K extends string = string> = {
-	readonly type: "choice";
-	readonly choice: K;
-	readonly probabilities?: Readonly<Partial<Record<K, number>>>;
-	readonly confidence?: number;
+	type: "choice";
+	choice: K;
+	probabilities?: Partial<Record<K, number>>;
+	confidence?: number;
 };
 
 /** Normalized answer of a {@link ScoreQuestion}. */
 export type ScoreDecision = {
-	readonly type: "score";
-	readonly score: number;
-	readonly legend?: Readonly<Record<string, string>>;
-	readonly probabilities?: Readonly<Record<string, number>>;
-	readonly confidence?: number;
+	type: "score";
+	score: number;
+	legend?: Record<string, string>;
+	probabilities?: Record<string, number>;
+	confidence?: number;
 };
 
 /** Normalized answer of a {@link BooleanQuestion}. */
 export type BooleanDecision = {
-	readonly type: "boolean";
-	readonly probability: number;
+	type: "boolean";
+	probability: number;
 };
+
+/** Optional token and cost metadata reported by a decision API response. */
+export interface DecisionUsage {
+	promptTokens?: number;
+	completionTokens?: number;
+	totalTokens?: number;
+	cost?: number;
+}
 
 /** The answer type produced by one question type. */
 export type DecisionResult<Q extends DecisionQuestion> =
@@ -70,7 +78,7 @@ export interface DecisionProvider {
 	evaluate<Q extends Record<string, DecisionQuestion>>(
 		state: unknown,
 		questions: Q,
-		options?: { readonly signal?: AbortSignal },
+		options?: { signal?: AbortSignal },
 	): Promise<{ [K in keyof Q]: DecisionResult<Q[K]> }>;
 }
 
@@ -85,13 +93,13 @@ export type DecisionProviderErrorKind =
 
 /** Structured failure raised by decision providers and the response validator. */
 export class DecisionProviderError extends Error {
-	readonly kind: DecisionProviderErrorKind;
-	readonly status: number | undefined;
+	kind: DecisionProviderErrorKind;
+	status: number | undefined;
 
 	constructor(
 		kind: DecisionProviderErrorKind,
 		message: string,
-		options: { readonly status?: number; readonly cause?: unknown } = {},
+		options: { status?: number; cause?: unknown } = {},
 	) {
 		super(message, { cause: options.cause });
 		this.name = "DecisionProviderError";
@@ -102,25 +110,25 @@ export class DecisionProviderError extends Error {
 
 type WireQuestion =
 	| {
-			readonly type: "choice";
-			readonly instructions: string;
-			readonly criteria: Record<string, string>;
+			type: "choice";
+			instructions: string;
+			criteria: Record<string, string>;
 	  }
 	| {
-			readonly type: "score";
-			readonly instructions: string;
-			readonly criteria: string[];
+			type: "score";
+			instructions: string;
+			criteria: string[];
 	  }
 	| {
-			readonly type: "noul";
-			readonly instructions: string;
+			type: "noul";
+			instructions: string;
 	  };
 
 /** Wire body sent to a decision endpoint. */
 export interface DecisionRequest {
-	readonly model: string;
-	readonly state: string;
-	readonly questions: Record<string, WireQuestion>;
+	model: string;
+	state: string;
+	questions: Record<string, WireQuestion>;
 }
 
 function decisionStateText(state: unknown): string {
@@ -143,7 +151,7 @@ function decisionStateText(state: unknown): string {
 export function buildDecisionRequest(
 	model: string,
 	state: unknown,
-	questions: Readonly<Record<string, DecisionQuestion>>,
+	questions: Record<string, DecisionQuestion>,
 ): DecisionRequest {
 	const wireQuestions: Record<string, WireQuestion> = {};
 	for (const [name, question] of Object.entries(questions)) {
@@ -208,7 +216,7 @@ function parseChoiceAnswer<K extends string>(
 	const parsed: {
 		type: "choice";
 		choice: K;
-		probabilities?: Readonly<Partial<Record<K, number>>>;
+		probabilities?: Partial<Record<K, number>>;
 		confidence?: number;
 	} = { type: "choice", choice: choice as K };
 	if (answer.probabilities !== undefined) {
@@ -220,9 +228,7 @@ function parseChoiceAnswer<K extends string>(
 				throw invalidResponse(`answer "${name}" has invalid probabilities`);
 			}
 		}
-		parsed.probabilities = answer.probabilities as Readonly<
-			Partial<Record<K, number>>
-		>;
+		parsed.probabilities = answer.probabilities as Partial<Record<K, number>>;
 	}
 	if (answer.confidence !== undefined) {
 		if (!isProbability(answer.confidence)) {
@@ -253,8 +259,8 @@ function parseScoreAnswer(
 	const parsed: {
 		type: "score";
 		score: number;
-		legend?: Readonly<Record<string, string>>;
-		probabilities?: Readonly<Record<string, number>>;
+		legend?: Record<string, string>;
+		probabilities?: Record<string, number>;
 		confidence?: number;
 	} = { type: "score", score };
 	if (answer.legend !== undefined) {
@@ -264,27 +270,38 @@ function parseScoreAnswer(
 		) {
 			throw invalidResponse(`answer "${name}" has an invalid legend`);
 		}
-		parsed.legend = answer.legend as Readonly<Record<string, string>>;
+		parsed.legend = answer.legend as Record<string, string>;
 	}
 	if (answer.probabilities !== undefined) {
-		if (!isRecord(answer.probabilities)) {
-			throw invalidResponse(`answer "${name}" has invalid probabilities`);
-		}
-		for (const [key, value] of Object.entries(answer.probabilities)) {
-			const index = Number(key);
+		if (Array.isArray(answer.probabilities)) {
 			if (
-				!Number.isInteger(index) ||
-				String(index) !== key ||
-				index < 0 ||
-				index >= question.criteria.length ||
-				!isProbability(value)
+				answer.probabilities.length !== question.criteria.length ||
+				answer.probabilities.some((value) => !isProbability(value))
 			) {
 				throw invalidResponse(`answer "${name}" has invalid probabilities`);
 			}
+			const normalized: Record<string, number> = {};
+			for (const [index, value] of answer.probabilities.entries()) {
+				normalized[String(index)] = value as number;
+			}
+			parsed.probabilities = normalized;
+		} else if (isRecord(answer.probabilities)) {
+			for (const [key, value] of Object.entries(answer.probabilities)) {
+				const index = Number(key);
+				if (
+					!Number.isInteger(index) ||
+					String(index) !== key ||
+					index < 0 ||
+					index >= question.criteria.length ||
+					!isProbability(value)
+				) {
+					throw invalidResponse(`answer "${name}" has invalid probabilities`);
+				}
+			}
+			parsed.probabilities = answer.probabilities as Record<string, number>;
+		} else {
+			throw invalidResponse(`answer "${name}" has invalid probabilities`);
 		}
-		parsed.probabilities = answer.probabilities as Readonly<
-			Record<string, number>
-		>;
 	}
 	if (answer.confidence !== undefined) {
 		if (!isProbability(answer.confidence)) {
@@ -361,4 +378,35 @@ export function parseDecisionResponse<
 		parsed[name] = parseAnswer(name, questions[name], answer);
 	}
 	return parsed as { [K in keyof Q]: DecisionResult<Q[K]> };
+}
+
+function finiteNumber(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value)
+		? value
+		: undefined;
+}
+
+/**
+ * Extract optional token and cost metadata from a raw decisions API response.
+ * Returns `undefined` when `usage` is absent or contains no finite numeric fields.
+ */
+export function parseDecisionUsage(raw: unknown): DecisionUsage | undefined {
+	if (!isRecord(raw) || !isRecord(raw.usage)) return undefined;
+	const usage = raw.usage;
+	const promptTokens = finiteNumber(usage.prompt_tokens);
+	const completionTokens = finiteNumber(usage.completion_tokens);
+	const totalTokens = finiteNumber(usage.total_tokens);
+	const cost = finiteNumber(usage.cost);
+	const parsed: {
+		promptTokens?: number;
+		completionTokens?: number;
+		totalTokens?: number;
+		cost?: number;
+	} = {};
+	if (promptTokens !== undefined) parsed.promptTokens = promptTokens;
+	if (completionTokens !== undefined)
+		parsed.completionTokens = completionTokens;
+	if (totalTokens !== undefined) parsed.totalTokens = totalTokens;
+	if (cost !== undefined) parsed.cost = cost;
+	return Object.keys(parsed).length === 0 ? undefined : parsed;
 }

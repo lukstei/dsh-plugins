@@ -10,13 +10,15 @@ import {
 	DecisionProviderError,
 	type DecisionQuestion,
 	type DecisionResult,
+	type DecisionUsage,
 	parseDecisionResponse,
+	parseDecisionUsage,
 } from "./decisions.ts";
 
 /** OpenRouter's Jev decisions endpoint. */
-export const JEV_DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions";
+export const JEV_DECISIONS_URL = "https://openrouter.ai/api/v1/decisions";
 /** Default decision model. */
-export const JEV_MODEL = "typesafe/jev-1.14";
+export const JEV_MODEL = "liquid/d1.3";
 /** Default per-attempt timeout. */
 export const JEV_DEFAULT_TIMEOUT_MS = 15_000;
 /** Default total attempt count, including the first request. */
@@ -27,28 +29,29 @@ export const JEV_DEFAULT_RETRY_DELAY_MS = 3_000;
 /** Configuration for {@link createJevDecisionProvider}. */
 export interface JevDecisionProviderOptions {
 	/** Missing or empty means `missing-credential`; no request is sent. */
-	readonly apiKey: string | undefined;
+	apiKey: string | undefined;
 	/** Sent as `X-OpenRouter-Title` to identify the calling plugin. */
-	readonly attribution: string;
-	readonly model?: string;
-	readonly endpoint?: string;
-	readonly timeoutMs?: number;
-	readonly retry?:
-		| false
-		| { readonly maxAttempts: number; readonly delayMs: number };
+	attribution: string;
+	model?: string;
+	endpoint?: string;
+	timeoutMs?: number;
+	retry?: false | { maxAttempts: number; delayMs: number };
 	/** Defaults to global fetch. */
-	readonly fetch?: typeof fetch;
+	fetch?: typeof fetch;
+	/** Called with parsed token/cost metadata when a request returns a valid decision. */
+	onUsage?: (usage: DecisionUsage | undefined) => void;
 }
 
 interface ResolvedProviderConfig {
-	readonly apiKey: string | undefined;
-	readonly attribution: string;
-	readonly model: string;
-	readonly endpoint: string;
-	readonly timeoutMs: number;
-	readonly maxAttempts: number;
-	readonly retryDelayMs: number;
-	readonly fetch: typeof fetch;
+	apiKey: string | undefined;
+	attribution: string;
+	model: string;
+	endpoint: string;
+	timeoutMs: number;
+	maxAttempts: number;
+	retryDelayMs: number;
+	fetch: typeof fetch;
+	onUsage: ((usage: DecisionUsage | undefined) => void) | undefined;
 }
 
 function cancelled(): DecisionProviderError {
@@ -76,11 +79,11 @@ function waitForRetry(
 }
 
 type Attempt =
-	| { readonly kind: "success"; readonly body: unknown }
+	| { kind: "success"; body: unknown }
 	| {
-			readonly kind: "failure";
-			readonly error: DecisionProviderError;
-			readonly retryable: boolean;
+			kind: "failure";
+			error: DecisionProviderError;
+			retryable: boolean;
 	  };
 
 async function requestOnce(
@@ -167,7 +170,11 @@ async function evaluateJev<Q extends Record<string, DecisionQuestion>>(
 	for (let attempt = 1; ; attempt += 1) {
 		const outcome = await requestOnce(config, apiKey, requestBody, signal);
 		if (outcome.kind === "success") {
-			return parseDecisionResponse(questions, outcome.body);
+			const parsed = parseDecisionResponse(questions, outcome.body);
+			if (config.onUsage !== undefined) {
+				config.onUsage(parseDecisionUsage(outcome.body));
+			}
+			return parsed;
 		}
 		if (!outcome.retryable || attempt >= config.maxAttempts) {
 			throw outcome.error;
@@ -180,7 +187,7 @@ async function evaluateJev<Q extends Record<string, DecisionQuestion>>(
 
 /**
  * Create a Jev decisions provider. Defaults match the approval plugin: model
- * `typesafe/jev-1.14`, 15 s timeout, and two attempts with a 3 s retry delay.
+ * `liquid/d1.3`, 15 s timeout, and two attempts with a 3 s retry delay.
  */
 export function createJevDecisionProvider(
 	options: JevDecisionProviderOptions,
@@ -203,6 +210,7 @@ export function createJevDecisionProvider(
 		maxAttempts: retry.maxAttempts,
 		retryDelayMs: retry.delayMs,
 		fetch: options.fetch ?? fetch,
+		onUsage: options.onUsage,
 	};
 	return {
 		evaluate(state, questions, evaluateOptions) {

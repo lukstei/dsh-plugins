@@ -9,9 +9,9 @@ import { fold, type RunState } from "../state/index.ts";
 import type { WorkflowDocument, WorkflowInvocation } from "../types.ts";
 
 export interface ClientRun {
-	readonly workflow: WorkflowDocument;
-	readonly invocation: WorkflowInvocation;
-	readonly state: RunState;
+	workflow: WorkflowDocument;
+	invocation: WorkflowInvocation;
+	state: RunState;
 }
 
 /**
@@ -20,9 +20,7 @@ export interface ClientRun {
  * present (paged history can deliver them out of order); otherwise the definition with the owner-scoped fold of its events.
  * Throws: None.
  */
-export function projectRun(
-	records: readonly RunRecord[],
-): ClientRun | undefined {
+export function projectRun(records: RunRecord[]): ClientRun | undefined {
 	let def: RunDefinition | undefined;
 	const events: unknown[] = [];
 	for (const record of records) {

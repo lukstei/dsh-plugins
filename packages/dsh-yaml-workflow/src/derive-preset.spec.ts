@@ -36,12 +36,12 @@ const BASE = `
 `;
 
 interface FakeRegistryOptions {
-	readonly defaultId?: string | null;
+	defaultId?: string | null;
 	/** Mimic the real registry, which rejects a second registration of the same id. */
-	readonly rejectDuplicates?: boolean;
-	readonly failUnregisterOnce?: boolean;
+	rejectDuplicates?: boolean;
+	failUnregisterOnce?: boolean;
 	/** Per-id preset documents; ids not listed fall back to the shared content. */
-	readonly documents?: Readonly<Record<string, string>>;
+	documents?: Record<string, string>;
 }
 
 function fakeRegistry(

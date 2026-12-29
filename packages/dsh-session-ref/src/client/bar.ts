@@ -5,21 +5,21 @@
  */
 export interface MatchBarMatchState {
 	/** 1-based display position (1 = earliest/oldest match, total = latest/newest). */
-	readonly position: number;
-	readonly total: number;
-	readonly hasMore: boolean;
-	readonly canOlder: boolean;
-	readonly canNewer: boolean;
-	readonly canReturn: boolean;
+	position: number;
+	total: number;
+	hasMore: boolean;
+	canOlder: boolean;
+	canNewer: boolean;
+	canReturn: boolean;
 	/** Only focus the toolbar on initial open so updates never steal focus (R10). */
-	readonly focus?: boolean;
+	focus?: boolean;
 }
 
 export interface MatchBarActions {
-	readonly older: () => void;
-	readonly newer: () => void;
-	readonly back: () => void;
-	readonly dismiss: () => void;
+	older: () => void;
+	newer: () => void;
+	back: () => void;
+	dismiss: () => void;
 }
 
 const GAP_PX = 8;
@@ -40,7 +40,7 @@ export class MatchBar {
 	private rafId: number | undefined;
 	private tracking = false;
 
-	constructor(private readonly actions: MatchBarActions) {}
+	constructor(private actions: MatchBarActions) {}
 
 	/** Show the current hit count and icon controls. */
 	showMatches(state: MatchBarMatchState): void {
@@ -200,7 +200,7 @@ export class MatchBar {
 		}
 	}
 
-	private readonly schedulePosition = (): void => {
+	private schedulePosition = (): void => {
 		if (this.rafId !== undefined) return;
 		this.rafId = requestAnimationFrame(() => {
 			this.rafId = undefined;
@@ -262,7 +262,7 @@ export class MatchBar {
 		element.style.left = `${Math.round(left)}px`;
 	}
 
-	private readonly onKeyDown = (event: KeyboardEvent): void => {
+	private onKeyDown = (event: KeyboardEvent): void => {
 		if (event.defaultPrevented || event.isComposing) return;
 		if (event.ctrlKey || event.metaKey || event.altKey) return;
 		if (event.key === "Escape") {

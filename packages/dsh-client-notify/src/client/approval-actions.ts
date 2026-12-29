@@ -9,23 +9,23 @@ export type ApprovalOutcome = "allowed-once" | "rejected";
 
 /** Pending approval payload that can be settled from the notification action. */
 export type AnswerableApproval = SessionPendingInteraction & {
-	readonly kind: "approval";
+	kind: "approval";
 	answer(outcome: ApprovalOutcome): Promise<void>;
-	readonly answerable?: boolean;
+	answerable?: boolean;
 };
 
 /** Message posted by the Service Worker when an approval action is clicked. */
 export interface ApprovalActionMessage {
-	readonly type: "dsh-notify:action";
-	readonly interactionKey: string;
-	readonly sessionId: SessionId;
-	readonly decision: ApprovalActionDecision;
+	type: "dsh-notify:action";
+	interactionKey: string;
+	sessionId: SessionId;
+	decision: ApprovalActionDecision;
 }
 
 /** Message posted by the Service Worker when a notification body is clicked. */
 export interface FocusSessionMessage {
-	readonly type: "dsh-notify:focus";
-	readonly sessionId: SessionId;
+	type: "dsh-notify:focus";
+	sessionId: SessionId;
 }
 
 export const APPROVAL_ACTIONS = [

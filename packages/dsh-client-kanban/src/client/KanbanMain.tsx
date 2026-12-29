@@ -10,7 +10,7 @@ import type { KanbanJump } from "./KanbanMatchJump.tsx";
 import { KanbanPane, type KanbanPaneInjected } from "./KanbanPane.tsx";
 
 export interface KanbanMainInjected extends KanbanPaneInjected {
-	readonly retainSession: (id: SessionId) => SessionReference;
+	retainSession: (id: SessionId) => SessionReference;
 }
 
 type KanbanMainProps = PropsRuntime<"main", "kanban"> &
@@ -50,11 +50,11 @@ function PreviewHost({
 	SessionProvider,
 	renderSlot,
 }: {
-	readonly sessionId: SessionId;
-	readonly jump: KanbanJump | undefined;
-	readonly retainSession: KanbanMainInjected["retainSession"];
-	readonly SessionProvider: KanbanMainProps["SessionProvider"];
-	readonly renderSlot: KanbanMainProps["renderSlot"];
+	sessionId: SessionId;
+	jump: KanbanJump | undefined;
+	retainSession: KanbanMainInjected["retainSession"];
+	SessionProvider: KanbanMainProps["SessionProvider"];
+	renderSlot: KanbanMainProps["renderSlot"];
 }) {
 	const [reference, setReference] = useState<SessionReference>();
 	useEffect(() => {

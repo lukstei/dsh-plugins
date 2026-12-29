@@ -21,15 +21,15 @@ export const MATCH_ATTRIBUTE = "data-session-ref-match";
 export const MATCH_EDGE_ATTRIBUTE = "data-session-ref-match-edge";
 
 interface Slice {
-	readonly node: Text;
-	readonly start: number;
-	readonly end: number;
-	readonly block: Element | null;
+	node: Text;
+	start: number;
+	end: number;
+	block: Element | null;
 }
 
 interface Split {
-	readonly from: Text;
-	readonly to: Text;
+	from: Text;
+	to: Text;
 }
 
 let painted: HTMLElement[] = [];
@@ -73,7 +73,7 @@ export function transcriptRowsFor(
 	root: Document,
 	sessionId: SessionId,
 	nodeKey: string,
-): readonly HTMLElement[] {
+): HTMLElement[] {
 	const conversations = [
 		...root.querySelectorAll<HTMLElement>(
 			`${CONVERSATION_SELECTOR}[${CONVERSATION_SESSION_ATTRIBUTE}="${CSS.escape(sessionId)}"]`,
@@ -113,9 +113,9 @@ export function clearRefHighlight(): void {
  * @returns the wrapped spans in document order.
  */
 export function paintRefHighlight(
-	ranges: readonly Range[],
-	rows: readonly Element[],
-): readonly HTMLElement[] {
+	ranges: Range[],
+	rows: Element[],
+): HTMLElement[] {
 	clearRefHighlight();
 	if (ranges.length === 0) return [];
 	// Collect before mutating: splitting a text node inserts a sibling the walker would revisit.

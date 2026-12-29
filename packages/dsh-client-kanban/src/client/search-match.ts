@@ -31,9 +31,9 @@ function foldUnit(unit: string): string {
 
 /** Fold text with NFC combining-mark clustering, NFKC, and case folding while keeping accents significant. */
 function foldWithMap(text: string): {
-	readonly folded: string;
-	readonly rawStarts: number[];
-	readonly rawEnds: number[];
+	folded: string;
+	rawStarts: number[];
+	rawEnds: number[];
 } {
 	let folded = "";
 	const rawStarts: number[] = [];
@@ -121,7 +121,7 @@ function findTermSpans(text: string, query: string): [number, number][] {
  */
 export function phraseRanges(root: Element, query: string): Range[] {
 	const walker = root.ownerDocument.createTreeWalker(root, 4 /* SHOW_TEXT */);
-	const parts: { readonly node: Text; readonly start: number }[] = [];
+	const parts: { node: Text; start: number }[] = [];
 	let text = "";
 	let block: Element | null = null;
 	while (walker.nextNode() !== null) {

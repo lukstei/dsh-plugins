@@ -40,7 +40,7 @@ const WRITE_WAIT_ATTEMPTS = 100;
 /** Semantic fields that keep only the selected role's messages, or both roles. */
 function searchFields(
 	role: KanbanSearchRole | undefined,
-): readonly SessionSearchField[] {
+): SessionSearchField[] {
 	if (role === "user") return ["prompt"];
 	if (role === "assistant") return ["response"];
 	return ["prompt", "response"];

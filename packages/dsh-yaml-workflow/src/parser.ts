@@ -238,7 +238,7 @@ export function resolveRawSubagent(
 export function interpolateSubagentConfig(
 	config: SubagentConfig,
 	args?: Record<string, string>,
-	outputs?: Record<string, string | readonly string[]>,
+	outputs?: Record<string, string | string[]>,
 ): SubagentConfig {
 	const resolvedArgs = args ?? {};
 	const model = config.model
@@ -563,9 +563,7 @@ export function parseListOutput(
 	name: string,
 	value: string,
 	definition: Extract<StepOutputDef, { type: "list" }>,
-):
-	| { readonly kind: "success"; readonly value: readonly string[] }
-	| { readonly kind: "error"; readonly message: string } {
+): { kind: "success"; value: string[] } | { kind: "error"; message: string } {
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(value);
@@ -876,8 +874,8 @@ export function formatSubagentContinuationPrompt({
 	stopReason,
 	message,
 }: {
-	readonly stopReason: string;
-	readonly message: string;
+	stopReason: string;
+	message: string;
 }): string {
 	const detail = message.length === 0 ? "" : `: ${message}`;
 	return [
@@ -890,9 +888,9 @@ export function formatSubagentContinuationPrompt({
 }
 
 export interface OutputRetryMissingItem {
-	readonly name: string;
-	readonly type: "file" | "string" | "list";
-	readonly resolvedPath?: string;
+	name: string;
+	type: "file" | "string" | "list";
+	resolvedPath?: string;
 }
 
 /**
@@ -908,7 +906,7 @@ export function formatOutputRetryPrompt({
 	stepIndex: number;
 	totalSteps: number;
 	stepName: string;
-	missingOutputs: readonly OutputRetryMissingItem[];
+	missingOutputs: OutputRetryMissingItem[];
 	attempt: number;
 }): string {
 	const header = `[STEP ${stepIndex + 1} OF ${totalSteps} OUTPUT VERIFICATION FAILED (Attempt ${attempt} of 3)]`;
@@ -982,11 +980,11 @@ export function parseWorkflowSummary(
 export function formatWorkflowParamDescriptor(
 	name: string,
 	param: {
-		readonly type: string;
-		readonly choices?: readonly string[];
-		readonly default?: string | boolean;
-		readonly required?: boolean;
-		readonly description?: string;
+		type: string;
+		choices?: string[];
+		default?: string | boolean;
+		required?: boolean;
+		description?: string;
 	},
 ): string {
 	const meta: string[] = [param.type];
@@ -1011,7 +1009,7 @@ export function formatWorkflowParamDescriptor(
  * - Outputs: Formatted Markdown text.
  * - Throws: None.
  */
-export function formatWorkflowList(groups: readonly WorkflowGroup[]): string {
+export function formatWorkflowList(groups: WorkflowGroup[]): string {
 	const sections: string[] = [];
 
 	for (const group of groups) {
@@ -1127,8 +1125,8 @@ export function formatSubagentPrompt({
 	prompt,
 	outputRequirements,
 }: {
-	readonly prompt: string;
-	readonly outputRequirements?: readonly FormatStepPromptOutputRequirement[];
+	prompt: string;
+	outputRequirements?: FormatStepPromptOutputRequirement[];
 }): string {
 	const sections = [prompt, SUBAGENT_DELEGATION_RULES];
 	if (outputRequirements && outputRequirements.length > 0) {

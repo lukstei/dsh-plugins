@@ -35,15 +35,15 @@ export const SubagentOutputRecordSchema = z.discriminatedUnion("kind", [
 export type SubagentOutputRecord = z.infer<typeof SubagentOutputRecordSchema>;
 
 export interface ActiveSubagentContract {
-	readonly childId: string;
-	readonly runId: string;
-	readonly stepKey: string;
-	readonly allowedNames: readonly string[];
+	childId: string;
+	runId: string;
+	stepKey: string;
+	allowedNames: string[];
 }
 
 export interface SessionEventLike {
-	readonly type: string;
-	readonly data?: unknown;
+	type: string;
+	data?: unknown;
 }
 
 /** Returns the names of declared `type: string` outputs for a step. */
@@ -83,8 +83,8 @@ function parseSubagentOutputRecord(
 		return undefined;
 	}
 	const data = event.data as {
-		readonly name?: unknown;
-		readonly args?: unknown;
+		name?: unknown;
+		args?: unknown;
 	};
 	if (
 		data.name !== SUBAGENT_OUTPUT_RECORD_NAME ||
@@ -105,7 +105,7 @@ function parseSubagentOutputRecord(
  * Fails closed when closed or when the parent run is no longer running the same `runId`.
  */
 export function activeSubagentContract(
-	parentEvents: readonly SessionEventLike[],
+	parentEvents: SessionEventLike[],
 	childId: string,
 	parentRunState: RunState | undefined,
 ): ActiveSubagentContract | undefined {
@@ -136,7 +136,7 @@ export function activeSubagentContract(
 
 /** Reports whether `childId` has ever had a contract record on `parentEvents`. */
 export function hasSubagentContractRecord(
-	parentEvents: readonly SessionEventLike[],
+	parentEvents: SessionEventLike[],
 	childId: string,
 ): boolean {
 	for (const event of parentEvents) {
@@ -150,7 +150,7 @@ export function hasSubagentContractRecord(
 
 /** Folds `{ kind: "value" }` records matching `(childId, stepKey)`; last write wins. */
 export function readSubagentOutputs(
-	parentEvents: readonly SessionEventLike[],
+	parentEvents: SessionEventLike[],
 	childId: string,
 	stepKey: string,
 ): Record<string, string> {
@@ -173,13 +173,13 @@ export function readSubagentOutputs(
  * Returns immediate structured feedback so the child can correct invalid calls in-turn.
  */
 export function saveSubagentOutput(input: {
-	readonly parentSession: Session;
-	readonly parentEvents: readonly SessionEventLike[];
-	readonly parentRunState: RunState | undefined;
-	readonly childId: string;
-	readonly name: string;
-	readonly value: string;
-}): { readonly success: boolean; readonly message: string } {
+	parentSession: Session;
+	parentEvents: SessionEventLike[];
+	parentRunState: RunState | undefined;
+	childId: string;
+	name: string;
+	value: string;
+}): { success: boolean; message: string } {
 	const contract = activeSubagentContract(
 		input.parentEvents,
 		input.childId,

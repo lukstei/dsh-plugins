@@ -25,34 +25,34 @@ const MAX_FILES = 100;
 /** One file below a session's scratch directory. */
 export interface ScratchFile {
 	/** Absolute path on the owning session's working directory, usable as a file address and listing path. */
-	readonly path: string;
+	path: string;
 	/** Path below the session's scratch directory, for the menu row. */
-	readonly displayPath: string;
-	readonly name: string;
+	displayPath: string;
+	name: string;
 }
 
 /** One session of the handoff chain, the shown session first. */
 export interface ScratchChainEntry {
-	readonly sessionId: SessionId;
+	sessionId: SessionId;
 	/** 0 for the shown session, 1 for its handoff parent, and so on. */
-	readonly depth: number;
+	depth: number;
 }
 
 /** The directory fields one session list row carries. */
 export interface SessionWorkspaceSummary {
-	readonly cwd?: string;
-	readonly projectionValues?: unknown;
+	cwd?: string;
+	projectionValues?: unknown;
 }
 
 /** One session's scratch listing outcome. */
 export type ScratchLoad =
 	| {
-			readonly status: "ready";
-			readonly files: readonly ScratchFile[];
-			readonly truncated: boolean;
+			status: "ready";
+			files: ScratchFile[];
+			truncated: boolean;
 	  }
-	| { readonly status: "missing" }
-	| { readonly status: "failed"; readonly message: string };
+	| { status: "missing" }
+	| { status: "failed"; message: string };
 
 /** One resolved session group of the menu. */
 export type ScratchSessionGroup = ScratchChainEntry & ScratchLoad;
@@ -74,7 +74,7 @@ export type ListScratchDirectory = (
 export function handoffChain(
 	list: SessionListState,
 	id: SessionId,
-): readonly ScratchChainEntry[] {
+): ScratchChainEntry[] {
 	const chain: ScratchChainEntry[] = [];
 	const seen = new Set<SessionId>();
 	let cursor: SessionId | undefined = id;
@@ -147,7 +147,7 @@ export async function loadScratchFiles(
 	}
 	const root = resolveWorkspacePath(workspaceRoot, relativeRoot);
 	const files: ScratchFile[] = [];
-	const queue: Array<{ readonly path: string; readonly depth: number }> = [
+	const queue: Array<{ path: string; depth: number }> = [
 		{ path: root, depth: 0 },
 	];
 	let truncated = false;

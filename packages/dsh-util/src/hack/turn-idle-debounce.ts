@@ -19,17 +19,17 @@ import type { SessionId } from "@deepseek-ai/dsh-session/types";
 /** Everything the tracker needs from the surface that watches sessions. */
 export interface TurnIdleWatch {
 	/** How long an idle transition must hold before it counts as a settle. */
-	readonly debounceMs: number;
+	debounceMs: number;
 	/** Whether the session is delegated work. */
-	readonly isSubagent: (sessionId: SessionId) => boolean;
+	isSubagent: (sessionId: SessionId) => boolean;
 	/** The parent of a delegated session, when the hierarchy names one. */
-	readonly parentOf: (sessionId: SessionId) => SessionId | undefined;
+	parentOf: (sessionId: SessionId) => SessionId | undefined;
 	/** Whether any child of the session is still running. */
-	readonly hasActiveSubagents: (sessionId: SessionId) => boolean;
+	hasActiveSubagents: (sessionId: SessionId) => boolean;
 	/** Reads whether the settle is worth reporting; `false` keeps it silent. */
-	readonly shouldReport: (sessionId: SessionId) => Promise<boolean>;
+	shouldReport: (sessionId: SessionId) => Promise<boolean>;
 	/** Emits the surface's notification for a settled session. */
-	readonly report: (sessionId: SessionId) => void;
+	report: (sessionId: SessionId) => void;
 }
 
 /** The debounce handle a surface feeds from its status stream. */

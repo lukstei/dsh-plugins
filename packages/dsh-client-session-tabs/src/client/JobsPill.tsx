@@ -39,13 +39,13 @@ import {
 import { sessionTabsStore } from "./session-tabs-store.ts";
 
 /** Stable empty roster so a session with no jobs keeps one array identity. */
-const NO_ROWS: readonly JobView[] = [];
+const NO_ROWS: JobView[] = [];
 
 export interface SessionJobsInjected {
 	/** The client job rosters, one entry per watched session. */
-	readonly jobs: ObservableSnapshot<JobsSnapshot>;
+	jobs: ObservableSnapshot<JobsSnapshot>;
 	/** Keep one session's roster current; returns the release. */
-	readonly watchRows: (sessionId: SessionId) => () => void;
+	watchRows: (sessionId: SessionId) => () => void;
 }
 
 export type SessionJobsPillProps = PropsRuntime<"sessionTabs.toolbar.actions"> &

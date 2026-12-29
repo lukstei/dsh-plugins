@@ -34,16 +34,16 @@ import {
 } from "./types.ts";
 
 export interface ScheduleCatalogStatusResult {
-	readonly status?: ScheduleSystemStatus;
-	readonly settled: boolean;
-	readonly matchingItem?: ScheduleCatalogEntry;
-	readonly parsedPrompt?: ScheduleScriptPromptPayload;
+	status?: ScheduleSystemStatus;
+	settled: boolean;
+	matchingItem?: ScheduleCatalogEntry;
+	parsedPrompt?: ScheduleScriptPromptPayload;
 }
 
 export interface ScheduleScriptPromptProps {
-	readonly summary?: ScheduleScriptSummary | null;
-	readonly initialOpen?: boolean;
-	readonly scheduleStatus?: ScheduleSystemStatus;
+	summary?: ScheduleScriptSummary | null;
+	initialOpen?: boolean;
+	scheduleStatus?: ScheduleSystemStatus;
 }
 
 export function useScheduleCatalogStatus(
@@ -126,10 +126,10 @@ export function useScheduleCatalogStatus(
 }
 
 export interface EffectiveScriptState {
-	readonly scheduleStatus?: ScheduleSystemStatus;
-	readonly scriptStatus: ScriptExecutionStatus;
-	readonly displayStatus: "active" | "paused" | "warning" | "error" | "stopped";
-	readonly badgeText: string;
+	scheduleStatus?: ScheduleSystemStatus;
+	scriptStatus: ScriptExecutionStatus;
+	displayStatus: "active" | "paused" | "warning" | "error" | "stopped";
+	badgeText: string;
 }
 
 export function resolveEffectiveScriptState(
@@ -251,11 +251,11 @@ export function formatClockTime(timestamp: number): string {
 }
 
 export interface ScheduleScriptPopoverCardProps {
-	readonly summary: ScheduleScriptSummary;
-	readonly scheduleStatus?: ScheduleSystemStatus;
-	readonly isStatic?: boolean;
-	readonly cardRef?: RefObject<HTMLDivElement | null>;
-	readonly style?: CSSProperties;
+	summary: ScheduleScriptSummary;
+	scheduleStatus?: ScheduleSystemStatus;
+	isStatic?: boolean;
+	cardRef?: RefObject<HTMLDivElement | null>;
+	style?: CSSProperties;
 }
 
 export function ScheduleScriptPopoverCard({
@@ -397,9 +397,9 @@ export type UseProjectionHook = <K extends keyof SessionProjectionMap>(
 ) => SessionProjectionMap[K];
 
 export interface ConnectedScheduleScriptPromptButtonProps {
-	readonly ctx: ClientContext;
-	readonly sessionId: string;
-	readonly useProjection: UseProjectionHook;
+	ctx: ClientContext;
+	sessionId: string;
+	useProjection: UseProjectionHook;
 }
 
 export function ConnectedScheduleScriptPromptButton({
@@ -496,13 +496,13 @@ export function ScheduleScriptPromptButton(props: ScheduleScriptPromptProps) {
 export const ScheduleScriptPill = ScheduleScriptPromptButton;
 
 export interface ScheduleScriptCommandCardProps {
-	readonly node: {
-		readonly name?: string | null;
-		readonly args?: string | null;
-		readonly time?: number;
-		readonly outcome?: {
-			readonly kind: "success" | "error";
-			readonly text?: string;
+	node: {
+		name?: string | null;
+		args?: string | null;
+		time?: number;
+		outcome?: {
+			kind: "success" | "error";
+			text?: string;
 		} | null;
 	};
 }

@@ -7,11 +7,11 @@ import { isRecord, parseJson } from "./json.ts";
 
 /** One persisted `command/run` whose args parsed, in log order. */
 export interface CommandRun {
-	readonly seq: number;
+	seq: number;
 	/** The raw persisted args string, for a caller that copies it into a new record. */
-	readonly args: string;
+	args: string;
 	/** The parsed args; whatever JSON the command recorded, never `undefined`. */
-	readonly payload: unknown;
+	payload: unknown;
 }
 
 /**
@@ -21,7 +21,7 @@ export interface CommandRun {
  * record carries no facts, and every caller ignores it the same way.
  */
 export function* commandRuns(
-	events: readonly SessionEvent[],
+	events: SessionEvent[],
 	name: string,
 ): Generator<CommandRun> {
 	for (const event of events) {

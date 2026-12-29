@@ -18,18 +18,18 @@ export const PANEL_SECTION_SLOT = "sessionTabs.panel.section";
 
 /** A section the panel draws: the registration's id and its title. */
 export interface PanelSection {
-	readonly id: string;
-	readonly label: string;
+	id: string;
+	label: string;
 }
 
 /** What the panel shows: its presentation, whether it is open, and the sections in registered order. */
 export interface PanelState {
 	/** False until the pane's width was measured; the card is not drawn before that. */
-	readonly measured: boolean;
-	readonly docked: boolean;
+	measured: boolean;
+	docked: boolean;
 	/** Whether the card shows in the current presentation. */
-	readonly open: boolean;
-	readonly sections: readonly PanelSection[];
+	open: boolean;
+	sections: readonly PanelSection[];
 }
 
 /**
@@ -40,8 +40,8 @@ export interface PanelState {
  */
 export function projectSections(
 	entries: readonly StoredEntry[],
-): readonly PanelSection[] {
-	const sections: (PanelSection & { readonly order: number })[] = [];
+): PanelSection[] {
+	const sections: (PanelSection & { order: number })[] = [];
 	for (const entry of entries) {
 		const id = entry.options.id;
 		const title = resolveSlotLabel(entry.options.label);
@@ -82,7 +82,7 @@ export class SessionPanelStore {
 	private floating = false;
 	private sections: readonly PanelSection[] = [];
 	private snapshot: PanelState = this.read();
-	private readonly listeners = new Set<() => void>();
+	private listeners = new Set<() => void>();
 
 	subscribe = (listener: () => void): (() => void) => {
 		this.listeners.add(listener);

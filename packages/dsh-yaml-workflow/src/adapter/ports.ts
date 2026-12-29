@@ -27,9 +27,7 @@ type ChildRecord = {
 	childId: string;
 	presetId?: string | undefined;
 	presetBase?: string | undefined;
-	presetDropped?:
-		| readonly (typeof SUBAGENT_CAPABILITY_NAMES)[number][]
-		| undefined;
+	presetDropped?: (typeof SUBAGENT_CAPABILITY_NAMES)[number][] | undefined;
 	stopReason: "error" | "max-tokens" | "refusal";
 	/** The failure message recorded for diagnostics. */
 	message: string;
@@ -50,7 +48,7 @@ export function writeRunRecord(
 
 /** The run state `sessionId` owns, folded from its session log. */
 export function runStateOfLog(
-	log: readonly { readonly type: string; readonly data?: unknown }[],
+	log: { type: string; data?: unknown }[],
 	sessionId: string,
 ) {
 	return fold(readRunEvents(log), sessionId).state;

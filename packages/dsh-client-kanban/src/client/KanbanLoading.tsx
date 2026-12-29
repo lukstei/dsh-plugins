@@ -14,8 +14,8 @@ export function KanbanLoading({
 	label,
 	slowNote,
 }: {
-	readonly label: string;
-	readonly slowNote?: string;
+	label: string;
+	slowNote?: string;
 }) {
 	const [slow, setSlow] = useState(false);
 	useEffect(() => {

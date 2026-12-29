@@ -4,14 +4,14 @@ import { describe, expect, it } from "vitest";
 import { appendProviderSessionTitle } from "./session-title-record.ts";
 
 interface Append {
-	readonly type: string;
-	readonly data: unknown;
+	type: string;
+	data: unknown;
 }
 
 function recordingSession(): { session: Session; appends: Append[] } {
 	const appends: Append[] = [];
 	const session = {
-		append(type: string, data: unknown): readonly [] {
+		append(type: string, data: unknown): [] {
 			appends.push({ type, data });
 			return [];
 		},

@@ -7,12 +7,7 @@
 import type { RunState } from "./run-state.ts";
 
 export type StepDisplay =
-	| "done"
-	| "running"
-	| "paused"
-	| "failed"
-	| "aborted"
-	| "pending";
+	"done" | "running" | "paused" | "failed" | "aborted" | "pending";
 
 /**
  * Purpose: Whether a resume request is eligible.
@@ -55,7 +50,7 @@ export const offerSaveOutput = (state: RunState): boolean =>
  * Contract: Inputs: a run state. Outputs: one entry per step; earlier steps are done, later ones pending, and the
  * current step shows the run's status (a failed pause shows `failed`, an abort shows `aborted`). Throws: None.
  */
-export function stepDisplay(state: RunState): readonly StepDisplay[] {
+export function stepDisplay(state: RunState): StepDisplay[] {
 	return Array.from({ length: state.stepCount }, (_, i): StepDisplay => {
 		if (state.status === "completed") return "done";
 		if (i < state.step) return "done";

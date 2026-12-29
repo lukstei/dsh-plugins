@@ -18,7 +18,7 @@ import {
 
 /** Display data of the parent session's last agent message. */
 export interface ParentMessageChatData {
-	readonly text: string;
+	text: string;
 }
 
 declare module "@deepseek-ai/dsh-client-ui-chat/client" {
@@ -29,7 +29,7 @@ declare module "@deepseek-ai/dsh-client-ui-chat/client" {
 
 interface ParentMessageState {
 	/** The parsed message text, or `undefined` when the record payload is malformed. */
-	readonly text: string | undefined;
+	text: string | undefined;
 }
 
 const COMMAND_ID = String(PARENT_MESSAGE_COMMAND_ID);

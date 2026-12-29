@@ -52,18 +52,18 @@ describe("isAcpPermissionInteraction", () => {
 			null,
 			"acp-permission:x",
 			{ id: "acp-permission:y" },
-		] as unknown as readonly { id?: string }[];
+		] as unknown as { id?: string }[];
 		expect(isAcpPermissionInteraction({ questions })).toBe(true);
-		const malformed = [null] as unknown as readonly { id?: string }[];
+		const malformed = [null] as unknown as { id?: string }[];
 		expect(isAcpPermissionInteraction({ questions: malformed })).toBe(false);
-		const numericId = [{ id: 7 }] as unknown as readonly { id?: string }[];
+		const numericId = [{ id: 7 }] as unknown as { id?: string }[];
 		expect(isAcpPermissionInteraction({ questions: numericId })).toBe(false);
 	});
 
 	it("rejects a non-array questions container instead of throwing", () => {
 		const questions = {
 			id: "acp-permission:call-1",
-		} as unknown as readonly { id?: string }[];
+		} as unknown as { id?: string }[];
 		expect(isAcpPermissionInteraction({ questions })).toBe(false);
 	});
 });

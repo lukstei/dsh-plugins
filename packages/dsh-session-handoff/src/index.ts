@@ -103,7 +103,7 @@ const limitOverride: Schema<LimitOverride> = Schema.object({
 /** Validated composition config: ring limits plus the byte cap of the title service. */
 interface HandoffConfig extends LimitsConfig {
 	/** Largest title the session-title service accepts; its own `maxTitleBytes`. */
-	readonly titleMaxBytes: number;
+	titleMaxBytes: number;
 }
 
 export const Config: Schema<HandoffConfig> = Schema.object({
@@ -265,9 +265,9 @@ async function handoff(
 
 interface EarlierHistory {
 	/** Rendered compact blocks for every ancestor, oldest first; empty when none. */
-	readonly earlier: string;
-	readonly goal: string;
-	readonly sessionCount: number;
+	earlier: string;
+	goal: string;
+	sessionCount: number;
 }
 
 function isSessionNotFound(error: unknown): boolean {

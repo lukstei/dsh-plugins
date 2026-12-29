@@ -9,9 +9,9 @@ import {
 const id = (value: string): SessionId => value as SessionId;
 
 interface Harness {
-	readonly tracker: TurnIdleTracker;
-	readonly reported: SessionId[];
-	readonly state: {
+	tracker: TurnIdleTracker;
+	reported: SessionId[];
+	state: {
 		subagents: Set<SessionId>;
 		parentOf: Map<SessionId, SessionId>;
 		active: Set<SessionId>;

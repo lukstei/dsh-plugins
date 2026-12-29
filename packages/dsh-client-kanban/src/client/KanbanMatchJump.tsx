@@ -13,8 +13,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { phraseRanges } from "./search-match.ts";
 
 export interface KanbanJump {
-	readonly seq: number;
-	readonly query: string;
+	seq: number;
+	query: string;
 }
 
 const HIGHLIGHT = "dsh-kanban-match";
@@ -52,11 +52,11 @@ export function KanbanMatchJump({
 	history,
 	children,
 }: {
-	readonly jump: KanbanJump | undefined;
-	readonly useChat: UseChat;
-	readonly open: boolean;
-	readonly history: ISession;
-	readonly children: ReactNode;
+	jump: KanbanJump | undefined;
+	useChat: UseChat;
+	open: boolean;
+	history: ISession;
+	children: ReactNode;
 }) {
 	const root = useRef<HTMLDivElement>(null);
 	const nodeKey = useChat((chat) =>

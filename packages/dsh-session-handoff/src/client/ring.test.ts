@@ -11,8 +11,8 @@ let cursor = 0;
 let refCursor = 0;
 
 interface VNode {
-	readonly type: unknown;
-	readonly props: Record<string, unknown>;
+	type: unknown;
+	props: Record<string, unknown>;
 }
 
 mock.module("react", {

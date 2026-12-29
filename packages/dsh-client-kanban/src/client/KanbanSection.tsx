@@ -14,32 +14,29 @@ const LANE_NOTES: Record<KanbanLane, string> = {
 };
 
 export interface KanbanSectionProps {
-	readonly lane: KanbanLane;
-	readonly title: string;
-	readonly sessions: readonly SessionSummary[];
+	lane: KanbanLane;
+	title: string;
+	sessions: SessionSummary[];
 	/** Handoff chains to show instead of one card per session, newest member first. */
-	readonly chains?: readonly (readonly SessionSummary[])[];
+	chains?: SessionSummary[][];
 	/** Lane of a chain member; required with `chains`. */
-	readonly getLane?: (id: SessionId) => KanbanLane;
+	getLane?: (id: SessionId) => KanbanLane;
 	/** Keeps every chain open, so a match on an older member is not folded away. */
-	readonly expandChains?: boolean;
+	expandChains?: boolean;
 	/** Caps the mounted cards, or chains; the header pill still shows `sessions.length`. */
-	readonly visibleLimit?: number;
-	readonly selectedSessionId?: SessionId;
-	readonly isPreparing?: boolean;
-	readonly activeDragSourceLane?: KanbanLane;
-	readonly getAlert?: (id: SessionId) => SessionAlert | undefined;
-	readonly onSelect: (id: SessionId) => void;
-	readonly onOpenLink: (ownerId: SessionId, id: SessionId) => void;
-	readonly onDropSession: (
-		sessionId: SessionId,
-		targetLane: KanbanLane,
-	) => void;
-	readonly onDragStart?: (id: SessionId, lane: KanbanLane) => void;
-	readonly onDragEnd?: () => void;
-	readonly onSubmitPrepare?: (prompt: string) => void;
-	readonly onCancelPrepare?: () => void;
-	readonly onTogglePin?: (id: SessionId) => void;
+	visibleLimit?: number;
+	selectedSessionId?: SessionId;
+	isPreparing?: boolean;
+	activeDragSourceLane?: KanbanLane;
+	getAlert?: (id: SessionId) => SessionAlert | undefined;
+	onSelect: (id: SessionId) => void;
+	onOpenLink: (ownerId: SessionId, id: SessionId) => void;
+	onDropSession: (sessionId: SessionId, targetLane: KanbanLane) => void;
+	onDragStart?: (id: SessionId, lane: KanbanLane) => void;
+	onDragEnd?: () => void;
+	onSubmitPrepare?: (prompt: string) => void;
+	onCancelPrepare?: () => void;
+	onTogglePin?: (id: SessionId) => void;
 }
 
 /**
@@ -72,9 +69,7 @@ export function KanbanSection({
 }: KanbanSectionProps) {
 	const [isCollapsed, setIsCollapsed] = useState(false);
 	// edge case: any member keeps its chain open, as a new turn can change which one is latest
-	const [openedIds, setOpenedIds] = useState<ReadonlySet<SessionId>>(
-		() => new Set(),
-	);
+	const [openedIds, setOpenedIds] = useState<Set<SessionId>>(() => new Set());
 	const [isDragOver, setIsDragOver] = useState(false);
 	const canAcceptDrop =
 		activeDragSourceLane !== undefined &&
@@ -150,7 +145,7 @@ export function KanbanSection({
 		);
 	};
 
-	const renderChain = (chain: readonly SessionSummary[]) => {
+	const renderChain = (chain: SessionSummary[]) => {
 		const [latest, ...older] = chain;
 		const isOpened = chain.some((session) => openedIds.has(session.id));
 		const isOpen = expandChains || isOpened;

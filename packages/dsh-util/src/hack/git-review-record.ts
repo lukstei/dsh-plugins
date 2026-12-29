@@ -79,7 +79,7 @@ export const reviewOriginSchema = z.object({
 	turn: z.number().int().nonnegative(),
 });
 /** One copied card's origin session and turn. */
-export type ReviewOrigin = Readonly<z.infer<typeof reviewOriginSchema>>;
+export type ReviewOrigin = z.infer<typeof reviewOriginSchema>;
 
 /**
  * Stored args of a `git-review` run, as a reader folds them back into a card.

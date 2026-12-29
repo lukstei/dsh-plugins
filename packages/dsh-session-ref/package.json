@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-session-ref",
-	"version": "0.4.0-rc.1.2",
+	"version": "0.4.0-rc.2.1",
 	"description": "Open dsh://ref phrase references in a session and its handoff parents",
 	"type": "module",
 	"main": "./dist/index.js",

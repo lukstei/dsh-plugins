@@ -23,15 +23,15 @@ import {
 /** One provider-sourced title to append to a session log. */
 export interface ProviderSessionTitleWrite {
 	/** Raw title text; normalized and capped before it is appended. */
-	readonly title: string;
+	title: string;
 	/** Exact human `user/message` seqs the title derives from, strictly increasing. */
-	readonly messageSeqs: readonly number[];
+	messageSeqs: readonly number[];
 	/** Non-empty title-provider id recorded on the title event. */
-	readonly provider: string;
+	provider: string;
 	/** Auxiliary model that produced the title, when one was used. */
-	readonly model?: SessionTitleModelIdentity;
+	model?: SessionTitleModelIdentity;
 	/** Positive UTF-8 byte cap; keep equal to the title service's `maxTitleBytes`. */
-	readonly maxTitleBytes: number;
+	maxTitleBytes: number;
 }
 
 function admittedSeqs(seqs: readonly number[]): SessionSeq[] {

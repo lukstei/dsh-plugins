@@ -29,8 +29,8 @@ function status(
 }
 
 function byId(
-	...rows: readonly (readonly [string, SessionHierarchy])[]
-): Readonly<Record<string, SessionHierarchy | undefined>> {
+	...rows: [string, SessionHierarchy][]
+): Record<string, SessionHierarchy | undefined> {
 	const map: Record<string, SessionHierarchy> = {};
 	for (const [id, row] of rows) map[id] = row;
 	return map;
@@ -192,15 +192,12 @@ describe("sessionActivityOf", () => {
 });
 
 describe("subagentPendingInteraction", () => {
-	const parent: readonly [string, SessionHierarchy] = [
-		"parent",
-		{ running: false },
-	];
-	const child: readonly [string, SessionHierarchy] = [
+	const parent: [string, SessionHierarchy] = ["parent", { running: false }];
+	const child: [string, SessionHierarchy] = [
 		"child",
 		{ origin: "subagent", parentId: sid("parent") },
 	];
-	const grandchild: readonly [string, SessionHierarchy] = [
+	const grandchild: [string, SessionHierarchy] = [
 		"grandchild",
 		{ origin: "subagent", parentId: sid("child") },
 	];

@@ -104,7 +104,7 @@ export const WindowStack: Story = () => (
 );
 
 /** One window variant under the alignment crosshair, so a control that sits high or low shows. */
-function alignedWindow(overlays: readonly StoryOverlay[]) {
+function alignedWindow(overlays: StoryOverlay[]) {
 	return (
 		<>
 			<StoryStyles />

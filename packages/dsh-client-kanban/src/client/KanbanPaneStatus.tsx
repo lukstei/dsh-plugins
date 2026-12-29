@@ -9,8 +9,8 @@ import { getKanbanSessionTitle, type KanbanBoard } from "./store.ts";
 import { useStore } from "./use-kanban.ts";
 
 interface StatusStores {
-	readonly sessionsList: ObservableSnapshot<SessionListState>;
-	readonly boardStore: ObservableSnapshot<KanbanBoard>;
+	sessionsList: ObservableSnapshot<SessionListState>;
+	boardStore: ObservableSnapshot<KanbanBoard>;
 }
 
 /**
@@ -57,7 +57,7 @@ export function KanbanPaneStatus({
 	navigation,
 }: Pick<PropsRuntime<"sessionTabs.tab.status">, "sessionId"> &
 	StatusStores & {
-		readonly navigation: Pick<ReturnType<typeof createNavigation>, "close">;
+		navigation: Pick<ReturnType<typeof createNavigation>, "close">;
 	}) {
 	const summary = useStore(sessionsList).byId[sessionId];
 	const board = useStore(boardStore);

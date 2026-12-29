@@ -25,7 +25,7 @@
  */
 export function clientSessionService<T extends object>(
 	merged: unknown,
-	members: readonly (keyof T & string)[],
+	members: (keyof T & string)[],
 ): T {
 	if (typeof merged !== "object" || merged === null) {
 		throw new Error(

@@ -42,8 +42,8 @@ test("only offers a repository and a commit", () => {
 	assert.equal(tool.name, "git_review_present");
 	// smell: `parameters` is the projected JSON Schema, not the authoring DSL map.
 	const schema = tool.parameters as {
-		readonly properties: Record<string, unknown>;
-		readonly required: readonly string[];
+		properties: Record<string, unknown>;
+		required: string[];
 	};
 	assert.deepEqual(Object.keys(schema.properties).sort(), [
 		"commit",

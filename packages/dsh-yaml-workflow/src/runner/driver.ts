@@ -8,7 +8,7 @@ import { type RunEvent, type RunState, repairOrphan } from "../state/index.ts";
 
 /** In-memory liveness: a driver lives only as long as the process that claimed it. */
 export class DriverRegistry {
-	readonly #live = new Set<string>();
+	#live = new Set<string>();
 
 	/**
 	 * Purpose: Claim the session's driver slot.

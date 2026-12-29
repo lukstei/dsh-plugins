@@ -418,7 +418,7 @@ async function isButlerWorkspaceCommit(
  */
 function targetRefs(
 	target: string | null,
-	baselines: readonly { ref: string }[],
+	baselines: { ref: string }[],
 	butlerTarget: string | null,
 	configured: string | null,
 ): Set<string> {

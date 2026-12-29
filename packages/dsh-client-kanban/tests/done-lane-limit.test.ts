@@ -77,10 +77,7 @@ function doneSessions(count: number): SessionSummary[] {
 	return Array.from({ length: count }, (_, index) => doneSession(index));
 }
 
-function renderSection(
-	sessions: readonly SessionSummary[],
-	visibleLimit?: number,
-) {
+function renderSection(sessions: SessionSummary[], visibleLimit?: number) {
 	KanbanSection({
 		lane: "done",
 		title: "Done",
@@ -147,8 +144,8 @@ test("leaves unlimited lanes whole", () => {
 
 /** Renders the pane over one Done lane and returns the Done section's props. */
 function renderPane(
-	sessions: readonly SessionSummary[],
-	others: readonly SessionSummary[] = [],
+	sessions: SessionSummary[],
+	others: SessionSummary[] = [],
 	overrides: Partial<KanbanPaneInjected> = {},
 	workspaceItems: WorkspaceSnapshot["items"] = [],
 ): ComponentProps<typeof KanbanSection> {

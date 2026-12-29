@@ -16,7 +16,7 @@ export interface NotifyConfig {
 	sound: Volatile<NotifyEventsConfig>;
 }
 
-export const DEFAULT_NOTIFY_EVENTS: Readonly<NotifyEventsConfig> = {
+export const DEFAULT_NOTIFY_EVENTS: NotifyEventsConfig = {
 	stop: true,
 	permission: true,
 	question: true,

@@ -11,7 +11,7 @@ const LEGACY_PARENT = "aaaaaaaa-0000";
 
 function user(
 	source: Record<string, unknown>,
-	content: readonly Record<string, unknown>[] = [],
+	content: Record<string, unknown>[] = [],
 ): SessionEvent {
 	return {
 		type: "user/message",

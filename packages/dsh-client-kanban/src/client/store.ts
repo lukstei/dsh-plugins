@@ -109,11 +109,11 @@ export function isSessionInWorkspace(
  * - Inputs: Optional active session ID, tab session IDs, live session status map, and active subagent parent IDs.
  */
 export interface SidebarRelevanceContext {
-	readonly activeSessionId?: SessionId;
+	activeSessionId?: SessionId;
 	/** The session the workspace shows, so a never-managed one still hydrates. */
-	readonly shownSessionId?: SessionId;
-	readonly sessionStatus?: SessionStatusSnapshot;
-	readonly activeSubagentParentIds?: ReadonlySet<SessionId>;
+	shownSessionId?: SessionId;
+	sessionStatus?: SessionStatusSnapshot;
+	activeSubagentParentIds?: Set<SessionId>;
 }
 
 /**
@@ -193,7 +193,7 @@ export function shouldSeedKanbanDraft(
  */
 export function getKanbanSessionTitle(
 	session: Pick<SessionSummary, "title" | "blank" | "displayTitle"> & {
-		readonly cwd?: string;
+		cwd?: string;
 	},
 	workspaceTitle?: string,
 ): string {
@@ -219,7 +219,7 @@ export function getKanbanSessionTitle(
 /** Narrow a lane to the sessions whose card title contains `text`, ignoring case; empty text keeps all. */
 export function filterKanbanSessionsByTitle<
 	T extends Parameters<typeof getKanbanSessionTitle>[0],
->(sessions: readonly T[], text: string): readonly T[] {
+>(sessions: T[], text: string): T[] {
 	const needle = text.toLowerCase();
 	// edge case: substring, not the whole-word phrase match of content search, so a half-typed word already matches
 	return needle === ""
@@ -250,8 +250,8 @@ function compareKanbanSessionOrder(
 export function compareKanbanSessionPriority(
 	a: SessionSummary,
 	b: SessionSummary,
-	alertMap?: ReadonlyMap<SessionId, SessionAlert | undefined>,
-	runningMap?: ReadonlyMap<SessionId, boolean>,
+	alertMap?: Map<SessionId, SessionAlert | undefined>,
+	runningMap?: Map<SessionId, boolean>,
 ): number {
 	const alertA = alertMap ? alertMap.get(a.id) : undefined;
 	const alertB = alertMap ? alertMap.get(b.id) : undefined;
@@ -269,29 +269,29 @@ export function compareKanbanSessionPriority(
 }
 
 export interface PartitionedKanbanSessions {
-	readonly todo: readonly SessionSummary[];
-	readonly active: readonly SessionSummary[];
-	readonly review: readonly SessionSummary[];
-	readonly done: readonly SessionSummary[];
+	todo: SessionSummary[];
+	active: SessionSummary[];
+	review: SessionSummary[];
+	done: SessionSummary[];
 }
 
 export interface WorkspaceSessionCounts {
-	readonly running: number;
-	readonly inReview: number;
-	readonly alerts: number;
+	running: number;
+	inReview: number;
+	alerts: number;
 }
 
 export interface ActiveAndReviewCounts {
-	readonly running: number;
-	readonly inReview: number;
-	readonly alerts: number;
+	running: number;
+	inReview: number;
+	alerts: number;
 }
 
 export interface WorkspaceGroup {
-	readonly workspaceId: WorkspaceId | "ungrouped";
-	readonly title: string;
-	readonly path?: string;
-	readonly sessions: readonly SessionSummary[];
+	workspaceId: WorkspaceId | "ungrouped";
+	title: string;
+	path?: string;
+	sessions: SessionSummary[];
 }
 
 /**
@@ -323,7 +323,7 @@ export function groupSessionsByWorkspace(
 	workspaces: readonly WorkspaceView[],
 	sessions: readonly SessionSummary[],
 	comparator?: (a: SessionSummary, b: SessionSummary) => number,
-): readonly WorkspaceGroup[] {
+): WorkspaceGroup[] {
 	const claimed = new Set<SessionId>();
 	const groups: WorkspaceGroup[] = [];
 	const sortFn = comparator ?? compareKanbanSessionOrder;
@@ -363,8 +363,7 @@ export function handoffParentOf(
 	summary: SessionSummary,
 ): SessionId | undefined {
 	// type-safe: projection values are a merge-extended map; handoffParent is the handoff package's key.
-	const values: Readonly<Record<string, unknown>> =
-		summary.projectionValues ?? {};
+	const values: Record<string, unknown> = summary.projectionValues ?? {};
 	const parent = values.handoffParent;
 	return typeof parent === "string" ? asSessionId(parent) : undefined;
 }
@@ -379,9 +378,9 @@ export function handoffParentOf(
  * - Throws / Errors: Never throws; cycles are tolerated.
  */
 export function groupHandoffChains(
-	done: readonly SessionSummary[],
+	done: SessionSummary[],
 	byId: SessionListState["byId"],
-): readonly (readonly SessionSummary[])[] {
+): SessionSummary[][] {
 	const listed = Object.values(byId).filter((session) => session !== undefined);
 	const links = new Map<SessionId, SessionId>();
 	const rootOf = (id: SessionId): SessionId => {
@@ -422,19 +421,19 @@ export function groupHandoffChains(
 }
 
 export interface KanbanBoard {
-	readonly activeSessionId: SessionId | undefined;
+	activeSessionId: SessionId | undefined;
 	/** Registry order, as in the native sidebar; activity never reorders it. */
-	readonly workspaces: readonly WorkspaceView[];
-	readonly workspaceCounts: ReadonlyMap<WorkspaceId, WorkspaceSessionCounts>;
-	readonly totalCounts: ActiveAndReviewCounts;
-	readonly sidebarSessions: readonly SessionSummary[];
+	workspaces: readonly WorkspaceView[];
+	workspaceCounts: Map<WorkspaceId, WorkspaceSessionCounts>;
+	totalCounts: ActiveAndReviewCounts;
+	sidebarSessions: SessionSummary[];
 	/** Sessions in flight (Active or Review); a row outside this set can be closed by hand. */
-	readonly liveSessionIds: ReadonlySet<SessionId>;
-	readonly workspaceGroups: readonly WorkspaceGroup[];
-	readonly activeSubagentParentIds: ReadonlySet<SessionId>;
-	readonly getLane: (sessionId: SessionId) => KanbanLane;
-	readonly getAlert: (sessionId: SessionId) => SessionAlert | undefined;
-	readonly partition: (
+	liveSessionIds: Set<SessionId>;
+	workspaceGroups: WorkspaceGroup[];
+	activeSubagentParentIds: Set<SessionId>;
+	getLane: (sessionId: SessionId) => KanbanLane;
+	getAlert: (sessionId: SessionId) => SessionAlert | undefined;
+	partition: (
 		workspaceId?: WorkspaceId | "ungrouped" | null,
 	) => PartitionedKanbanSessions;
 }
@@ -480,7 +479,7 @@ export function deriveKanbanBoard(
 	workspaces: readonly WorkspaceView[],
 	ownStatus: SessionStatusSnapshot = new Map(),
 	now: number = Date.now(),
-	opened: ReadonlyMap<SessionId, number> = new Map(),
+	opened: Map<SessionId, number> = new Map(),
 ): KanbanBoard {
 	const sessionStatus = addSubagentRequestsToAncestors(
 		sessionList.byId,
@@ -638,7 +637,7 @@ export function deriveKanbanBoard(
 			done: [],
 		};
 
-		let filtered: readonly SessionSummary[];
+		let filtered: SessionSummary[];
 		if (workspaceId === "ungrouped") {
 			filtered = visibleSummaries.filter(
 				(s) => !workspaces.some((ws) => isSessionInWorkspace(s, ws)),
@@ -731,19 +730,19 @@ export function setStoredKanbanWorkspace(workspaceId: string): void {
 }
 
 export type KanbanStartSessionDecision =
-	| { readonly action: "passthrough" }
-	| { readonly action: "skip" }
-	| { readonly action: "start"; readonly workspaceId: WorkspaceId | undefined };
+	| { action: "passthrough" }
+	| { action: "skip" }
+	| { action: "start"; workspaceId: WorkspaceId | undefined };
 
 export interface ResolveKanbanStartSessionInput {
-	readonly sidebarMode: SidebarViewMode;
-	readonly hasArgs: boolean;
-	readonly activePanelId: string | null;
-	readonly activeSessionId: SessionId | undefined;
-	readonly sessionsById: SessionListState["byId"];
-	readonly workspaces: readonly WorkspaceView[];
-	readonly sessionStatus?: SessionStatusSnapshot;
-	readonly storedWorkspaceId: string | null;
+	sidebarMode: SidebarViewMode;
+	hasArgs: boolean;
+	activePanelId: string | null;
+	activeSessionId: SessionId | undefined;
+	sessionsById: SessionListState["byId"];
+	workspaces: readonly WorkspaceView[];
+	sessionStatus?: SessionStatusSnapshot;
+	storedWorkspaceId: string | null;
 }
 
 /**
@@ -815,9 +814,9 @@ export function resolveKanbanStartSession(
  * - Outputs: New array sorted descending by getSessionTurnStart(hit.session), preserving host ranking on ties.
  * - Throws / Errors: Never throws.
  */
-export function sortKanbanSearchHits<
-	T extends { readonly session: SessionSummary },
->(hits: readonly T[]): T[] {
+export function sortKanbanSearchHits<T extends { session: SessionSummary }>(
+	hits: T[],
+): T[] {
 	return [...hits].sort(
 		(a, b) => getSessionTurnStart(b.session) - getSessionTurnStart(a.session),
 	);

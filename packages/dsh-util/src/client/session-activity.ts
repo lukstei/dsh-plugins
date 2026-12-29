@@ -28,37 +28,35 @@ export type SessionActivityState = SessionLane | "alert";
 
 /** The board lifecycle marks a lane classification reads; a board-less surface passes none. */
 export interface SessionActivityMarks {
-	readonly doneAt?: number | undefined;
-	readonly heldAt?: number | undefined;
-	readonly reviewAt?: number | undefined;
+	doneAt?: number | undefined;
+	heldAt?: number | undefined;
+	reviewAt?: number | undefined;
 }
 
 /** The two summary fields activity reads; absent flags mean an unlisted or empty session. */
 export interface SessionActivitySummary {
-	readonly running?: boolean | undefined;
-	readonly blank?: boolean | undefined;
+	running?: boolean | undefined;
+	blank?: boolean | undefined;
 }
 
 /** The pending-interaction fields activity reads; the domain payload beyond them is ignored. */
 export interface SessionActivityInteraction {
-	readonly kind: string;
-	readonly key?: string | undefined;
-	readonly questions?:
-		| readonly { readonly id?: string | undefined }[]
-		| undefined;
+	kind: string;
+	key?: string | undefined;
+	questions?: { id?: string | undefined }[] | undefined;
 }
 
 /** The one status field activity reads. */
 export interface SessionActivityStatus {
-	readonly pendingInteraction?: SessionActivityInteraction | undefined;
+	pendingInteraction?: SessionActivityInteraction | undefined;
 }
 
 /** One session's activity, ready for the dot and its label. */
 export interface SessionActivity {
-	readonly lane: SessionLane;
-	readonly alert: SessionAlert | undefined;
-	readonly state: SessionActivityState;
-	readonly label: string;
+	lane: SessionLane;
+	alert: SessionAlert | undefined;
+	state: SessionActivityState;
+	label: string;
 }
 
 /**
@@ -154,11 +152,11 @@ export function sessionLaneLabel(lane: SessionLane): string {
  * - Throws / Errors: Never throws.
  */
 export function sessionActivityOf(input: {
-	readonly session: SessionActivitySummary | undefined;
-	readonly status: SessionActivityStatus | undefined;
-	readonly marks: SessionActivityMarks | null | undefined;
-	readonly hasActiveSubagent?: boolean | undefined;
-	readonly subagentInteraction?: SessionActivityInteraction | undefined;
+	session: SessionActivitySummary | undefined;
+	status: SessionActivityStatus | undefined;
+	marks: SessionActivityMarks | null | undefined;
+	hasActiveSubagent?: boolean | undefined;
+	subagentInteraction?: SessionActivityInteraction | undefined;
 }): SessionActivity {
 	const own = input.status?.pendingInteraction;
 	const alert = sessionAlertOf(
@@ -195,8 +193,8 @@ export function sessionActivityOf(input: {
  * - Throws / Errors: Never throws.
  */
 export function subagentPendingInteraction(
-	sessionsById: Readonly<Record<string, SessionHierarchy | undefined>>,
-	statuses: ReadonlyMap<SessionId, SessionActivityStatus>,
+	sessionsById: Record<string, SessionHierarchy | undefined>,
+	statuses: Map<SessionId, SessionActivityStatus>,
 	sessionId: SessionId,
 ): SessionActivityInteraction | undefined {
 	for (const [id, status] of statuses) {

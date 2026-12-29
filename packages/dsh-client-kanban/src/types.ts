@@ -22,33 +22,33 @@ export const kanbanLinkSchema = z.object({
 export type KanbanLane = SessionLane;
 
 export interface KanbanRecord {
-	readonly sessionId: SessionId;
-	readonly createdAt: number;
-	readonly doneAt?: number;
-	readonly heldAt?: number;
-	readonly reviewAt?: number;
-	readonly prompt?: string;
-	readonly pinnedAt?: number;
-	readonly links: readonly Readonly<z.infer<typeof kanbanLinkSchema>>[];
+	sessionId: SessionId;
+	createdAt: number;
+	doneAt?: number;
+	heldAt?: number;
+	reviewAt?: number;
+	prompt?: string;
+	pinnedAt?: number;
+	links: readonly z.infer<typeof kanbanLinkSchema>[];
 	/** Start time of the newest turn; the Kanban list sorts by this so running sessions hold their row. */
-	readonly lastTurnStartedAt?: number;
+	lastTurnStartedAt?: number;
 	/** End time of the newest turn; bounds the recent-review app badge. */
-	readonly lastTurnEndedAt?: number;
+	lastTurnEndedAt?: number;
 }
 
 export interface KanbanState {
-	readonly sessionId: SessionId;
-	readonly createdAt: number;
-	readonly doneAt?: number;
-	readonly heldAt?: number;
-	readonly reviewAt?: number;
-	readonly prompt?: string;
-	readonly pinnedAt?: number;
-	readonly links: KanbanRecord["links"];
-	readonly initialized: boolean;
-	readonly deleted: boolean;
-	readonly lastTurnStartedAt?: number;
-	readonly lastTurnEndedAt?: number;
+	sessionId: SessionId;
+	createdAt: number;
+	doneAt?: number;
+	heldAt?: number;
+	reviewAt?: number;
+	prompt?: string;
+	pinnedAt?: number;
+	links: KanbanRecord["links"];
+	initialized: boolean;
+	deleted: boolean;
+	lastTurnStartedAt?: number;
+	lastTurnEndedAt?: number;
 }
 
 export const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;

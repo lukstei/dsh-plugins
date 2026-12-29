@@ -7,6 +7,7 @@
  */
 import type {
 	WorkspaceFileBytes,
+	WorkspaceFileStat,
 	WorkspaceFileText,
 } from "@deepseek-ai/dsh-api-workspace-files/types";
 import type {
@@ -79,16 +80,9 @@ import { sessionTabsStore, type TabOverlay } from "./session-tabs-store.ts";
 import { SIDE_WINDOW_MIN_AVAILABLE } from "./styles.ts";
 import { OVERLAY_VIEW_CLASS, SIDE_WINDOW_CLASS } from "./window-classes.ts";
 
-/** Resolve a Markdown file link against the active overlay document's directory. */
-export function resolveOverlayFilePath(
-	baseDocumentPath: string,
-	targetPath: string,
-): string {
-	if (isAbsoluteWorkspacePath(targetPath)) return targetPath;
-	const raw = `${pathPartsOf(baseDocumentPath).directory}${targetPath}`.replace(
-		/\\/g,
-		"/",
-	);
+/** Normalize separators and `.`/`..` segments for a POSIX, drive, or UNC path. */
+function normalizeOverlayPath(path: string): string {
+	const raw = path.replace(/\\/g, "/");
 	let prefix = "";
 	let rest = raw;
 	const uncMatch = /^(\/\/[^/]+\/[^/]+)(?:\/(.*))?$/.exec(raw);
@@ -116,6 +110,55 @@ export function resolveOverlayFilePath(
 		resolved.push(segment);
 	}
 	return `${prefix}${resolved.join("/")}`;
+}
+
+/** Resolve a Markdown file link against the active overlay document's directory. */
+export function resolveOverlayFilePath(
+	baseDocumentPath: string,
+	targetPath: string,
+): string {
+	if (isAbsoluteWorkspacePath(targetPath)) return targetPath;
+	return normalizeOverlayPath(
+		`${pathPartsOf(baseDocumentPath).directory}${targetPath}`,
+	);
+}
+
+/**
+ * Return candidate paths for a Markdown file link in RFC 3986 order:
+ * document-relative first, then workspace-root fallback when distinct.
+ */
+export function overlayFileCandidates(
+	ownerCwd: string | undefined,
+	baseDocumentPath: string,
+	targetPath: string,
+): string[] {
+	if (isAbsoluteWorkspacePath(targetPath)) return [targetPath];
+	const relativeCandidate = resolveOverlayFilePath(
+		baseDocumentPath,
+		targetPath,
+	);
+	if (ownerCwd === undefined || ownerCwd === "") return [relativeCandidate];
+	const workspaceCandidate = normalizeOverlayPath(
+		resolveWorkspacePath(ownerCwd, targetPath),
+	);
+	if (workspaceCandidate === relativeCandidate) return [relativeCandidate];
+	return [relativeCandidate, workspaceCandidate];
+}
+
+/** Resolve the first existing candidate, falling back only when the primary entry is missing. */
+async function resolveExistingOverlayPath(
+	statFile: NonNullable<TabOverlayServices["statFile"]>,
+	ownerSessionId: SessionId,
+	primary: string,
+	fallback: string,
+	signal: AbortSignal,
+): Promise<string> {
+	const primaryStat = await statFile(ownerSessionId, primary, signal);
+	if (primaryStat.ok || primaryStat.error.code !== "workspace-file/not-found") {
+		return primary;
+	}
+	const fallbackStat = await statFile(ownerSessionId, fallback, signal);
+	return fallbackStat.ok ? fallback : primary;
 }
 
 /** English chrome for Markdown rendered inside a pane. */
@@ -150,6 +193,11 @@ export interface TabOverlayServices extends SessionPaneServices {
 		path: string,
 		signal: AbortSignal,
 	) => Promise<RemoteResult<RemoteDecoded<WorkspaceFileBytes>>>;
+	statFile?: (
+		sessionId: SessionId,
+		path: string,
+		signal: AbortSignal,
+	) => Promise<RemoteResult<WorkspaceFileStat>>;
 	openInSidebar: (hostId: SessionId, address: string) => void;
 }
 
@@ -303,10 +351,14 @@ function FileOverlay({
 	overlay,
 	readFile,
 	readBytes,
+	statFile,
 	openInSidebar,
 	inputActions,
 	useSessions,
-}: Pick<TabOverlayServices, "readFile" | "readBytes" | "openInSidebar"> & {
+}: Pick<
+	TabOverlayServices,
+	"readFile" | "readBytes" | "statFile" | "openInSidebar"
+> & {
 	useSessions: PaneHooks["useSessions"];
 	hostSessionId: SessionId;
 	overlay: Extract<TabOverlay, { kind: "file" }>;
@@ -349,27 +401,69 @@ function FileOverlay({
 	}, [fullText, hostSessionId, overlay]);
 
 	const baseDocumentPath = overlay.fullPath ?? overlay.path;
+	const linkResolveRef = useRef<AbortController | null>(null);
+	useEffect(
+		() => () => {
+			linkResolveRef.current?.abort();
+			linkResolveRef.current = null;
+		},
+		[],
+	);
 	const handleOpenMarkdownFile = useMemo(
 		() =>
 			(targetPath: string, options?: { line?: number; endLine?: number }) => {
-				const resolvedPath = resolveOverlayFilePath(
+				const openResolved = (resolvedPath: string) => {
+					sessionTabsStore.open(
+						hostSessionId,
+						{
+							kind: "file",
+							address: sessionFileAddress(overlay.ownerSessionId, resolvedPath),
+							ownerSessionId: overlay.ownerSessionId,
+							path: resolvedPath,
+							line: options?.line,
+							endLine: options?.endLine,
+						},
+						{ stack: true },
+					);
+				};
+				const candidates = overlayFileCandidates(
+					ownerCwd,
 					baseDocumentPath,
 					targetPath,
 				);
-				sessionTabsStore.open(
-					hostSessionId,
-					{
-						kind: "file",
-						address: sessionFileAddress(overlay.ownerSessionId, resolvedPath),
-						ownerSessionId: overlay.ownerSessionId,
-						path: resolvedPath,
-						line: options?.line,
-						endLine: options?.endLine,
-					},
-					{ stack: true },
-				);
+				const primary = candidates[0];
+				if (primary === undefined) return;
+				const fallback = candidates[1];
+				// Skip stat when there is no distinct fallback or when the primary path is not yet absolute
+				if (
+					fallback === undefined ||
+					statFile === undefined ||
+					!isAbsoluteWorkspacePath(primary) ||
+					!isAbsoluteWorkspacePath(fallback)
+				) {
+					openResolved(primary);
+					return;
+				}
+				linkResolveRef.current?.abort();
+				const controller = new AbortController();
+				linkResolveRef.current = controller;
+				void resolveExistingOverlayPath(
+					statFile,
+					overlay.ownerSessionId,
+					primary,
+					fallback,
+					controller.signal,
+				).then((resolved) => {
+					if (!controller.signal.aborted) openResolved(resolved);
+				});
 			},
-		[hostSessionId, overlay.ownerSessionId, baseDocumentPath],
+		[
+			hostSessionId,
+			overlay.ownerSessionId,
+			ownerCwd,
+			baseDocumentPath,
+			statFile,
+		],
 	);
 
 	const targetEnd =
@@ -726,6 +820,7 @@ export function TabOverlayContent({
 	renderFactorySlot,
 	readFile,
 	readBytes,
+	statFile,
 	openInSidebar,
 	openWorkspace,
 	inputActions,
@@ -762,6 +857,7 @@ export function TabOverlayContent({
 				overlay={overlay}
 				readFile={readFile}
 				readBytes={readBytes}
+				statFile={statFile}
 				openInSidebar={openInSidebar}
 				inputActions={inputActions}
 				useSessions={useSessions}
@@ -875,24 +971,24 @@ function resolveOverlayChrome(
 	};
 }
 
-const NO_WINDOWS: readonly TabOverlay[] = [];
+const NO_WINDOWS: TabOverlay[] = [];
 
-function isSameItems<T>(a: readonly T[], b: readonly T[]): boolean {
+function isSameItems<T>(a: T[], b: T[]): boolean {
 	return a.length === b.length && a.every((item, index) => item === b[index]);
 }
 
 interface OverlayWindow {
-	readonly entry: TabOverlay;
-	readonly chrome: ReturnType<typeof resolveOverlayChrome>;
-	readonly cwd: string | undefined;
-	readonly canOpenStandalone: boolean;
+	entry: TabOverlay;
+	chrome: ReturnType<typeof resolveOverlayChrome>;
+	cwd: string | undefined;
+	canOpenStandalone: boolean;
 }
 
 /** Derive the title-row metadata for one host's window stack. */
 function useOverlayWindows(
-	stack: readonly TabOverlay[],
+	stack: TabOverlay[],
 	useSessions: PropsRuntime<"sessionTabs.pane">["useSessions"],
-): readonly OverlayWindow[] {
+): OverlayWindow[] {
 	// one entry per window, so a chat window's badge can tell a subagent from a session;
 	// select a stable kind instead of summary objects, which the session list rebuilds on every publish
 	const windowTargets = useSessions(
@@ -939,7 +1035,7 @@ function overlayTitleRows({
 	setRefocusOnClose,
 }: {
 	hostSessionId: SessionId;
-	windows: readonly OverlayWindow[];
+	windows: OverlayWindow[];
 	renderFactorySlot: PropsRenderFactories["renderFactorySlot"];
 	SessionProvider: TabOverlayHostContextValue["SessionProvider"];
 	setRefocusOnClose: (refocus: boolean) => void;

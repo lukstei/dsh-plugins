@@ -26,55 +26,55 @@ const FIXTURES_DIR = path.resolve(
 
 type FixtureAction =
 	| {
-			readonly type: "execute";
-			readonly targetPath: string;
-			readonly runId?: string;
-			readonly abortBeforeStart?: boolean;
-			readonly pauseBeforeStart?: boolean;
+			type: "execute";
+			targetPath: string;
+			runId?: string;
+			abortBeforeStart?: boolean;
+			pauseBeforeStart?: boolean;
 	  }
 	| {
-			readonly type: "resume";
-			readonly instructions?: string;
-			readonly abortBeforeStart?: boolean;
-			readonly pauseBeforeStart?: boolean;
+			type: "resume";
+			instructions?: string;
+			abortBeforeStart?: boolean;
+			pauseBeforeStart?: boolean;
 	  }
-	| { readonly type: "discard" }
+	| { type: "discard" }
 	| {
-			readonly type: "write";
-			readonly targetPath: string;
-			readonly content: string;
+			type: "write";
+			targetPath: string;
+			content: string;
 	  };
 
 interface FixtureCase {
-	readonly sessionId?: string;
-	readonly targetPath?: string;
-	readonly files?: Record<string, string>;
-	readonly modelShortcuts?: Record<string, string>;
-	readonly resume?: { readonly instructions?: string };
-	readonly actions?: readonly FixtureAction[];
-	readonly behavior?: WorkflowRunnerBehavior;
+	sessionId?: string;
+	targetPath?: string;
+	files?: Record<string, string>;
+	modelShortcuts?: Record<string, string>;
+	resume?: { instructions?: string };
+	actions?: FixtureAction[];
+	behavior?: WorkflowRunnerBehavior;
 }
 
 interface GoldenDisplay {
-	readonly kind: "step" | "print";
-	readonly step: number;
-	readonly label?: string;
-	readonly text?: string;
+	kind: "step" | "print";
+	step: number;
+	label?: string;
+	text?: string;
 }
 
 interface GoldenSummary {
-	readonly status: "running" | "paused" | "completed" | "aborted" | "none";
-	readonly step: number | null;
-	readonly pauseReason: "gate" | "interrupted" | "failed" | null;
-	readonly outputs: Record<string, string>;
-	readonly title: string | null;
-	readonly prompts: number;
-	readonly subagents: number;
-	readonly displays: readonly GoldenDisplay[];
-	readonly lastResult: "success" | "error" | "none";
+	status: "running" | "paused" | "completed" | "aborted" | "none";
+	step: number | null;
+	pauseReason: "gate" | "interrupted" | "failed" | null;
+	outputs: Record<string, string>;
+	title: string | null;
+	prompts: number;
+	subagents: number;
+	displays: GoldenDisplay[];
+	lastResult: "success" | "error" | "none";
 }
 
-function actionsOf(caseDef: FixtureCase): readonly FixtureAction[] {
+function actionsOf(caseDef: FixtureCase): FixtureAction[] {
 	if (caseDef.actions && caseDef.actions.length > 0) return caseDef.actions;
 	const target = caseDef.targetPath ?? "workflow.yaml";
 	return [
@@ -92,21 +92,19 @@ async function settled(runner: WorkflowTestRunner) {
 	});
 }
 
-function displaysOf(runner: WorkflowTestRunner): readonly GoldenDisplay[] {
+function displaysOf(runner: WorkflowTestRunner): GoldenDisplay[] {
 	const displays: GoldenDisplay[] = [];
 	for (const event of runner.events) {
 		if (event.type !== "command/run") continue;
-		const data = event.data as
-			| { readonly name?: unknown; readonly args?: unknown }
-			| undefined;
+		const data = event.data as { name?: unknown; args?: unknown } | undefined;
 		if (data?.name !== "wf-run" || typeof data.args !== "string") continue;
 		const record = JSON.parse(data.args) as {
-			readonly kind?: unknown;
-			readonly display?: {
-				readonly kind?: unknown;
-				readonly step?: unknown;
-				readonly label?: unknown;
-				readonly text?: unknown;
+			kind?: unknown;
+			display?: {
+				kind?: unknown;
+				step?: unknown;
+				label?: unknown;
+				text?: unknown;
 			};
 		};
 		if (record.kind !== "display" || record.display === undefined) continue;
@@ -135,7 +133,7 @@ function summaryOf(
 	let title: string | null = null;
 	for (const event of runner.events) {
 		if (event.type !== "session/title") continue;
-		const data = event.data as { readonly title?: unknown } | undefined;
+		const data = event.data as { title?: unknown } | undefined;
 		if (typeof data?.title === "string") title = data.title;
 	}
 	return {

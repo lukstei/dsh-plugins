@@ -1,7 +1,6 @@
-import { fileURLToPath } from "node:url";
+import { decoratorPlugin } from "@deepseek-ai/dsh-typert-generator/tsdown";
 import { paneCss } from "@lukstei/dsh-util/hack/pane-css-inline";
 import { defineConfig } from "tsdown";
-import ts from "typescript-transpile";
 import {
 	defineClientBundleConfig,
 	HOST_DEPS,
@@ -25,30 +24,7 @@ export default defineConfig(
 			clean: false,
 			deps: HOST_DEPS,
 			outputOptions: { entryFileNames: "host.js" },
-			plugins: [
-				{
-					name: "git-diff-host-decorators",
-					transform: {
-						order: "pre",
-						handler(code, id) {
-							if (
-								id !==
-								fileURLToPath(
-									new URL("./src/workspace-review-service.ts", import.meta.url),
-								)
-							)
-								return;
-							return ts.transpileModule(code, {
-								fileName: id,
-								compilerOptions: {
-									target: ts.ScriptTarget.ES2022,
-									module: ts.ModuleKind.ESNext,
-								},
-							}).outputText;
-						},
-					},
-				},
-			],
+			plugins: [decoratorPlugin()],
 		},
 	}),
 );

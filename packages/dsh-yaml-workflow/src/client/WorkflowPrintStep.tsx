@@ -16,8 +16,8 @@ import { WorkflowMarkdown } from "./WorkflowMarkdown.tsx";
 import { WorkflowStyles } from "./WorkflowStyles.tsx";
 
 export interface WorkflowPrintChatData {
-	readonly text: string;
-	readonly runId: string;
+	text: string;
+	runId: string;
 }
 
 export type WorkflowPrintStepProps = Pick<
@@ -27,11 +27,11 @@ export type WorkflowPrintStepProps = Pick<
 	PropsRenderFactories;
 
 export interface WorkflowPrintStepViewProps extends PropsRenderFactories {
-	readonly text: string;
-	readonly expanded: boolean;
-	readonly overflowing: boolean;
-	readonly contentRef: (element: HTMLDivElement | null) => void;
-	readonly onToggle: () => void;
+	text: string;
+	expanded: boolean;
+	overflowing: boolean;
+	contentRef: (element: HTMLDivElement | null) => void;
+	onToggle: () => void;
 }
 
 /** A click that ends a text selection inside the print output must not collapse or expand it. */

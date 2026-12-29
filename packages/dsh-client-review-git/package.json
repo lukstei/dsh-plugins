@@ -1,6 +1,6 @@
 {
 	"name": "@lukstei/dsh-client-review-git",
-	"version": "0.4.0-rc.1.2",
+	"version": "0.4.0-rc.2.1",
 	"description": "Git diff and GitButler change view client plugin for DeepSeek Harness",
 	"type": "module",
 	"main": "./dist/host.js",
@@ -115,7 +115,6 @@
 		"simple-icons": "catalog:",
 		"tsdown": "catalog:",
 		"typescript": "catalog:",
-		"typescript-transpile": "catalog:",
 		"vitest": "catalog:",
 		"zustand": "catalog:"
 	},
